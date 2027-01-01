@@ -1,0 +1,1295 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BadgeCheck,
+  Ban,
+  Crown,
+  Euro,
+  FileText,
+  LayoutDashboard,
+  Lock,
+  RefreshCw,
+  Rocket,
+  ScrollText,
+  Search,
+  Settings,
+  ShieldCheck,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import { useTheme } from '../context/ThemeContext';
+import { SessionExpiredError } from '../services/sessionToken';
+import {
+  AdminApiError,
+  adminService,
+  type AdminAuditEntry,
+  type AdminContentItem,
+  type AdminContentType,
+  type AdminOverview,
+  type AdminPricingItem,
+  type AdminProvider,
+  type AdminSettings,
+  type AdminUser,
+  type AdminUserAction,
+  type LabelCount,
+} from '../services/adminService';
+
+type TabId = 'overview' | 'prices' | 'users' | 'content' | 'verifications' | 'system' | 'audit';
+type Gate = 'checking' | 'ok' | 'denied' | 'signed-out';
+
+const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
+  { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+  { id: 'prices', label: 'Prices', icon: <Euro className="w-4 h-4" /> },
+  { id: 'users', label: 'Users', icon: <Users className="w-4 h-4" /> },
+  { id: 'content', label: 'Content', icon: <FileText className="w-4 h-4" /> },
+  { id: 'verifications', label: 'Verifications', icon: <BadgeCheck className="w-4 h-4" /> },
+  { id: 'system', label: 'System', icon: <Settings className="w-4 h-4" /> },
+  { id: 'audit', label: 'Audit log', icon: <ScrollText className="w-4 h-4" /> },
+];
+
+const CONTENT_TYPES: { id: AdminContentType; label: string }[] = [
+  { id: 'posts', label: 'Posts' },
+  { id: 'jobs', label: 'Jobs' },
+  { id: 'classifieds', label: 'Classifieds' },
+  { id: 'courses', label: 'Courses' },
+  { id: 'stolen', label: 'Stolen alerts' },
+];
+
+const PREMIUM_PLANS = ['apprentice_sponsor', 'master_contractor'];
+const PROVIDER_PLANS = ['employer_pro', 'manufacturer_showcase'];
+
+function errMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  return 'Something went wrong. Please try again.';
+}
+
+function formatDate(value: string | null | undefined): string {
+  if (!value) return '—';
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? value : d.toLocaleString();
+}
+
+function formatMoneyCents(cents: number, currency = 'EUR'): string {
+  try {
+    return new Intl.NumberFormat('en-IE', { style: 'currency', currency }).format(cents / 100);
+  } catch {
+    return `€${(cents / 100).toFixed(2)}`;
+  }
+}
+
+function textValue(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
+/** Editable price row: amount kept as a euro string while typing. */
+interface PriceRow extends AdminPricingItem {
+  amountEuros: string;
+}
+
+interface ConfirmState {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  /** When set, the admin must type this exact word to confirm. */
+  typed?: string;
+  action: () => Promise<void>;
+}
+
+const Breakdown: React.FC<{ title: string; items: LabelCount[] }> = ({ title, items }) => {
+  const { isDark } = useTheme();
+  const max = Math.max(1, ...items.map((i) => i.count));
+  return (
+    <div className={`rounded-2xl border p-4 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
+      <h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-3">{title}</h3>
+      {items.length === 0 ? (
+        <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>No data yet.</p>
+      ) : (
+        <ul className="space-y-2">
+          {items.map((item) => (
+            <li key={item.label} className="text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold truncate">{item.label || 'Unknown'}</span>
+                <span className="font-mono font-bold shrink-0">{item.count}</span>
+              </div>
+              <div className={`h-1.5 rounded-full mt-1 ${isDark ? 'bg-slate-800' : 'bg-slate-100'}`}>
+                <div
+                  className="h-1.5 rounded-full bg-amber-500"
+                  style={{ width: `${Math.max(2, Math.round((item.count / max) * 100))}%` }}
+                />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+};
+
+const SignupsChart: React.FC<{ data: { date: string; count: number }[] }> = ({ data }) => {
+  const { isDark } = useTheme();
+  if (data.length === 0) {
+    return <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>No signups recorded yet.</p>;
+  }
+  const max = Math.max(1, ...data.map((d) => d.count));
+  const barSlot = 36;
+  const width = Math.max(360, data.length * barSlot);
+  const height = 200;
+  const baseline = 140;
+  const chartHeight = 110;
+  return (
+    <div className="overflow-x-auto">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        width={width}
+        height={height}
+        role="img"
+        aria-label={`Signups by day, peak ${max} in one day`}
+        className="max-w-none"
+      >
+        <line x1="0" y1={baseline} x2={width} y2={baseline} stroke={isDark ? '#334155' : '#cbd5e1'} strokeWidth="1" />
+        {data.map((d, i) => {
+          const h = Math.max(d.count > 0 ? 3 : 0, Math.round((d.count / max) * chartHeight));
+          const x = i * barSlot + 6;
+          const label = d.date ? d.date.slice(5) : '';
+          return (
+            <g key={`${d.date}-${i}`}>
+              <rect x={x} y={baseline - h} width={barSlot - 12} height={h} rx="3" fill="#f59e0b">
+                <title>{`${d.date}: ${d.count} signup${d.count === 1 ? '' : 's'}`}</title>
+              </rect>
+              <text x={x + (barSlot - 12) / 2} y={baseline - h - 4} textAnchor="middle" fontSize="10" fill={isDark ? '#e2e8f0' : '#334155'}>
+                {d.count}
+              </text>
+              <text
+                x={x + (barSlot - 12) / 2}
+                y={baseline + 12}
+                textAnchor="end"
+                fontSize="9"
+                fill={isDark ? '#94a3b8' : '#64748b'}
+                transform={`rotate(-35 ${x + (barSlot - 12) / 2} ${baseline + 12})`}
+              >
+                {label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+};
+
+export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthenticated }) => {
+  const { isDark } = useTheme();
+  const [tab, setTab] = useState<TabId>('overview');
+  const [gate, setGate] = useState<Gate>(isAuthenticated ? 'checking' : 'signed-out');
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [confirmText, setConfirmText] = useState('');
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  // Overview
+  const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+
+  // Prices
+  const [priceRows, setPriceRows] = useState<PriceRow[] | null>(null);
+  const [pricesLoading, setPricesLoading] = useState(false);
+  const [pricesError, setPricesError] = useState<string | null>(null);
+
+  // Users
+  const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [userQuery, setUserQuery] = useState('');
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [planByUser, setPlanByUser] = useState<Record<string, string>>({});
+
+  // Content
+  const [contentType, setContentType] = useState<AdminContentType>('posts');
+  const [contentItems, setContentItems] = useState<AdminContentItem[] | null>(null);
+  const [contentLoading, setContentLoading] = useState(false);
+  const [contentError, setContentError] = useState<string | null>(null);
+
+  // Verifications
+  const [providers, setProviders] = useState<AdminProvider[] | null>(null);
+  const [providersLoading, setProvidersLoading] = useState(false);
+  const [providersError, setProvidersError] = useState<string | null>(null);
+
+  // System
+  const [settings, setSettings] = useState<AdminSettings | null>(null);
+  const [bannerDraft, setBannerDraft] = useState('');
+  const [settingsLoading, setSettingsLoading] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [wipeText, setWipeText] = useState('');
+  const [wipeResult, setWipeResult] = useState<Record<string, unknown> | null>(null);
+
+  // Audit
+  const [audit, setAudit] = useState<AdminAuditEntry[] | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+
+  const card = `rounded-2xl border p-4 sm:p-5 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`;
+  const inputBase = `min-h-[44px] px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:border-amber-500 ${
+    isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+  }`;
+  const input = `w-full ${inputBase}`;
+  const btn = `inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+    isDark ? 'bg-slate-800 border-slate-700 text-slate-200 hover:border-amber-500/60' : 'bg-slate-100 border-slate-300 text-slate-800 hover:border-amber-500'
+  }`;
+  const primaryBtn =
+    'inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl text-xs font-black bg-amber-500 hover:bg-amber-400 text-slate-950 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+  const dangerBtn =
+    'inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+  const muted = isDark ? 'text-slate-400' : 'text-slate-500';
+
+  const openConfirm = (state: ConfirmState) => {
+    setConfirm(state);
+    setConfirmText('');
+    setConfirmError(null);
+  };
+
+  const runConfirm = async () => {
+    if (!confirm) return;
+    setConfirmBusy(true);
+    setConfirmError(null);
+    try {
+      await confirm.action();
+      setConfirm(null);
+    } catch (err) {
+      setConfirmError(errMessage(err));
+    } finally {
+      setConfirmBusy(false);
+    }
+  };
+
+  const loadOverview = async () => {
+    setOverviewLoading(true);
+    setOverviewError(null);
+    try {
+      const data = await adminService.getOverview();
+      setOverview(data);
+      setGate('ok');
+    } catch (err) {
+      if (err instanceof AdminApiError && err.status === 403) {
+        setGate('denied');
+      } else if (err instanceof SessionExpiredError || (err instanceof AdminApiError && err.status === 401)) {
+        setGate('signed-out');
+      } else {
+        // Non-auth failure: still let the admin into the other tabs.
+        setGate('ok');
+        setOverviewError(errMessage(err));
+      }
+    } finally {
+      setOverviewLoading(false);
+    }
+  };
+
+  const loadPrices = async () => {
+    setPricesLoading(true);
+    setPricesError(null);
+    try {
+      const pricing = await adminService.getPricing();
+      setPriceRows(pricing.map((p) => ({ ...p, amountEuros: (p.amount_cents / 100).toFixed(2) })));
+    } catch (err) {
+      setPricesError(errMessage(err));
+    } finally {
+      setPricesLoading(false);
+    }
+  };
+
+  const loadUsers = async (query: string) => {
+    setUsersLoading(true);
+    setUsersError(null);
+    try {
+      setUsers(await adminService.getUsers(query));
+    } catch (err) {
+      setUsersError(errMessage(err));
+    } finally {
+      setUsersLoading(false);
+    }
+  };
+
+  const loadContent = async (type: AdminContentType) => {
+    setContentLoading(true);
+    setContentError(null);
+    try {
+      setContentItems(await adminService.getContent(type));
+    } catch (err) {
+      setContentError(errMessage(err));
+      setContentItems([]);
+    } finally {
+      setContentLoading(false);
+    }
+  };
+
+  const loadProviders = async () => {
+    setProvidersLoading(true);
+    setProvidersError(null);
+    try {
+      setProviders(await adminService.getVerifications());
+    } catch (err) {
+      setProvidersError(errMessage(err));
+    } finally {
+      setProvidersLoading(false);
+    }
+  };
+
+  const loadSettings = async () => {
+    setSettingsLoading(true);
+    setSettingsError(null);
+    try {
+      const s = await adminService.getSettings();
+      setSettings(s);
+      setBannerDraft(s.maintenance_banner || '');
+    } catch (err) {
+      setSettingsError(errMessage(err));
+    } finally {
+      setSettingsLoading(false);
+    }
+  };
+
+  const loadAudit = async () => {
+    setAuditLoading(true);
+    setAuditError(null);
+    try {
+      setAudit(await adminService.getAudit());
+    } catch (err) {
+      setAuditError(errMessage(err));
+    } finally {
+      setAuditLoading(false);
+    }
+  };
+
+  // Gate check: the overview call doubles as the admin check
+  // (403 = signed in but not an admin, session error = signed out).
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setGate('signed-out');
+      return;
+    }
+    void loadOverview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated]);
+
+  // Lazy-load each section the first time its tab is opened.
+  useEffect(() => {
+    if (gate !== 'ok') return;
+    if (tab === 'prices' && priceRows === null && !pricesLoading) void loadPrices();
+    if (tab === 'users' && users === null && !usersLoading) void loadUsers('');
+    if (tab === 'verifications' && providers === null && !providersLoading) void loadProviders();
+    if (tab === 'system' && settings === null && !settingsLoading) void loadSettings();
+    if (tab === 'audit' && audit === null && !auditLoading) void loadAudit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, gate]);
+
+  useEffect(() => {
+    if (gate === 'ok' && tab === 'content') void loadContent(contentType);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, gate, contentType]);
+
+  const savePrice = async (row: PriceRow) => {
+    const euros = Number(row.amountEuros);
+    if (!row.label.trim()) {
+      setPricesError(`Label for ${row.product_id} cannot be empty.`);
+      return;
+    }
+    if (!Number.isFinite(euros) || euros < 0) {
+      setPricesError(`Amount for ${row.product_id} must be €0 or more.`);
+      return;
+    }
+    setBusy(`price:${row.product_id}`);
+    setPricesError(null);
+    try {
+      await adminService.updatePricing({
+        product_id: row.product_id,
+        label: row.label.trim(),
+        amount_cents: Math.round(euros * 100),
+        active: row.active,
+      });
+      setNotice(`Saved ${row.label.trim()} at ${formatMoneyCents(Math.round(euros * 100), row.currency || 'EUR')}.`);
+      await loadPrices();
+    } catch (err) {
+      setPricesError(errMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runUserAction = async (user: AdminUser, action: AdminUserAction) => {
+    const selectedPlan = planByUser[user.id] || 'master_contractor';
+    const plan =
+      action === 'grant_premium' && PREMIUM_PLANS.includes(selectedPlan)
+        ? selectedPlan
+        : action === 'grant_provider' && PROVIDER_PLANS.includes(selectedPlan)
+          ? selectedPlan
+          : undefined;
+    setBusy(`user:${user.id}:${action}`);
+    setUsersError(null);
+    try {
+      await adminService.userAction(user.id, action, plan);
+      setNotice(`${action.replace(/_/g, ' ')} applied to ${user.name || user.email || user.id}.`);
+      await loadUsers(userQuery);
+      if (action === 'verify_provider' || action === 'reject_provider') setProviders(null);
+    } catch (err) {
+      setUsersError(errMessage(err));
+      throw err;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runContentAction = async (item: AdminContentItem, action: 'remove' | 'boost') => {
+    setBusy(`content:${String(item.id)}:${action}`);
+    setContentError(null);
+    try {
+      await adminService.contentAction(contentType, item.id, action);
+      setNotice(action === 'remove' ? 'Content removed.' : 'Classified boosted.');
+      await loadContent(contentType);
+    } catch (err) {
+      setContentError(errMessage(err));
+      throw err;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runProviderAction = async (provider: AdminProvider, action: 'verify_provider' | 'reject_provider') => {
+    setBusy(`provider:${provider.id}:${action}`);
+    setProvidersError(null);
+    try {
+      await adminService.userAction(provider.id, action);
+      setNotice(
+        action === 'verify_provider'
+          ? `Verified ${provider.name || provider.email || provider.id}.`
+          : `Rejected ${provider.name || provider.email || provider.id}.`
+      );
+      await loadProviders();
+      setUsers(null);
+    } catch (err) {
+      setProvidersError(errMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleRegistration = async () => {
+    if (!settings) return;
+    const next = !settings.registration_open;
+    setBusy('settings:registration');
+    setSettingsError(null);
+    try {
+      await adminService.updateSetting('registration_open', next);
+      setSettings({ ...settings, registration_open: next });
+      setNotice(next ? 'Registration is now open.' : 'Registration is now closed.');
+    } catch (err) {
+      setSettingsError(errMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveBanner = async () => {
+    if (!settings) return;
+    const value = bannerDraft.trim() ? bannerDraft.trim() : null;
+    setBusy('settings:banner');
+    setSettingsError(null);
+    try {
+      await adminService.updateSetting('maintenance_banner', value);
+      setSettings({ ...settings, maintenance_banner: value });
+      setNotice(value ? 'Maintenance banner saved.' : 'Maintenance banner cleared.');
+    } catch (err) {
+      setSettingsError(errMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runWipe = async () => {
+    setBusy('system:wipe');
+    setSettingsError(null);
+    try {
+      const result = await adminService.wipeTestData();
+      setWipeResult(result?.deleted || {});
+      setWipeText('');
+      setNotice('Test-data wipe complete.');
+      // Counts and lists are stale now; force reloads.
+      setUsers(null);
+      setProviders(null);
+      setAudit(null);
+      setContentItems(null);
+      void loadOverview();
+    } catch (err) {
+      setSettingsError(errMessage(err));
+      throw err;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const shell = (children: React.ReactNode) => (
+    <div className={`min-h-screen font-sans ${isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'}`}>
+      <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4">{children}</div>
+    </div>
+  );
+
+  const header = (
+    <div className="flex items-center justify-between gap-3 flex-wrap">
+      <div className="flex items-center gap-3">
+        <div className="w-11 h-11 rounded-2xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
+          <ShieldCheck className="w-6 h-6" />
+        </div>
+        <div>
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight">Crafted Admin</h1>
+          <p className={`text-xs ${muted}`}>Platform overview, pricing, users, content and system controls.</p>
+        </div>
+      </div>
+      <a href="/" className={btn}>
+        <ArrowLeft className="w-4 h-4" /> Back to app
+      </a>
+    </div>
+  );
+
+  if (gate === 'checking') {
+    return shell(
+      <>
+        {header}
+        <div className={`${card} flex items-center gap-3 text-sm`}>
+          <RefreshCw className="w-5 h-5 animate-spin text-amber-500" />
+          Checking admin access…
+        </div>
+      </>
+    );
+  }
+
+  if (gate === 'signed-out') {
+    return shell(
+      <>
+        {header}
+        <div className={`${card} text-center space-y-3 py-10`}>
+          <Lock className="w-10 h-10 mx-auto text-amber-500" />
+          <h2 className="text-lg font-black">Sign in required</h2>
+          <p className={`text-sm ${muted}`}>Sign in with an admin account to open the dashboard.</p>
+          <a href="/" className={primaryBtn}>Go to sign in</a>
+        </div>
+      </>
+    );
+  }
+
+  if (gate === 'denied') {
+    return shell(
+      <>
+        {header}
+        <div className={`${card} text-center space-y-3 py-10`}>
+          <Ban className="w-10 h-10 mx-auto text-red-500" />
+          <h2 className="text-lg font-black">Access denied</h2>
+          <p className={`text-sm ${muted}`}>This account is not an admin, so the dashboard is unavailable.</p>
+          <a href="/" className={primaryBtn}>Back to app</a>
+        </div>
+      </>
+    );
+  }
+
+  const loadingBox = (label: string) => (
+    <div className={`${card} flex items-center gap-3 text-sm`}>
+      <RefreshCw className="w-5 h-5 animate-spin text-amber-500" /> {label}
+    </div>
+  );
+
+  const errorBox = (message: string, retry: () => void) => (
+    <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-4 text-sm space-y-3">
+      <p className="flex items-start gap-2 font-semibold text-red-500">
+        <AlertTriangle className="w-5 h-5 shrink-0" /> {message}
+      </p>
+      <button type="button" onClick={retry} className={btn}>
+        <RefreshCw className="w-4 h-4" /> Try again
+      </button>
+    </div>
+  );
+
+  const counts = overview?.counts;
+  const statCards: { label: string; value: number | undefined }[] = [
+    { label: 'Users', value: counts?.users },
+    { label: 'New users (7d)', value: counts?.users7d },
+    { label: 'New users (30d)', value: counts?.users30d },
+    { label: 'Posts', value: counts?.posts },
+    { label: 'Jobs', value: counts?.jobs },
+    { label: 'Classifieds', value: counts?.classifieds },
+    { label: 'Courses', value: counts?.courses },
+    { label: 'Messages', value: counts?.messages },
+    { label: 'Stolen alerts', value: counts?.stolenAlerts },
+    { label: 'Conversations', value: counts?.conversations },
+  ];
+
+  const contentTitle = (item: AdminContentItem): string => {
+    for (const key of ['title', 'name', 'item_title', 'content', 'description', 'provider_name', 'employer_name']) {
+      const v = item[key];
+      if (typeof v === 'string' && v.trim()) return v.length > 140 ? `${v.slice(0, 140)}…` : v;
+    }
+    return `Item ${String(item.id)}`;
+  };
+
+  const contentMeta = (item: AdminContentItem): string[] => {
+    const parts: string[] = [`ID ${String(item.id)}`];
+    for (const key of ['status', 'tier', 'trade', 'category', 'town', 'county', 'provider_name', 'employer_name', 'seller_name', 'user_name']) {
+      const v = item[key];
+      if (typeof v === 'string' && v.trim()) parts.push(v);
+    }
+    if (item.is_boosted === true) parts.push('Boosted');
+    if (typeof item.created_at === 'string') parts.push(formatDate(item.created_at));
+    return parts;
+  };
+
+  return shell(
+    <>
+      {header}
+
+      {notice && (
+        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400 flex items-center justify-between gap-3">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} className="min-h-[44px] px-2 font-black cursor-pointer" aria-label="Dismiss">
+            ×
+          </button>
+        </div>
+      )}
+
+      <nav aria-label="Admin sections" className={`flex gap-1.5 p-1.5 rounded-2xl border overflow-x-auto ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            aria-current={tab === t.id ? 'page' : undefined}
+            className={`flex min-h-[44px] items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer shrink-0 ${
+              tab === t.id
+                ? 'bg-amber-500 text-slate-950 shadow-sm'
+                : isDark
+                  ? 'text-slate-400 hover:text-white bg-slate-800/60 hover:bg-slate-800'
+                  : 'text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200'
+            }`}
+          >
+            {t.icon}
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      {tab === 'overview' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-black">Overview</h2>
+            <button type="button" onClick={() => void loadOverview()} disabled={overviewLoading} className={btn}>
+              <RefreshCw className={`w-4 h-4 ${overviewLoading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+          </div>
+          {overviewError && errorBox(overviewError, () => void loadOverview())}
+          {overviewLoading && !overview ? (
+            loadingBox('Loading overview…')
+          ) : overview ? (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                {statCards.map((s) => (
+                  <div key={s.label} className={card}>
+                    <div className={`text-[11px] font-bold uppercase tracking-wider ${muted}`}>{s.label}</div>
+                    <div className="text-2xl font-black mt-1">{s.value ?? '—'}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className={card}>
+                <h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-3">Signups by day</h3>
+                <SignupsChart data={overview.signupsByDay || []} />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <Breakdown title="Users by trade" items={overview.byTrade || []} />
+                <Breakdown title="Users by status" items={overview.byStatus || []} />
+                <Breakdown title="Users by county" items={overview.byCounty || []} />
+              </div>
+
+              <div className={card}>
+                <h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-3">Revenue by product</h3>
+                {(overview.revenueByProduct || []).length === 0 ? (
+                  <p className={`text-xs ${muted}`}>No revenue recorded yet.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[520px] text-sm">
+                      <thead>
+                        <tr className={`text-left text-[11px] uppercase tracking-wider ${muted}`}>
+                          <th className="py-2 pr-3">Product</th>
+                          <th className="py-2 pr-3">Product ID</th>
+                          <th className="py-2 pr-3 text-right">Sales</th>
+                          <th className="py-2 text-right">Revenue</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {overview.revenueByProduct.map((r) => (
+                          <tr key={r.productId} className={`border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+                            <td className="py-2.5 pr-3 font-semibold">{r.label}</td>
+                            <td className={`py-2.5 pr-3 font-mono text-xs ${muted}`}>{r.productId}</td>
+                            <td className="py-2.5 pr-3 text-right font-mono">{r.count}</td>
+                            <td className="py-2.5 text-right font-mono font-bold">{formatMoneyCents(r.amountCents)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : null}
+        </div>
+      )}
+
+      {tab === 'prices' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <h2 className="text-base font-black">Prices</h2>
+              <p className={`text-xs ${muted}`}>
+                Price changes apply to new purchases only — existing subscriptions are unaffected and keep their current price until they renew or change plan.
+              </p>
+            </div>
+            <button type="button" onClick={() => void loadPrices()} disabled={pricesLoading} className={btn}>
+              <RefreshCw className={`w-4 h-4 ${pricesLoading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+          </div>
+          {pricesError && errorBox(pricesError, () => void loadPrices())}
+          {pricesLoading && priceRows === null ? (
+            loadingBox('Loading prices…')
+          ) : priceRows && priceRows.length === 0 ? (
+            <div className={card}><p className={`text-sm ${muted}`}>No priced products found.</p></div>
+          ) : (
+            <div className="space-y-3">
+              {(priceRows || []).map((row, index) => (
+                <div key={row.product_id} className={card}>
+                  <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
+                    <span className="font-mono text-xs font-bold text-amber-500">{row.product_id}</span>
+                    <span className={`text-[11px] ${muted}`}>
+                      {row.currency || 'EUR'}
+                      {row.interval ? ` · per ${row.interval}` : ' · one-off'}
+                      {row.vat_inclusive ? ' · VAT inclusive' : ' · VAT exclusive'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_160px_auto_auto] gap-3 items-end">
+                    <label className="block">
+                      <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Label</span>
+                      <input
+                        value={row.label}
+                        onChange={(e) =>
+                          setPriceRows((rows) => (rows || []).map((r, i) => (i === index ? { ...r, label: e.target.value } : r)))
+                        }
+                        className={input}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Amount (€)</span>
+                      <input
+                        value={row.amountEuros}
+                        inputMode="decimal"
+                        onChange={(e) =>
+                          setPriceRows((rows) => (rows || []).map((r, i) => (i === index ? { ...r, amountEuros: e.target.value } : r)))
+                        }
+                        className={input}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={row.active}
+                      aria-label={`${row.label} active`}
+                      onClick={() =>
+                        setPriceRows((rows) => (rows || []).map((r, i) => (i === index ? { ...r, active: !r.active } : r)))
+                      }
+                      className={
+                        row.active
+                          ? 'inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer bg-emerald-500/15 border-emerald-500/50 text-emerald-600 dark:text-emerald-400'
+                          : btn
+                      }
+                    >
+                      {row.active ? 'Active' : 'Inactive'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void savePrice(row)}
+                      disabled={busy === `price:${row.product_id}`}
+                      className={primaryBtn}
+                    >
+                      {busy === `price:${row.product_id}` ? 'Saving…' : 'Save'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'users' && (
+        <div className="space-y-4">
+          <h2 className="text-base font-black">Users</h2>
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void loadUsers(userQuery);
+            }}
+          >
+            <input
+              value={userQuery}
+              onChange={(e) => setUserQuery(e.target.value)}
+              placeholder="Search name, email, trade or town…"
+              aria-label="Search users"
+              className={input}
+            />
+            <button type="submit" disabled={usersLoading} className={`${primaryBtn} shrink-0`}>
+              <Search className="w-4 h-4" /> Search
+            </button>
+          </form>
+          {usersError && errorBox(usersError, () => void loadUsers(userQuery))}
+          {usersLoading && users === null ? (
+            loadingBox('Loading users…')
+          ) : users && users.length === 0 ? (
+            <div className={card}><p className={`text-sm ${muted}`}>No users match that search.</p></div>
+          ) : (
+            <div className="space-y-3">
+              {(users || []).map((user) => {
+                const selectedPlan = planByUser[user.id] || 'master_contractor';
+                const userBusy = busy !== null && busy.startsWith(`user:${user.id}:`);
+                return (
+                  <div key={user.id} className={card}>
+                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                      <div className="min-w-0">
+                        <div className="font-black flex items-center gap-2 flex-wrap">
+                          {user.name || 'Unnamed user'}
+                          {user.is_admin && (
+                            <span className="bg-amber-500 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full">ADMIN</span>
+                          )}
+                          {user.is_suspended && (
+                            <span className="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full">SUSPENDED</span>
+                          )}
+                        </div>
+                        <div className={`text-xs mt-0.5 break-all ${muted}`}>{user.email || 'No email'}</div>
+                        <div className={`text-xs mt-1 ${muted}`}>
+                          {[user.trade, user.town, user.county, user.trade_status].filter(Boolean).join(' · ') || 'No profile details'}
+                        </div>
+                        <div className={`text-[11px] mt-1 ${muted}`}>
+                          Premium: {user.premium_tier || 'none'} · Business: {user.business_tier || 'standard'} · Provider:{' '}
+                          {user.provider_plan || 'none'} ({user.provider_status || 'n/a'}) · Joined {formatDate(user.created_at)}
+                        </div>
+                      </div>
+                      <label className="block shrink-0">
+                        <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Plan for grants</span>
+                        <select
+                          value={selectedPlan}
+                          onChange={(e) => setPlanByUser((prev) => ({ ...prev, [user.id]: e.target.value }))}
+                          className={`${inputBase} w-auto max-w-full`}
+                          aria-label={`Plan to grant ${user.name || user.id}`}
+                        >
+                          <optgroup label="Premium plans">
+                            {PREMIUM_PLANS.map((p) => (
+                              <option key={p} value={p}>{p}</option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Provider plans">
+                            {PROVIDER_PLANS.map((p) => (
+                              <option key={p} value={p}>{p}</option>
+                            ))}
+                          </optgroup>
+                        </select>
+                      </label>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 mt-3">
+                      {user.is_suspended ? (
+                        <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'unsuspend').catch(() => undefined)} className={btn}>
+                          Unsuspend
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={userBusy}
+                          onClick={() =>
+                            openConfirm({
+                              title: 'Suspend user?',
+                              body: `${user.name || user.email || user.id} will be suspended and unable to use Crafted until unsuspended.`,
+                              confirmLabel: 'Suspend',
+                              action: () => runUserAction(user, 'suspend'),
+                            })
+                          }
+                          className={btn}
+                        >
+                          <Ban className="w-4 h-4" /> Suspend
+                        </button>
+                      )}
+                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'grant_premium').catch(() => undefined)} className={btn}>
+                        <Crown className="w-4 h-4" /> Grant premium
+                      </button>
+                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'revoke_premium').catch(() => undefined)} className={btn}>
+                        Revoke premium
+                      </button>
+                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'grant_provider').catch(() => undefined)} className={btn}>
+                        Grant provider
+                      </button>
+                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'revoke_provider').catch(() => undefined)} className={btn}>
+                        Revoke provider
+                      </button>
+                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'verify_provider').catch(() => undefined)} className={btn}>
+                        <BadgeCheck className="w-4 h-4" /> Verify provider
+                      </button>
+                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'reject_provider').catch(() => undefined)} className={btn}>
+                        Reject provider
+                      </button>
+                      <button
+                        type="button"
+                        disabled={userBusy}
+                        onClick={() =>
+                          openConfirm({
+                            title: 'Delete user permanently?',
+                            body: `This permanently deletes ${user.name || user.email || user.id} and cannot be undone. Type DELETE to confirm.`,
+                            confirmLabel: 'Delete user',
+                            typed: 'DELETE',
+                            action: () => runUserAction(user, 'delete'),
+                          })
+                        }
+                        className={dangerBtn}
+                      >
+                        <Trash2 className="w-4 h-4" /> Delete
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'content' && (
+        <div className="space-y-4">
+          <h2 className="text-base font-black">Content moderation</h2>
+          <div className="flex gap-2 flex-wrap" role="group" aria-label="Content type">
+            {CONTENT_TYPES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setContentType(t.id)}
+                aria-pressed={contentType === t.id}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                  contentType === t.id
+                    ? 'bg-amber-500 text-slate-950 border-amber-500'
+                    : isDark
+                      ? 'bg-slate-800 border-slate-700 text-slate-300'
+                      : 'bg-white border-slate-300 text-slate-700'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+            <button type="button" onClick={() => void loadContent(contentType)} disabled={contentLoading} className={btn}>
+              <RefreshCw className={`w-4 h-4 ${contentLoading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+          </div>
+          {contentError && errorBox(contentError, () => void loadContent(contentType))}
+          {contentLoading && contentItems === null ? (
+            loadingBox('Loading content…')
+          ) : contentItems && contentItems.length === 0 ? (
+            <div className={card}><p className={`text-sm ${muted}`}>Nothing here.</p></div>
+          ) : (
+            <div className="space-y-3">
+              {(contentItems || []).map((item) => (
+                <div key={String(item.id)} className={card}>
+                  <div className="font-bold text-sm break-words">{contentTitle(item)}</div>
+                  <div className={`text-[11px] mt-1 ${muted}`}>{contentMeta(item).join(' · ')}</div>
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    {contentType === 'classifieds' && (
+                      <button
+                        type="button"
+                        disabled={busy === `content:${String(item.id)}:boost`}
+                        onClick={() => void runContentAction(item, 'boost').catch(() => undefined)}
+                        className={btn}
+                      >
+                        <Rocket className="w-4 h-4" /> Boost
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy === `content:${String(item.id)}:remove`}
+                      onClick={() =>
+                        openConfirm({
+                          title: 'Remove this content?',
+                          body: `“${contentTitle(item)}” will be removed permanently.`,
+                          confirmLabel: 'Remove',
+                          action: () => runContentAction(item, 'remove'),
+                        })
+                      }
+                      className={dangerBtn}
+                    >
+                      <Trash2 className="w-4 h-4" /> Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'verifications' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-black">Provider verifications</h2>
+            <button type="button" onClick={() => void loadProviders()} disabled={providersLoading} className={btn}>
+              <RefreshCw className={`w-4 h-4 ${providersLoading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+          </div>
+          {providersError && errorBox(providersError, () => void loadProviders())}
+          {providersLoading && providers === null ? (
+            loadingBox('Loading pending providers…')
+          ) : providers && providers.length === 0 ? (
+            <div className={card}><p className={`text-sm ${muted}`}>No providers waiting for verification.</p></div>
+          ) : (
+            <div className="space-y-3">
+              {(providers || []).map((provider) => (
+                <div key={provider.id} className={card}>
+                  <div className="font-black">{provider.name || 'Unnamed provider'}</div>
+                  <div className={`text-xs mt-0.5 break-all ${muted}`}>{provider.email || 'No email'}</div>
+                  <div className={`text-xs mt-1 ${muted}`}>
+                    {[provider.trade, provider.town, provider.county].filter(Boolean).join(' · ') || 'No profile details'}
+                  </div>
+                  <div className={`text-[11px] mt-1 ${muted}`}>
+                    Plan: {provider.provider_plan || '—'} · Status: {provider.provider_status || 'pending'} · Applied{' '}
+                    {formatDate(provider.created_at)}
+                  </div>
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    <button
+                      type="button"
+                      disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
+                      onClick={() => void runProviderAction(provider, 'verify_provider')}
+                      className={primaryBtn}
+                    >
+                      <BadgeCheck className="w-4 h-4" /> Approve
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
+                      onClick={() =>
+                        openConfirm({
+                          title: 'Reject this provider?',
+                          body: `${provider.name || provider.email || provider.id} will be rejected as a provider.`,
+                          confirmLabel: 'Reject',
+                          action: () => runProviderAction(provider, 'reject_provider'),
+                        })
+                      }
+                      className={dangerBtn}
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'system' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-black">System</h2>
+            <button type="button" onClick={() => void loadSettings()} disabled={settingsLoading} className={btn}>
+              <RefreshCw className={`w-4 h-4 ${settingsLoading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+          </div>
+          {settingsError && errorBox(settingsError, () => void loadSettings())}
+          {settingsLoading && settings === null ? (
+            loadingBox('Loading settings…')
+          ) : settings ? (
+            <>
+              <div className={card}>
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <h3 className="text-sm font-black">Registration</h3>
+                    <p className={`text-xs mt-0.5 ${muted}`}>
+                      {settings.registration_open
+                        ? 'New accounts can register.'
+                        : 'Registration is closed — new accounts cannot register. Existing users can still sign in.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.registration_open}
+                    aria-label="Registration open"
+                    disabled={busy === 'settings:registration'}
+                    onClick={() => void toggleRegistration()}
+                    className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer disabled:opacity-50 ${
+                      settings.registration_open
+                        ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-red-500/10 border-red-500/50 text-red-500'
+                    }`}
+                  >
+                    {busy === 'settings:registration' ? 'Saving…' : settings.registration_open ? 'Open' : 'Closed'}
+                  </button>
+                </div>
+              </div>
+
+              <div className={card}>
+                <h3 className="text-sm font-black">Maintenance banner</h3>
+                <p className={`text-xs mt-0.5 mb-3 ${muted}`}>
+                  Shown at the top of the app for everyone. Leave empty and save to clear it.
+                </p>
+                <textarea
+                  value={bannerDraft}
+                  onChange={(e) => setBannerDraft(e.target.value)}
+                  rows={3}
+                  maxLength={280}
+                  placeholder="e.g. Scheduled maintenance tonight 11pm–midnight. Some features may be unavailable."
+                  aria-label="Maintenance banner text"
+                  className={input}
+                />
+                <div className="flex gap-2 mt-3 flex-wrap">
+                  <button type="button" disabled={busy === 'settings:banner'} onClick={() => void saveBanner()} className={primaryBtn}>
+                    {busy === 'settings:banner' ? 'Saving…' : 'Save banner'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy === 'settings:banner' || !bannerDraft}
+                    onClick={() => setBannerDraft('')}
+                    className={btn}
+                  >
+                    Clear text
+                  </button>
+                </div>
+                {settings.maintenance_banner && (
+                  <p className={`text-[11px] mt-3 ${muted}`}>Currently live: “{settings.maintenance_banner}”</p>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-red-500/50 bg-red-500/5 p-4 sm:p-5">
+                <h3 className="text-sm font-black text-red-500 flex items-center gap-2">
+                  <AlertTriangle className="w-5 h-5" /> Wipe test data
+                </h3>
+                <p className={`text-xs mt-1 ${muted}`}>
+                  Permanently deletes test/seed data as defined by the server. This cannot be undone.
+                  Type <strong>WIPE</strong> to enable the button.
+                </p>
+                <div className="flex gap-2 mt-3 flex-wrap">
+                  <input
+                    value={wipeText}
+                    onChange={(e) => setWipeText(e.target.value)}
+                    placeholder="Type WIPE"
+                    aria-label="Type WIPE to confirm test-data wipe"
+                    autoComplete="off"
+                    className={`${inputBase} w-40`}
+                  />
+                  <button
+                    type="button"
+                    disabled={wipeText !== 'WIPE' || busy === 'system:wipe'}
+                    onClick={() =>
+                      openConfirm({
+                        title: 'Wipe test data?',
+                        body: 'This permanently deletes test/seed data and cannot be undone.',
+                        confirmLabel: 'Wipe test data',
+                        action: runWipe,
+                      })
+                    }
+                    className={dangerBtn}
+                  >
+                    <Trash2 className="w-4 h-4" /> {busy === 'system:wipe' ? 'Wiping…' : 'Wipe test data'}
+                  </button>
+                </div>
+                {wipeResult && (
+                  <div className={`mt-4 rounded-xl border p-3 text-xs ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+                    <div className="font-black mb-1">Wipe result</div>
+                    {Object.keys(wipeResult).length === 0 ? (
+                      <p className={muted}>Nothing was deleted.</p>
+                    ) : (
+                      <ul className="space-y-1">
+                        {Object.entries(wipeResult).map(([key, value]) => (
+                          <li key={key} className="flex justify-between gap-3">
+                            <span className="font-mono">{key}</span>
+                            <span className="font-mono font-bold">{textValue(value)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : null}
+        </div>
+      )}
+
+      {tab === 'audit' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-black">Audit log</h2>
+            <button type="button" onClick={() => void loadAudit()} disabled={auditLoading} className={btn}>
+              <RefreshCw className={`w-4 h-4 ${auditLoading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+          </div>
+          {auditError && errorBox(auditError, () => void loadAudit())}
+          {auditLoading && audit === null ? (
+            loadingBox('Loading audit log…')
+          ) : audit && audit.length === 0 ? (
+            <div className={card}><p className={`text-sm ${muted}`}>No admin actions recorded yet.</p></div>
+          ) : (
+            <div className="space-y-3">
+              {(audit || []).map((entry) => (
+                <div key={String(entry.id)} className={card}>
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <span className="font-mono text-xs font-black text-amber-500">{entry.action}</span>
+                    <span className={`text-[11px] ${muted}`}>{formatDate(entry.created_at)}</span>
+                  </div>
+                  <div className={`text-xs mt-1 break-words ${muted}`}>{textValue(entry.detail)}</div>
+                  <div className={`text-[11px] mt-1 font-mono break-all ${muted}`}>Admin: {entry.admin_id || '—'}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {confirm && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label={confirm.title}>
+          <div className={`border rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-3 ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
+            <h2 className="text-base font-black flex items-center gap-2">
+              <AlertTriangle className="w-5 h-5 text-amber-500" /> {confirm.title}
+            </h2>
+            <p className={`text-sm ${muted}`}>{confirm.body}</p>
+            {confirm.typed && (
+              <input
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+                placeholder={`Type ${confirm.typed}`}
+                aria-label={`Type ${confirm.typed} to confirm`}
+                autoComplete="off"
+                className={input}
+              />
+            )}
+            {confirmError && <p className="text-sm font-semibold text-red-500">{confirmError}</p>}
+            <div className="flex gap-2 justify-end flex-wrap pt-1">
+              <button type="button" disabled={confirmBusy} onClick={() => setConfirm(null)} className={btn}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={confirmBusy || (confirm.typed !== undefined && confirmText !== confirm.typed)}
+                onClick={() => void runConfirm()}
+                className={dangerBtn}
+              >
+                {confirmBusy ? 'Working…' : confirm.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};

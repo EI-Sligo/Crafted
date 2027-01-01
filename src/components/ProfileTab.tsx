@@ -40,6 +40,7 @@ import { APP_CONFIG } from '../config/appConfig';
 import { uploadImageFile } from '../services/mediaUpload';
 import { supabaseService } from '../services/supabaseService';
 import { authService } from '../services/authService';
+import { stripeService } from '../services/stripeService';
 import { auditDatabaseIntegrity } from '../utils/calculations';
 import { useTheme } from '../context/ThemeContext';
 import { EditGeneralProfileModal } from './EditGeneralProfileModal';
@@ -962,6 +963,31 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
       {/* SUBTAB 5: SETTINGS */}
       {activeSubTab === 'settings' && (
         <div className="space-y-4">
+          {/* ADMIN DASHBOARD (admins only; server also enforces 403) */}
+          {user.is_admin && (
+            <div
+              className={`rounded-2xl p-5 border shadow-sm flex items-center justify-between flex-wrap gap-3 ${
+                isDark ? 'bg-slate-900 border-amber-500/50' : 'bg-amber-50 border-amber-300'
+              }`}
+            >
+              <div>
+                <h3 className={`text-sm font-bold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                  <ShieldCheck className="w-4 h-4 text-amber-500" />
+                  <span>Admin Dashboard</span>
+                </h3>
+                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  Overview, prices, users, content moderation and system controls.
+                </p>
+              </div>
+              <a
+                href="/admin"
+                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2 rounded-xl text-xs transition cursor-pointer shadow-sm shrink-0 min-h-[44px] inline-flex items-center"
+              >
+                Open admin
+              </a>
+            </div>
+          )}
+
           {/* ACCOUNT SECURITY & SIGN OUT */}
           {onLogout && (
             <div
@@ -1305,6 +1331,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 )}
               </div>
               <p className={`text-[11px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Prices include VAT where applicable. Subscriptions renew monthly until cancelled.</p>
+              <button type="button" onClick={async () => { try { const url = await stripeService.createPortalSession(); window.location.href = url; } catch (e:any) { alert(e?.message || 'Could not open billing portal.'); } }} className="mt-3 bg-slate-700 hover:bg-slate-600 text-white font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer">Manage subscription / billing portal</button>
             </div>
 
             {/* Subscription plans — prices/productIds mirror the server

@@ -184,11 +184,14 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
     refreshAlerts();
   };
 
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const handleDeleteAlert = async (alertId: string) => {
-    if (!window.confirm('Remove this stolen-gear alert? This cannot be undone.')) return;
-    setAlerts((prev) => prev.filter((a) => a.id !== alertId));
+    if (confirmDeleteId !== alertId) { setConfirmDeleteId(alertId); return; }
+    setConfirmDeleteId(null);
+    const prev = alerts;
+    setAlerts((p) => p.filter((a) => a.id !== alertId));
     try { await supabaseService.deleteStolenAlert(alertId); }
-    catch (err: any) { alert(err?.message || 'Could not remove the alert.'); }
+    catch (err: any) { setAlerts(prev); alert(err?.message || 'Could not remove the alert.'); }
   };
 
   const handleReportSighting = (alertId: string) => {
@@ -632,7 +635,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                       {alert.reporterId === currentUser.id && (
                         <button type="button" onClick={() => void handleDeleteAlert(alert.id)}
                           className="bg-red-600/15 hover:bg-red-600/30 text-red-500 border border-red-500/40 font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer min-h-[44px]">
-                          Remove my alert
+                          {confirmDeleteId === alert.id ? 'Tap again to confirm remove' : 'Remove my alert'}
                         </button>
                       )}
                       <button

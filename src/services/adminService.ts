@@ -1,0 +1,259 @@
+import { freshAuthHeaders, throwIfSessionExpired } from './sessionToken';
+
+/**
+ * Typed client for the admin API. Every /api/admin/* call carries a fresh
+ * Supabase access token (see sessionToken.ts); the server returns 403 for
+ * signed-in non-admins, which surfaces here as AdminApiError with
+ * status 403 so the dashboard can show its access-denied screen.
+ */
+
+export class AdminApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'AdminApiError';
+    this.status = status;
+  }
+}
+
+export interface LabelCount {
+  label: string;
+  count: number;
+}
+
+export interface AdminOverview {
+  counts: {
+    users: number;
+    users7d: number;
+    users30d: number;
+    posts: number;
+    jobs: number;
+    classifieds: number;
+    courses: number;
+    messages: number;
+    stolenAlerts: number;
+    conversations: number;
+  };
+  byTrade: LabelCount[];
+  byStatus: LabelCount[];
+  byCounty: LabelCount[];
+  signupsByDay: { date: string; count: number }[];
+  revenueByProduct: {
+    productId: string;
+    label: string;
+    count: number;
+    amountCents: number;
+  }[];
+}
+
+export interface AdminPricingItem {
+  product_id: string;
+  label: string;
+  amount_cents: number;
+  currency: string;
+  interval: string | null;
+  active: boolean;
+  vat_inclusive: boolean;
+}
+
+export interface AdminUser {
+  id: string;
+  name: string | null;
+  email: string | null;
+  trade: string | null;
+  town: string | null;
+  county: string | null;
+  trade_status: string | null;
+  premium_tier: string | null;
+  business_tier: string | null;
+  is_admin: boolean;
+  is_suspended: boolean;
+  provider_plan: string | null;
+  provider_status: string | null;
+  created_at: string | null;
+}
+
+export type AdminUserAction =
+  | 'suspend'
+  | 'unsuspend'
+  | 'grant_premium'
+  | 'revoke_premium'
+  | 'grant_provider'
+  | 'revoke_provider'
+  | 'verify_provider'
+  | 'reject_provider'
+  | 'delete';
+
+export type AdminContentType = 'posts' | 'jobs' | 'classifieds' | 'courses' | 'stolen';
+
+/** Content rows differ per table; the dashboard renders known fields. */
+export interface AdminContentItem {
+  id: string | number;
+  [key: string]: unknown;
+}
+
+export interface AdminProvider {
+  id: string;
+  name?: string | null;
+  email?: string | null;
+  trade?: string | null;
+  town?: string | null;
+  county?: string | null;
+  provider_plan?: string | null;
+  provider_status?: string | null;
+  created_at?: string | null;
+  [key: string]: unknown;
+}
+
+export interface AdminSettings {
+  registration_open: boolean;
+  maintenance_banner: string | null;
+}
+
+export interface AdminAuditEntry {
+  id: string | number;
+  admin_id: string | null;
+  action: string;
+  detail: unknown;
+  created_at: string | null;
+}
+
+export interface AdminWipeResult {
+  deleted: Record<string, unknown>;
+}
+
+async function adminRequest<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  const headers: Record<string, string> = { ...(await freshAuthHeaders()) };
+  let body: string | undefined;
+  if (init?.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(init.body);
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(path, { method: init?.method || 'GET', headers, body, cache: 'no-store' });
+  } catch {
+    throw new AdminApiError(0, 'Could not reach the server. Check your connection and try again.');
+  }
+
+  let data: any = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* non-JSON response; handled by status below */
+  }
+
+  if (!res.ok) {
+    const message =
+      (typeof data?.error === 'string' && data.error) ||
+      (typeof data?.message === 'string' && data.message) ||
+      `Request failed (${res.status}).`;
+    // 401 (or a raw auth error) routes through the friendly
+    // session-expired flow; 403 stays an AdminApiError so the
+    // dashboard can distinguish "not an admin" from "signed out".
+    if (res.status !== 403) throwIfSessionExpired(res.status, message);
+    throw new AdminApiError(res.status, message);
+  }
+  return data as T;
+}
+
+function normalizeSettings(raw: any): AdminSettings {
+  const s = raw?.settings ?? raw ?? {};
+  const open = s.registration_open;
+  const banner = s.maintenance_banner;
+  return {
+    // Fail open: anything that is not an explicit closed value keeps
+    // registration available (matches the public-settings behaviour).
+    registration_open: !(open === false || open === 'false' || open === 0 || open === '0'),
+    maintenance_banner: typeof banner === 'string' && banner.trim() ? banner : null,
+  };
+}
+
+/**
+ * Public app settings (maintenance banner / registration open).
+ * Fails open: any network or server error returns registration open
+ * with no banner, so a settings outage never locks people out.
+ */
+export async function getPublicSettings(): Promise<AdminSettings> {
+  try {
+    const res = await fetch('/api/settings', { cache: 'no-store' });
+    if (!res.ok) return { registration_open: true, maintenance_banner: null };
+    return normalizeSettings(await res.json());
+  } catch {
+    return { registration_open: true, maintenance_banner: null };
+  }
+}
+
+export const adminService = {
+  getOverview(): Promise<AdminOverview> {
+    return adminRequest<AdminOverview>('/api/admin/overview');
+  },
+
+  async getPricing(): Promise<AdminPricingItem[]> {
+    const data = await adminRequest<{ pricing: AdminPricingItem[] }>('/api/admin/pricing');
+    return Array.isArray(data?.pricing) ? data.pricing : [];
+  },
+
+  updatePricing(item: {
+    product_id: string;
+    label: string;
+    amount_cents: number;
+    active: boolean;
+  }): Promise<unknown> {
+    return adminRequest('/api/admin/pricing', { method: 'PUT', body: item });
+  },
+
+  async getUsers(query: string): Promise<AdminUser[]> {
+    const q = query.trim();
+    const path = q ? `/api/admin/users?q=${encodeURIComponent(q)}` : '/api/admin/users';
+    const data = await adminRequest<{ users: AdminUser[] }>(path);
+    return Array.isArray(data?.users) ? data.users : [];
+  },
+
+  userAction(userId: string, action: AdminUserAction, plan?: string): Promise<unknown> {
+    return adminRequest(`/api/admin/users/${encodeURIComponent(userId)}/action`, {
+      method: 'POST',
+      body: plan ? { action, plan } : { action },
+    });
+  },
+
+  async getContent(type: AdminContentType): Promise<AdminContentItem[]> {
+    const data = await adminRequest<{ items: AdminContentItem[] }>(
+      `/api/admin/content?type=${encodeURIComponent(type)}`
+    );
+    return Array.isArray(data?.items) ? data.items : [];
+  },
+
+  contentAction(type: AdminContentType, id: string | number, action: 'remove' | 'boost'): Promise<unknown> {
+    return adminRequest('/api/admin/content/action', {
+      method: 'POST',
+      body: { type, id, action },
+    });
+  },
+
+  async getVerifications(): Promise<AdminProvider[]> {
+    const data = await adminRequest<{ providers: AdminProvider[] }>('/api/admin/verifications');
+    return Array.isArray(data?.providers) ? data.providers : [];
+  },
+
+  async getSettings(): Promise<AdminSettings> {
+    return normalizeSettings(await adminRequest('/api/admin/settings'));
+  },
+
+  updateSetting(key: 'registration_open' | 'maintenance_banner', value: boolean | string | null): Promise<unknown> {
+    return adminRequest('/api/admin/settings', { method: 'PUT', body: { key, value } });
+  },
+
+  async getAudit(): Promise<AdminAuditEntry[]> {
+    const data = await adminRequest<{ entries: AdminAuditEntry[] }>('/api/admin/audit');
+    return Array.isArray(data?.entries) ? data.entries : [];
+  },
+
+  wipeTestData(): Promise<AdminWipeResult> {
+    return adminRequest<AdminWipeResult>('/api/admin/wipe', {
+      method: 'POST',
+      body: { confirm: 'WIPE' },
+    });
+  },
+};

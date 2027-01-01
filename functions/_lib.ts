@@ -13,13 +13,34 @@ export const PRICE_CATALOGUE: Record<string, CatalogueProduct> = {
   class_tier_3: { name: 'Classified — Premium Showcase', amountCents: 499, mode: 'payment', type: 'boost', boostTier: 'premium', boostDays: 14 },
   ad_tier_1: { name: 'Single Feed Ad Campaign', amountCents: 2999, mode: 'payment', type: 'job' },
   ad_tier_2: { name: 'National Contractor / Tool Blast', amountCents: 7999, mode: 'payment', type: 'job' },
-  bus_tier_2: { name: 'Employer Pro Subscription', amountCents: 1999, mode: 'subscription', type: 'subscription', premiumTier: 'master_contractor', businessTier: 'employer_pro' },
-  bus_tier_3: { name: 'Tool & Material Manufacturer Showcase', amountCents: 4999, mode: 'subscription', type: 'subscription', premiumTier: 'master_contractor', businessTier: 'manufacturer_showcase' },
+  bus_tier_2: { name: 'Employer Pro Subscription', amountCents: 1999, mode: 'subscription', type: 'subscription', premiumTier: 'none', businessTier: 'employer_pro' },
+  bus_tier_3: { name: 'Tool & Material Manufacturer Showcase', amountCents: 4999, mode: 'subscription', type: 'subscription', premiumTier: 'none', businessTier: 'manufacturer_showcase' },
   apprentice_sponsor: { name: 'Apprentice Sponsor Tier Subscription', amountCents: 2900, mode: 'subscription', type: 'subscription', premiumTier: 'apprentice_sponsor' },
-  provider_public: { name: 'Training Provider — Public / Reduced Rate Subscription', amountCents: 1999, mode: 'subscription', type: 'subscription', providerPlan: 'provider_public' },
-  provider_private: { name: 'Training Provider — Private Subscription', amountCents: 4999, mode: 'subscription', type: 'subscription', providerPlan: 'provider_private' },
+  provider_public: { name: 'Training Provider — Public / Reduced Rate Subscription', amountCents: 1999, mode: 'subscription', type: 'subscription', providerPlan: 'provider_public', businessTier: 'provider_public' },
+  provider_private: { name: 'Training Provider — Private Subscription', amountCents: 4999, mode: 'subscription', type: 'subscription', providerPlan: 'provider_private', businessTier: 'provider_private' },
   master_contractor: { name: 'Master Contractor Tier Subscription', amountCents: 7900, mode: 'subscription', type: 'subscription', premiumTier: 'master_contractor', businessTier: 'employer_pro' },
 };
+// Row shape of public.pricing (admin-editable prices). The catalogue above is
+// the fallback seed when the pricing table is missing/empty.
+export interface PricingRow { product_id: string; label: string; amount_cents: number; currency: string; interval: string | null; active: boolean; vat_inclusive: boolean; updated_at: string | null; }
+export function cataloguePricingRows(): PricingRow[] {
+  return Object.entries(PRICE_CATALOGUE).map(([product_id, p]) => ({
+    product_id, label: p.name, amount_cents: p.amountCents, currency: 'eur',
+    interval: p.mode === 'subscription' ? 'month' : 'one_time',
+    active: true, vat_inclusive: true, updated_at: null,
+  }));
+}
+export function validatePricingInput(body: any): { ok: true; product_id: string; label: string; amount_cents: number; active: boolean } | { ok: false; error: string } {
+  const product_id = typeof body?.product_id === 'string' ? body.product_id : '';
+  if (!PRICE_CATALOGUE[product_id]) return { ok: false, error: 'Unknown product_id' };
+  const label = typeof body?.label === 'string' ? body.label.trim() : '';
+  if (label.length < 1 || label.length > 120) return { ok: false, error: 'label must be 1-120 characters' };
+  const amount_cents = body?.amount_cents;
+  if (!Number.isInteger(amount_cents) || amount_cents < 50 || amount_cents > 1_000_000) return { ok: false, error: 'amount_cents must be an integer between 50 and 1000000' };
+  const active = body?.active === undefined ? true : body.active;
+  if (typeof active !== 'boolean') return { ok: false, error: 'active must be a boolean' };
+  return { ok: true, product_id, label, amount_cents, active };
+}
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 15 * 1024 * 1024;
 const IMAGE_TYPES: Record<string,string> = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' };

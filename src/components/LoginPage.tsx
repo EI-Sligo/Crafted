@@ -36,9 +36,11 @@ import { PickerSheet, PickerField, tradePickerGroups, locationPickerGroups } fro
 
 interface LoginPageProps {
   onLoginSuccess: (user: UserProfile) => void;
+  /** From public /api/settings; defaults open (fail open). */
+  registrationOpen?: boolean;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, registrationOpen = true }) => {
   const { isDark } = useTheme();
   const [appMode, setAppMode] = useState<'demo' | 'live'>(APP_CONFIG.EDITION);
   const [authMode, setAuthMode] = useState<'signin' | 'register' | 'forgot'>('signin');
@@ -101,8 +103,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     onLoginSuccess(user);
   };
 
+  // Registration closed by an admin: keep people on sign-in.
+  useEffect(() => {
+    if (!registrationOpen) {
+      setAuthMode((mode) => (mode === 'register' ? 'signin' : mode));
+    }
+  }, [registrationOpen]);
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!registrationOpen) {
+      setErrorMsg('Registration is currently closed. Existing members can sign in.');
+      return;
+    }
     if (!regName.trim() || !regEmail.trim()) {
       setErrorMsg('Please enter your name and email address.');
       return;
@@ -176,16 +189,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             </button>
             <button
               type="button"
+              disabled={!registrationOpen}
+              title={registrationOpen ? undefined : 'Registration is currently closed'}
               onClick={() => { setAuthMode('register'); setErrorMsg(null); }}
-              className={`py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                authMode === 'register'
-                  ? 'bg-amber-500 text-slate-950 shadow-sm'
-                  : 'text-slate-400 hover:text-white'
+              className={`py-2 rounded-xl text-xs font-bold transition min-h-[44px] ${
+                !registrationOpen
+                  ? 'text-slate-500 cursor-not-allowed opacity-60'
+                  : authMode === 'register'
+                    ? 'bg-amber-500 text-slate-950 shadow-sm cursor-pointer'
+                    : 'text-slate-400 hover:text-white cursor-pointer'
               }`}
             >
               Register New Account
             </button>
           </div>
+
+          {!registrationOpen && (
+            <div className="mb-4 p-3 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-xs font-semibold">
+              Registration is currently closed. Existing members can sign in below — check back soon to join.
+            </div>
+          )}
 
           {errorMsg && (
             <div className="mb-4 p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-400 text-xs font-semibold">
@@ -309,6 +332,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 </div>
               )}
             </form>
+          ) : !registrationOpen ? (
+            <div className="space-y-4 text-center py-4">
+              <p className="text-sm font-semibold">Registration is currently closed.</p>
+              <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                Existing members can sign in. New registrations will reopen soon.
+              </p>
+              <button
+                type="button"
+                onClick={() => { setAuthMode('signin'); setErrorMsg(null); }}
+                className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3 rounded-xl text-xs cursor-pointer min-h-[44px]"
+              >
+                Back to sign in
+              </button>
+            </div>
           ) : (
             <form onSubmit={handleRegister} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -3,7 +3,7 @@
 // No JSON-file database: content lives in Supabase, media in R2.
 // Security invariants (PR #1): JWT-verified user id, server price catalogue,
 // webhook-only entitlements, owner checks, fixed APP_ORIGIN redirects.
-import { PRICE_CATALOGUE, validateUpload, rateLimit, verifyStripeSignature, formEncode } from '../_lib';
+import { PRICE_CATALOGUE, validateUpload, rateLimit, verifyStripeSignature, formEncode, cataloguePricingRows, validatePricingInput, type PricingRow } from '../_lib';
 
 type Env = Record<string, any>;
 const rl = new Map<string, { count: number; reset: number }>();
@@ -65,13 +65,15 @@ async function applyEntitlement(env: Env, metadata: Record<string,string>, statu
       const expires = refs.periodEnd
         ? new Date(refs.periodEnd * 1000).toISOString()
         : new Date(Date.now() + 32 * 86400000).toISOString();
+      let pStatus = 'pending_verification';
+      if (active) { const cur = await sb(env, `profiles?id=eq.${userId}&select=provider_status`); const rows:any = cur.ok ? await cur.json().catch(()=>[]) : []; if (rows?.[0]?.provider_status==='verified') pStatus='verified'; }
       update = active
-        ? { provider_plan: product.providerPlan, provider_expires_at: expires }
-        : { provider_plan: 'none', provider_expires_at: null };
+        ? { provider_plan: product.providerPlan, provider_status: pStatus, provider_expires_at: expires }
+        : { provider_plan: 'none', provider_status: 'none', provider_expires_at: null };
     } else if (active) {
-      update = { premium_tier: product.premiumTier || 'none', ...(product.businessTier ? { business_tier: product.businessTier } : {}) };
+      update = { ...(product.premiumTier && product.premiumTier !== 'none' ? { premium_tier: product.premiumTier } : {}), ...(product.businessTier ? { business_tier: product.businessTier } : {}) };
     } else {
-      update = { premium_tier: 'none', business_tier: 'standard' };
+      update = { ...(product.premiumTier && product.premiumTier !== 'none' ? { premium_tier: 'none' } : {}), ...(product.businessTier ? { business_tier: 'standard' } : {}) };
     }
     const pr = await sb(env, `profiles?id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify(update) });
     if (!pr.ok) throw new Error(`Profile entitlement update failed: ${await pr.text()}`);
@@ -93,18 +95,365 @@ async function applyEntitlement(env: Env, metadata: Record<string,string>, statu
   }
 }
 
+// ---------------------------------------------------------------------------
+// Admin dashboard (/api/admin/*) + public settings. Service-role only: every
+// query below bypasses RLS, so the is_admin check in onRequest is the gate.
+// All helpers tolerate the §19 schema not having been run yet (missing
+// tables/columns degrade to catalogue/defaults/empty rather than 500s),
+// except writes to those tables, which report that the SQL must be run.
+// ---------------------------------------------------------------------------
+async function sbRows(env: Env, path: string, init: RequestInit = {}): Promise<any[] | null> {
+  try {
+    const r = await sb(env, path, init);
+    if (!r.ok) return null;
+    const data: any = await r.json().catch(() => null);
+    return Array.isArray(data) ? data : null;
+  } catch { return null; }
+}
+async function sbCount(env: Env, table: string, filter = ''): Promise<number> {
+  try {
+    const r = await sb(env, `${table}?select=id${filter ? `&${filter}` : ''}`, { headers: { prefer: 'count=exact', range: '0-0', 'range-unit': 'items' } });
+    const total = Number((r.headers.get('content-range') || '').split('/')[1]);
+    return Number.isFinite(total) ? total : 0;
+  } catch { return 0; }
+}
+async function sbDeleteCount(env: Env, path: string): Promise<{ count: number; ok: boolean }> {
+  const rows = await sbRows(env, path, { method: 'DELETE' });
+  return rows === null ? { count: 0, ok: false } : { count: rows.length, ok: true };
+}
+async function audit(env: Env, adminId: string, action: string, detail: any = {}): Promise<void> {
+  try { await sb(env, 'admin_audit_log', { method: 'POST', body: JSON.stringify({ admin_id: adminId, action, detail }) }); } catch { /* audit table may not exist yet */ }
+}
+async function profileFlags(env: Env, id: string): Promise<{ is_admin: boolean; is_suspended: boolean } | null> {
+  const rows = await sbRows(env, `profiles?id=eq.${id}&select=is_admin,is_suspended`);
+  if (!rows?.length) return null;
+  return { is_admin: rows[0].is_admin === true, is_suspended: rows[0].is_suspended === true };
+}
+async function fetchPricing(env: Env): Promise<PricingRow[]> {
+  const rows = await sbRows(env, 'pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,updated_at&order=product_id.asc');
+  const fallback = cataloguePricingRows();
+  if (!rows?.length) return fallback;
+  const seen = new Set(rows.map(r => r.product_id));
+  // Surface catalogue products the table does not have yet (e.g. provider
+  // plans seeded after the table was created) so they stay editable.
+  return [...rows, ...fallback.filter(r => !seen.has(r.product_id))];
+}
+const SETTING_DEFAULTS: Record<string, any> = { registration_open: true, maintenance_banner: '' };
+async function fetchSettings(env: Env): Promise<Record<string, any>> {
+  const rows = await sbRows(env, 'app_settings?select=key,value');
+  const settings = { ...SETTING_DEFAULTS };
+  for (const r of rows || []) if (typeof r?.key === 'string') settings[r.key] = r.value;
+  return settings;
+}
+const ADMIN_USER_COLS = 'id,name,email,trade,town,county,trade_status,premium_tier,business_tier,is_admin,is_suspended,provider_plan,provider_status,provider_expires_at,created_at';
+const ADMIN_USER_COLS_FALLBACK = 'id,name,email,trade,town,county,trade_status,premium_tier,business_tier,created_at';
+function normalizeUser(r: any): any {
+  return {
+    id: r.id, name: r.name ?? null, email: r.email ?? null, trade: r.trade ?? null,
+    town: r.town ?? null, county: r.county ?? null, trade_status: r.trade_status ?? null,
+    premium_tier: r.premium_tier ?? null, business_tier: r.business_tier ?? null,
+    is_admin: r.is_admin === true, is_suspended: r.is_suspended === true,
+    provider_plan: r.provider_plan ?? null, provider_status: r.provider_status ?? null,
+    provider_expires_at: r.provider_expires_at ?? null, created_at: r.created_at ?? null,
+  };
+}
+async function adminUserRows(env: Env, query: string): Promise<any[]> {
+  const rows = await sbRows(env, `profiles?select=${ADMIN_USER_COLS}${query}`);
+  if (rows) return rows.map(normalizeUser);
+  const fallback = await sbRows(env, `profiles?select=${ADMIN_USER_COLS_FALLBACK}${query}`);
+  return (fallback || []).map(normalizeUser);
+}
+async function patchProfile(env: Env, id: string, body: any): Promise<{ ok: boolean; row: any; error?: string }> {
+  try {
+    const r = await sb(env, `profiles?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) });
+    if (!r.ok) return { ok: false, row: null, error: (await r.text().catch(() => '')).slice(0, 300) };
+    const rows: any = await r.json().catch(() => []);
+    return { ok: true, row: Array.isArray(rows) ? rows[0] ?? null : null };
+  } catch (e: any) { return { ok: false, row: null, error: e?.message || 'patch failed' }; }
+}
+const CONTENT_TABLES: Record<string, string> = {
+  posts: 'posts', jobs: 'jobs', classifieds: 'marketplace_items', courses: 'courses', stolen: 'stolen_gear_alerts',
+};
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function handleAdmin(env: Env, req: Request, url: URL, path: string, user: { id: string; email?: string }): Promise<Response> {
+  const sub = path.replace(/^admin\/?/, '');
+  const method = req.method;
+
+  if (sub === 'overview' && method === 'GET') {
+    const since = (days: number) => `created_at=gte.${new Date(Date.now() - days * 86400000).toISOString()}`;
+    const [users, users7d, users30d, posts, jobs, classifieds, courses, messages, stolenAlerts, conversations, profiles, entitlements, pricing] = await Promise.all([
+      sbCount(env, 'profiles'), sbCount(env, 'profiles', since(7)), sbCount(env, 'profiles', since(30)),
+      sbCount(env, 'posts'), sbCount(env, 'jobs'), sbCount(env, 'marketplace_items'), sbCount(env, 'courses'),
+      sbCount(env, 'messages'), sbCount(env, 'stolen_gear_alerts'), sbCount(env, 'conversations'),
+      sbRows(env, 'profiles?select=trade,trade_status,county,created_at&order=created_at.desc&limit=5000'),
+      sbRows(env, 'stripe_entitlements?select=id,user_id,product_id,item_id,status,created_at,updated_at&order=created_at.desc&limit=5000'),
+      fetchPricing(env),
+    ]);
+    const bucket = (rows: any[], key: string) => {
+      const m = new Map<string, number>();
+      for (const r of rows) { const label = String(r?.[key] ?? 'unknown') || 'unknown'; m.set(label, (m.get(label) || 0) + 1); }
+      return [...m.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
+    };
+    const profileRows = profiles || [];
+    const signupsByDay: { date: string; count: number }[] = [];
+    const dayCounts = new Map<string, number>();
+    for (const r of profileRows) { const d = String(r?.created_at || '').slice(0, 10); if (d) dayCounts.set(d, (dayCounts.get(d) || 0) + 1); }
+    for (let i = 29; i >= 0; i--) {
+      const date = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+      signupsByDay.push({ date, count: dayCounts.get(date) || 0 });
+    }
+    // Approximate revenue: active/paid entitlements x current price. There is
+    // no payments ledger, so historical price changes/renewals are not exact.
+    const priceById = new Map(pricing.map(p => [p.product_id, p]));
+    const revenue = new Map<string, { productId: string; label: string; count: number; amountCents: number }>();
+    for (const e of entitlements || []) {
+      if (!['active', 'paid', 'trialing'].includes(e.status)) continue;
+      const price = priceById.get(e.product_id);
+      const entry = revenue.get(e.product_id) || { productId: e.product_id, label: price?.label || e.product_id, count: 0, amountCents: 0 };
+      entry.count++; entry.amountCents += price?.amount_cents || 0;
+      revenue.set(e.product_id, entry);
+    }
+    return json({
+      counts: { users, users7d, users30d, posts, jobs, classifieds, courses, messages, stolenAlerts, conversations },
+      byTrade: bucket(profileRows, 'trade'), byStatus: bucket(profileRows, 'trade_status'), byCounty: bucket(profileRows, 'county'),
+      signupsByDay, revenueByProduct: [...revenue.values()].sort((a, b) => b.amountCents - a.amountCents),
+      recentEntitlements: (entitlements || []).slice(0, 20),
+    });
+  }
+
+  if (sub === 'pricing' && method === 'GET') return json({ pricing: await fetchPricing(env) });
+  if (sub === 'pricing' && method === 'PUT') {
+    const check = validatePricingInput(await readJson(req));
+    if (!check.ok) return json({ error: check.error }, 400);
+    const product = PRICE_CATALOGUE[check.product_id];
+    const row = {
+      product_id: check.product_id, label: check.label, amount_cents: check.amount_cents,
+      currency: 'eur', interval: product.mode === 'subscription' ? 'month' : 'one_time',
+      active: check.active, vat_inclusive: true, updated_at: new Date().toISOString(),
+    };
+    const rows = await sbRows(env, 'pricing?on_conflict=product_id', { method: 'POST', body: JSON.stringify(row) });
+    if (!rows) return json({ error: 'Could not save pricing. Has supabase/admin-dashboard.sql (§19) been run?' }, 500);
+    await audit(env, user.id, 'pricing.update', { product_id: row.product_id, label: row.label, amount_cents: row.amount_cents, active: row.active });
+    return json({ success: true, pricing: rows[0] || row });
+  }
+
+  if (sub === 'users' && method === 'GET') {
+    const q = (url.searchParams.get('q') || '').replace(/[,()*%\\]/g, ' ').trim().slice(0, 100);
+    const filter = q ? `&or=${encodeURIComponent(`(name.ilike.*${q}*,email.ilike.*${q}*,handle.ilike.*${q}*,town.ilike.*${q}*,county.ilike.*${q}*)`)}` : '';
+    return json({ users: await adminUserRows(env, `${filter}&order=created_at.desc&limit=200`) });
+  }
+
+  const userAction = sub.match(/^users\/([^/]+)\/action$/);
+  if (userAction && method === 'POST') {
+    const targetId = decodeURIComponent(userAction[1]);
+    if (!UUID_RE.test(targetId)) return json({ error: 'Invalid user id' }, 400);
+    const body = await readJson(req);
+    const action = typeof body.action === 'string' ? body.action : '';
+    const targets = await adminUserRows(env, `&id=eq.${targetId}&limit=1`);
+    const target = targets[0];
+    if (!target) return json({ error: 'User not found' }, 404);
+    const warnings: string[] = [];
+    let row: any = null;
+    const mustPatch = async (patch: any) => {
+      const r = await patchProfile(env, targetId, patch);
+      if (!r.ok) throw new Error(`Update failed. Has supabase/admin-dashboard.sql (§19) been run? ${r.error || ''}`.trim());
+      row = r.row;
+    };
+    // Best-effort patch: provider columns / widened business_tier check may
+    // not exist until §19 runs; report instead of failing the whole action.
+    const softPatch = async (patch: any, what: string) => {
+      const r = await patchProfile(env, targetId, patch);
+      if (r.ok) row = r.row; else warnings.push(`${what} not applied (run supabase/admin-dashboard.sql §19): ${r.error || 'patch failed'}`);
+      return r.ok;
+    };
+    if (action === 'suspend' || action === 'delete') {
+      if (targetId === user.id) return json({ error: `You cannot ${action} your own account` }, 403);
+      if (target.is_admin) return json({ error: `Admin accounts cannot be ${action === 'delete' ? 'deleted' : 'suspended'}` }, 403);
+    }
+    switch (action) {
+      case 'suspend': await mustPatch({ is_suspended: true }); break;
+      case 'unsuspend': await mustPatch({ is_suspended: false }); break;
+      case 'grant_premium': await mustPatch({ premium_tier: 'master_contractor' }); break;
+      case 'revoke_premium': await mustPatch({ premium_tier: 'none' }); break;
+      case 'grant_provider': {
+        const plan = body.plan === 'provider_public' || body.plan === 'provider_private' ? body.plan : 'provider_private';
+        const providerOk = await softPatch({
+          provider_plan: plan,
+          provider_status: target.provider_status === 'verified' ? 'verified' : 'pending_verification',
+          provider_expires_at: new Date(Date.now() + 30 * 86400000).toISOString(),
+        }, 'provider_plan');
+        const tierOk = await softPatch({ business_tier: plan }, 'business_tier');
+        if (!providerOk && !tierOk) return json({ error: 'Could not grant provider plan. Has supabase/admin-dashboard.sql (§19) been run?', warnings }, 500);
+        break;
+      }
+      case 'revoke_provider': {
+        await softPatch({ provider_plan: 'none', provider_status: 'none', provider_expires_at: null }, 'provider_plan');
+        if (String(target.business_tier || '').startsWith('provider_')) await softPatch({ business_tier: 'standard' }, 'business_tier');
+        break;
+      }
+      case 'verify_provider':
+        await mustPatch({ provider_status: 'verified', is_verified: true });
+        break;
+      case 'reject_provider': {
+        await softPatch({ provider_status: 'none', provider_plan: 'none', provider_expires_at: null }, 'provider_status');
+        if (String(target.business_tier || '').startsWith('provider_')) await softPatch({ business_tier: 'standard' }, 'business_tier');
+        break;
+      }
+      case 'delete': {
+        await sbRows(env, `conversations?participant_ids=cs.{${targetId}}`, { method: 'DELETE' });
+        await sbRows(env, `push_tokens?user_id=eq.${targetId}`, { method: 'DELETE' });
+        const r = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${targetId}`, { method: 'DELETE', headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` } });
+        if (!r.ok) return json({ error: 'Auth user deletion failed' }, 500);
+        // Profile + owned content cascade from auth.users; delete explicitly
+        // too in case the auth row was already gone.
+        await sbRows(env, `profiles?id=eq.${targetId}`, { method: 'DELETE' });
+        break;
+      }
+      default: return json({ error: 'Unknown action' }, 400);
+    }
+    await audit(env, user.id, `user.${action}`, { target_id: targetId, target_name: target.name, plan: body.plan ?? null, warnings });
+    return json({ success: true, action, id: targetId, user: row ? normalizeUser({ ...target, ...row }) : null, warnings });
+  }
+
+  if (sub === 'content' && method === 'GET') {
+    const table = CONTENT_TABLES[url.searchParams.get('type') || ''];
+    if (!table) return json({ error: 'type must be posts|jobs|classifieds|courses|stolen' }, 400);
+    return json({ items: (await sbRows(env, `${table}?select=*&order=created_at.desc&limit=100`)) || [] });
+  }
+  if (sub === 'content/action' && method === 'POST') {
+    const body = await readJson(req);
+    const type = typeof body.type === 'string' ? body.type : '';
+    const table = CONTENT_TABLES[type];
+    const id = typeof body.id === 'string' ? body.id : '';
+    if (!table || !UUID_RE.test(id)) return json({ error: 'Valid type and id are required' }, 400);
+    if (body.action === 'remove') {
+      const { count, ok } = await sbDeleteCount(env, `${table}?id=eq.${id}`);
+      if (!ok) return json({ error: 'Remove failed' }, 500);
+      if (!count) return json({ error: 'Item not found' }, 404);
+    } else if (body.action === 'boost') {
+      if (type !== 'classifieds') return json({ error: 'Only classifieds can be boosted' }, 400);
+      const rows = await sbRows(env, `${table}?id=eq.${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_boosted: true, tier: 'featured', boost_expires_at: new Date(Date.now() + 7 * 86400000).toISOString(), status: 'active' }),
+      });
+      if (!rows) return json({ error: 'Boost failed' }, 500);
+      if (!rows.length) return json({ error: 'Item not found' }, 404);
+    } else return json({ error: 'action must be remove|boost' }, 400);
+    await audit(env, user.id, `content.${body.action}`, { type, id });
+    return json({ success: true, type, id, action: body.action });
+  }
+
+  if (sub === 'verifications' && method === 'GET') {
+    // Tolerates provider columns not existing yet: sbRows null -> [].
+    const filter = `&or=${encodeURIComponent('(provider_status.eq.pending_verification,provider_plan.neq.none)')}&order=created_at.desc&limit=200`;
+    const rows = await sbRows(env, `profiles?select=${ADMIN_USER_COLS}${filter}`);
+    return json({ providers: (rows || []).map(normalizeUser) });
+  }
+
+  if (sub === 'settings' && method === 'GET') return json({ settings: await fetchSettings(env) });
+  if (sub === 'settings' && method === 'PUT') {
+    const body = await readJson(req);
+    const key = typeof body.key === 'string' ? body.key : '';
+    if (!/^[a-z0-9_]{1,64}$/.test(key) || !('value' in body)) return json({ error: 'key (slug) and value are required' }, 400);
+    const rows = await sbRows(env, 'app_settings?on_conflict=key', {
+      method: 'POST', body: JSON.stringify({ key, value: body.value, updated_at: new Date().toISOString() }),
+    });
+    if (!rows) return json({ error: 'Could not save setting. Has supabase/admin-dashboard.sql (§19) been run?' }, 500);
+    await audit(env, user.id, 'settings.update', { key, value: body.value });
+    return json({ success: true, settings: await fetchSettings(env) });
+  }
+
+  if (sub === 'audit' && method === 'GET') {
+    return json({ entries: (await sbRows(env, 'admin_audit_log?select=id,admin_id,action,detail,created_at&order=created_at.desc&limit=100')) || [] });
+  }
+
+  if (sub === 'wipe' && method === 'POST') {
+    const body = await readJson(req);
+    if (body.confirm !== 'WIPE') return json({ error: "confirm must be 'WIPE'" }, 400);
+    await audit(env, user.id, 'wipe.start', {});
+    const warnings: string[] = [];
+    const deleted: Record<string, number> = { users: 0, profiles: 0, posts: 0, jobs: 0, classifieds: 0, courses: 0, stolenAlerts: 0, messages: 0, conversations: 0, entitlements: 0 };
+    const add = async (key: string, path: string) => {
+      const { count, ok } = await sbDeleteCount(env, path);
+      deleted[key] += count;
+      if (!ok) warnings.push(`delete failed: ${path.split('?')[0]}`);
+    };
+    // Test-titled content, whoever posted it (admins' content included;
+    // admin accounts themselves are never deleted below).
+    const titled = (col: string) => `or=${encodeURIComponent(`(${col}.ilike.*please ignore*,${col}.ilike.TEST:*)`)}`;
+    await add('jobs', `jobs?${titled('title')}`);
+    await add('classifieds', `marketplace_items?${titled('title')}`);
+    await add('courses', `courses?${titled('title')}`);
+    await add('stolenAlerts', `stolen_gear_alerts?${titled('item_title')}`);
+    await add('posts', `posts?${titled('content')}`);
+    // Test accounts: auth email pattern + known test profile names.
+    const candidateIds = new Set<string>();
+    for (let page = 1; page <= 20; page++) {
+      const r = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users?per_page=1000&page=${page}`, { headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` } });
+      if (!r.ok) { warnings.push('could not list auth users'); break; }
+      const data: any = await r.json().catch(() => ({}));
+      const authUsers: any[] = Array.isArray(data?.users) ? data.users : [];
+      for (const u of authUsers) if (/^declan-muse-.*@muse\.ai$/i.test(u?.email || '')) candidateIds.add(u.id);
+      if (authUsers.length < 1000) break;
+    }
+    const named = await sbRows(env, `profiles?select=id&name=in.${encodeURIComponent('("Test Profile","Second Tester")')}`);
+    for (const r of named || []) candidateIds.add(r.id);
+    candidateIds.delete(user.id);
+    // Never delete admins, even if a test-named profile was promoted.
+    let ids = [...candidateIds].filter(id => UUID_RE.test(id));
+    if (ids.length) {
+      const flags = await sbRows(env, `profiles?select=id,is_admin&id=in.(${ids.join(',')})`);
+      const adminIds = new Set((flags || []).filter(r => r.is_admin === true).map(r => r.id));
+      if (flags === null) warnings.push('is_admin check unavailable; refusing to delete users without it');
+      ids = flags === null ? [] : ids.filter(id => !adminIds.has(id));
+    }
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100);
+      const inList = `in.(${chunk.join(',')})`;
+      await add('posts', `posts?user_id=${inList}`);
+      await add('jobs', `jobs?employer_id=${inList}`);
+      await add('classifieds', `marketplace_items?seller_id=${inList}`);
+      await add('courses', `courses?provider_id=${inList}`);
+      await add('stolenAlerts', `stolen_gear_alerts?reporter_id=${inList}`);
+      await add('messages', `messages?sender_id=${inList}`);
+      await add('messages', `messages?recipient_id=${inList}`);
+      await add('entitlements', `stripe_entitlements?user_id=${inList}`);
+      await sbRows(env, `push_tokens?user_id=${inList}`, { method: 'DELETE' });
+      for (const id of chunk) await add('conversations', `conversations?participant_ids=cs.{${id}}`);
+      await add('profiles', `profiles?id=${inList}`);
+      for (const id of chunk) {
+        const r = await fetch(`${env.SUPABASE_URL}/auth/v1/admin/users/${id}`, { method: 'DELETE', headers: { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}` } });
+        if (r.ok) deleted.users++; else warnings.push(`auth delete failed for ${id}`);
+      }
+    }
+    await audit(env, user.id, 'wipe.complete', { deleted, warnings });
+    return json({ success: true, deleted, warnings });
+  }
+
+  return json({ error: 'Not found' }, 404);
+}
+
 export async function onRequest(context: { request: Request; env: Env; params: any }): Promise<Response> {
   const { request: req, env } = context;
   const url = new URL(req.url);
   const path = url.pathname.replace(/^\/api\/?/, '');
   const ip = req.headers.get('cf-connecting-ip') || 'unknown';
   const strict = path === 'uploads' || path.startsWith('stripe/create');
-  if (!rateLimit(rl, `${ip}:${path}`, strict ? 20 : 120, 60_000)) return json({ error: 'Rate limit exceeded. Please try again in a minute.' }, 429);
+  const isAdminPath = path === 'admin' || path.startsWith('admin/');
+  if (!rateLimit(rl, isAdminPath ? `${ip}:admin` : `${ip}:${path}`, isAdminPath ? 60 : strict ? 20 : 120, 60_000)) return json({ error: 'Rate limit exceeded. Please try again in a minute.' }, 429);
   const origin = String(env.APP_ORIGIN || '').replace(/\/$/, '');
 
   try {
     if (path === 'health' && req.method === 'GET') return json({ status: 'ok', runtime: 'cloudflare-pages-functions', timestamp: new Date().toISOString() });
     if (path === 'stripe/config' && req.method === 'GET') return json({ configured: Boolean(env.STRIPE_SECRET_KEY), publishableKey: env.VITE_STRIPE_PUBLISHABLE_KEY || '', currency: 'eur' });
+    // Public app settings (registration gate + maintenance banner). No auth:
+    // the app must honour these before/without a session. Defaults apply
+    // until supabase/admin-dashboard.sql (§19) has been run.
+    if (path === 'settings' && req.method === 'GET') {
+      const settings = env.SUPABASE_SERVICE_ROLE_KEY ? await fetchSettings(env) : { ...SETTING_DEFAULTS };
+      return json({ registration_open: settings.registration_open !== false, maintenance_banner: typeof settings.maintenance_banner === 'string' ? settings.maintenance_banner : '', settings });
+    }
 
     if (path === 'stripe/webhook' && req.method === 'POST') {
       if (!env.STRIPE_SECRET_KEY || !env.STRIPE_WEBHOOK_SECRET) return json({ error: 'Stripe webhook is not configured' }, 503);
@@ -131,6 +480,22 @@ export async function onRequest(context: { request: Request; env: Env; params: a
 
     const user = await authUser(env, req);
     if (!user) return json({ error: 'Your session expired — sign in again.', code: 'session_expired' }, 401);
+
+    if (isAdminPath) {
+      if (!env.SUPABASE_SERVICE_ROLE_KEY) return json({ error: 'Admin is not configured' }, 503);
+      const flags = await profileFlags(env, user.id);
+      if (!flags?.is_admin) return json({ error: 'Admin access required' }, 403);
+      return handleAdmin(env, req, url, path, user);
+    }
+
+    // Suspended accounts cannot mutate/checkout/upload. Checked cheaply only
+    // on those paths (one indexed profile read); reads, billing portal and
+    // account deletion stay available. Missing §19 columns -> not suspended.
+    const mutating = req.method !== 'GET' && path !== 'account';
+    if (mutating && env.SUPABASE_SERVICE_ROLE_KEY) {
+      const flags = await profileFlags(env, user.id);
+      if (flags?.is_suspended && !flags.is_admin) return json({ error: 'Account suspended', code: 'suspended' }, 403);
+    }
 
     if (path === 'uploads' && req.method === 'POST') {
       if (!env.MEDIA || !env.MEDIA_PUBLIC_BASE_URL) return json({ error: 'Media storage is not configured yet.', code: 'storage_not_configured' }, 501);
@@ -176,7 +541,31 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       const product = PRICE_CATALOGUE[productId];
       if (!product) return json({ error: 'Unknown productId' }, 400);
       const itemId = typeof body.itemId === 'string' ? body.itemId.slice(0, 200) : '';
-      const priceOverride = env[`STRIPE_PRICE_${productId.toUpperCase()}`];
+      // Admin-editable pricing wins: amount/label/active come from the
+      // pricing table (service role) when a row exists. No row / table not
+      // created yet / read error -> hardcoded catalogue fallback. The client
+      // never supplies an amount either way.
+      let amountCents = product.amountCents;
+      let label = product.name;
+      let currency = 'eur';
+      let vatInclusive = true;
+      let interval = 'month';
+      let pricingRow: any = null;
+      if (env.SUPABASE_SERVICE_ROLE_KEY) {
+        const rows = await sbRows(env, `pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive&product_id=eq.${encodeURIComponent(productId)}&limit=1`);
+        pricingRow = rows?.[0] || null;
+      }
+      if (pricingRow) {
+        if (pricingRow.active === false) return json({ error: 'Product unavailable' }, 400);
+        if (Number.isInteger(pricingRow.amount_cents) && pricingRow.amount_cents > 0) amountCents = pricingRow.amount_cents;
+        if (typeof pricingRow.label === 'string' && pricingRow.label.trim()) label = pricingRow.label.trim().slice(0, 120);
+        if (typeof pricingRow.currency === 'string' && /^[a-z]{3}$/i.test(pricingRow.currency)) currency = pricingRow.currency.toLowerCase();
+        vatInclusive = pricingRow.vat_inclusive !== false;
+        if (['day', 'week', 'month', 'year'].includes(pricingRow.interval)) interval = pricingRow.interval;
+      }
+      // A fixed Stripe Price id would silently ignore admin price edits, so
+      // it only applies when there is no pricing-table row for the product.
+      const priceOverride = pricingRow ? undefined : env[`STRIPE_PRICE_${productId.toUpperCase()}`];
       const params: Record<string,string|number|undefined> = {
         mode: product.mode, customer_email: user.email, client_reference_id: user.id,
         'metadata[userId]': user.id, 'metadata[productId]': productId, 'metadata[type]': product.type, 'metadata[itemId]': itemId,
@@ -187,13 +576,13 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       if (product.mode === 'subscription') { params['subscription_data[metadata][userId]'] = user.id; params['subscription_data[metadata][productId]'] = productId; params['subscription_data[metadata][type]'] = product.type; params['subscription_data[metadata][itemId]'] = itemId; }
       if (priceOverride) params['line_items[0][price]'] = priceOverride;
       else {
-        params['line_items[0][price_data][currency]'] = 'eur';
-        params['line_items[0][price_data][unit_amount]'] = product.amountCents;
-        params['line_items[0][price_data][tax_behavior]'] = 'inclusive'; // advertised price includes VAT
-        params['line_items[0][price_data][product_data][name]'] = product.name;
+        params['line_items[0][price_data][currency]'] = currency;
+        params['line_items[0][price_data][unit_amount]'] = amountCents;
+        params['line_items[0][price_data][tax_behavior]'] = vatInclusive ? 'inclusive' : 'exclusive'; // advertised price includes VAT unless admin turned it off
+        params['line_items[0][price_data][product_data][name]'] = label;
         params['line_items[0][price_data][product_data][description]'] = 'Crafted TradeNet';
         params['line_items[0][price_data][product_data][tax_code]'] = 'txcd_10000000'; // General electronically supplied services — required by Stripe Managed Payments
-        if (product.mode === 'subscription') params['line_items[0][price_data][recurring][interval]'] = 'month';
+        if (product.mode === 'subscription') params['line_items[0][price_data][recurring][interval]'] = interval;
       }
       const session = await stripeApi(env, 'checkout/sessions', params);
       return json({ sessionId: session.id, url: session.url });
