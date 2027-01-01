@@ -531,7 +531,7 @@ export const STOLEN_GEAR_TIERS: PricingTier[] = [
     name: 'Local Radar (50km) — Free',
     priceEuros: 0,
     durationText: '48 Hours Broadcast',
-    features: ['50km local radius alert', 'Serial number database check', 'Sighting hotline link'],
+    features: ['Alert shown to users within 50km', 'Free — safety first'],
   },
   {
     id: 'stolen_tier_2',
@@ -539,14 +539,14 @@ export const STOLEN_GEAR_TIERS: PricingTier[] = [
     priceEuros: 4.99,
     durationText: '5 Days Active',
     isPopular: true,
-    features: ['150km expanded radius coverage', 'High-priority red alert banner', 'Automated trade push dispatch'],
+    features: ['Alert shown to users within 150km', 'Red alert banner in the app'],
   },
   {
     id: 'stolen_tier_3',
     name: 'National Red Alert',
     priceEuros: 9.99,
     durationText: '14 Days Active',
-    features: ['All-Ireland 32 counties coverage', 'Pinned top of feed ticker', 'Instant scrap dealer & tool pawn warnings'],
+    features: ['Alert shown to users nationwide', 'Red alert banner in the app'],
   },
 ];
 
@@ -556,7 +556,7 @@ export const JOB_POSTING_TIERS: PricingTier[] = [
     name: 'Basic Site Listing',
     priceEuros: 4.99,
     durationText: '14 Days Active',
-    features: ['Standard job board placement', 'Direct message candidates', 'Geo-proximity radius matching'],
+    features: ['Listed on the jobs board', 'Candidates message you in the app'],
   },
   {
     id: 'job_tier_2',
@@ -564,14 +564,14 @@ export const JOB_POSTING_TIERS: PricingTier[] = [
     priceEuros: 9.99,
     durationText: '30 Days Active',
     isPopular: true,
-    features: ['30 Days listing', 'Featured badge in Trade Feed', 'Alert sent to matching apprentices'],
+    features: ['Featured badge on your job listing', 'Listed ahead of basic jobs', 'Candidates message you in the app'],
   },
   {
     id: 'job_tier_3',
     name: 'Contractor Pro Blast',
     priceEuros: 19.99,
     durationText: '60 Days Active',
-    features: ['Pinned to Top of Jobs Tab', 'Unlimited apprentice applicant reviews', 'Direct subcontract dispatch'],
+    features: ['Top placement on the jobs board', 'Featured badge on your job listing', 'Candidates message you in the app'],
   },
 ];
 
@@ -589,14 +589,14 @@ export const BUSINESS_PROFILE_TIERS: PricingTier[] = [
     priceEuros: 29.99,
     durationText: 'Monthly Subscription',
     isPopular: true,
-    features: ['Featured hiring badge in Trade Feed', 'Unlimited priority job listings', 'Direct apprentice candidate dispatch', 'Contractor Pro badge'],
+    features: ['Employer Pro business status', 'Post job listings (per-listing fee applies)', 'Message candidates directly in the app'],
   },
   {
     id: 'bus_tier_3',
     name: 'Tool & Material Manufacturer Showcase',
     priceEuros: 49.99,
     durationText: 'Monthly Subscription',
-    features: ['Manufacturer showcase badge', 'Pinned product showcase in Marketplace', 'Direct lead generation from site crews', 'Sponsored tool radar & safety bulletins'],
+    features: ['Manufacturer Showcase business status', 'Business profile for your brand', 'Run feed ads (paid per campaign)'],
   },
 ];
 
@@ -606,7 +606,7 @@ export const CLASSIFIEDS_TIERS: PricingTier[] = [
     name: 'Standard Classified',
     priceEuros: 0.99,
     durationText: '30 Days Active',
-    features: ['Standard marketplace listing', 'Direct buyer messaging', 'Compressed photo gallery'],
+    features: ['Listed in Classifieds', 'Buyers message you in the app', 'Photo gallery'],
   },
   {
     id: 'class_tier_2',
@@ -614,32 +614,32 @@ export const CLASSIFIEDS_TIERS: PricingTier[] = [
     priceEuros: 2.99,
     durationText: '7 Days Pinned',
     isPopular: true,
-    features: ['Pinned above standard listings', 'Gold FEATURED badge', 'Priority buyer inquiries'],
+    features: ['Pinned above standard listings', 'Featured badge', 'Buyers message you in the app'],
   },
   {
     id: 'class_tier_3',
     name: 'Premium Showcase',
     priceEuros: 4.99,
     durationText: '14 Days Pinned',
-    features: ['Top of category placement for 14 days', 'Featured in Trade Feed', 'Instant alert to local buyers within 50km'],
+    features: ['Top-of-category placement', 'Featured badge', 'Buyers message you in the app'],
   },
 ];
 
 export const AD_TIERS: PricingTier[] = [
   {
     id: 'ad_tier_1',
-    name: 'Single Feed Ad Campaign',
+    name: 'Standard Feed Ad',
     priceEuros: 19.99,
     durationText: '7 Days Pinned in Trade Feed',
-    features: ['Pinned at top of community feed', 'Business / Manufacturer badge', 'Direct CTA button for site crews'],
+    features: ['Sponsored ad shown in the trade feed', 'Headline, text, image and link', 'Clearly labelled as sponsored'],
     isPopular: true,
   },
   {
     id: 'ad_tier_2',
-    name: 'National Contractor / Tool Blast',
+    name: 'Featured Feed Ad',
     priceEuros: 49.99,
-    durationText: '30 Days Pinned + Push Alert',
-    features: ['All-Ireland 32 counties reach', 'Automated push alert to tradespeople', 'Priority banner placement'],
+    durationText: '30 days',
+    features: ['Sponsored ad shown in the trade feed', 'Priority placement over standard ads', 'Headline, text, image and link'],
   },
 ];
 

@@ -38,6 +38,24 @@ async function readJson(req: Request): Promise<any> {
   if (text.length > 1_000_000) throw new Error('body_too_large');
   return text ? JSON.parse(text) : {};
 }
+const CREDIT_GRANTS: Record<string, { type: string; amount: number }> = {
+  bus_tier_2: { type: 'job_basic', amount: 4 },
+  bus_tier_3: { type: 'ad_standard', amount: 1 },
+  master_contractor: { type: 'class_boost', amount: 2 },
+};
+const CREDIT_PRODUCTS: Record<string, string> = { job_tier_1: 'job_basic', ad_tier_1: 'ad_standard', class_tier_2: 'class_boost' };
+async function rpc(env: Env, fn: string, args: any): Promise<any> {
+  const r = await sb(env, `rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) });
+  if (!r.ok) return null;
+  return r.json().catch(() => null);
+}
+async function grantSubscriptionCredits(env: Env, userId: string, productId: string, periodEnd?: number) {
+  const g = CREDIT_GRANTS[productId];
+  if (!g) return;
+  const expires = periodEnd ? new Date(periodEnd * 1000) : new Date(Date.now() + 32 * 86400000);
+  const period = expires.toISOString().slice(0, 10);
+  await rpc(env, 'grant_credits', { p_user: userId, p_type: g.type, p_amount: g.amount, p_period: period, p_expires: expires.toISOString(), p_source: 'subscription' });
+}
 async function applyEntitlement(env: Env, metadata: Record<string,string>, status: string, refs: { sessionId?: string; subscriptionId?: string; customerId?: string; periodEnd?: number }) {
   const { userId, productId, itemId } = metadata || {};
   const product = PRICE_CATALOGUE[productId];
@@ -77,6 +95,7 @@ async function applyEntitlement(env: Env, metadata: Record<string,string>, statu
     }
     const pr = await sb(env, `profiles?id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify(update) });
     if (!pr.ok) throw new Error(`Profile entitlement update failed: ${await pr.text()}`);
+    if (active) await grantSubscriptionCredits(env, userId, productId, refs.periodEnd);
   }
   // Draft-until-paid: jobs/classifieds are created as drafts and only
   // become public here, when the verified webhook confirms payment.
@@ -88,6 +107,10 @@ async function applyEntitlement(env: Env, metadata: Record<string,string>, statu
     const dbTier = isStandard ? 'standard' : product.boostTier === 'premium' ? 'premium' : 'featured';
     const br = await sb(env, `marketplace_items?id=eq.${encodeURIComponent(itemId)}&seller_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_boosted: !isStandard, tier: dbTier, boost_expires_at: isStandard ? null : expires }) });
     if (!br.ok) throw new Error(`Marketplace entitlement update failed: ${await br.text()}`);
+  }
+  if (active && productId.startsWith('ad_') && itemId) {
+    const days = productId === 'ad_tier_2' ? 30 : 7;
+    await sb(env, `posts?id=eq.${encodeURIComponent(itemId)}&user_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_boosted: productId === 'ad_tier_2', expires_at: new Date(Date.now() + days * 86400000).toISOString() }) });
   }
   if (active && product.type === 'job' && itemId && productId.startsWith('job_')) {
     const jr = await sb(env, `jobs?id=eq.${encodeURIComponent(itemId)}&employer_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_featured: productId !== 'job_tier_1' }) });
@@ -130,7 +153,8 @@ async function profileFlags(env: Env, id: string): Promise<{ is_admin: boolean; 
   return { is_admin: rows[0].is_admin === true, is_suspended: rows[0].is_suspended === true };
 }
 async function fetchPricing(env: Env): Promise<PricingRow[]> {
-  const rows = await sbRows(env, 'pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,updated_at&order=product_id.asc');
+  const rows = await sbRows(env, 'pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,updated_at,tagline,duration_text,benefits&order=product_id.asc')
+    || await sbRows(env, 'pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,updated_at&order=product_id.asc');
   const fallback = cataloguePricingRows();
   if (!rows?.length) return fallback;
   const seen = new Set(rows.map(r => r.product_id));
@@ -285,6 +309,7 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
       product_id: check.product_id, label: check.label, amount_cents: check.amount_cents,
       currency: 'eur', interval: product.mode === 'subscription' ? 'month' : 'one_time',
       active: check.active, vat_inclusive: true, updated_at: new Date().toISOString(),
+      tagline: check.tagline, duration_text: check.duration_text, benefits: check.benefits,
     };
     const rows = await sbRows(env, 'pricing?on_conflict=product_id', { method: 'POST', body: JSON.stringify(row) });
     if (!rows) return json({ error: 'Could not save pricing. Has supabase/admin-dashboard.sql (§19) been run?' }, 500);
@@ -295,7 +320,13 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
   if (sub === 'users' && method === 'GET') {
     const q = (url.searchParams.get('q') || '').replace(/[,()*%\\]/g, ' ').trim().slice(0, 100);
     const filter = q ? `&or=${encodeURIComponent(`(name.ilike.*${q}*,email.ilike.*${q}*,handle.ilike.*${q}*,town.ilike.*${q}*,county.ilike.*${q}*)`)}` : '';
-    return json({ users: await adminUserRows(env, `${filter}&order=created_at.desc&limit=200`) });
+    const users = await adminUserRows(env, `${filter}&order=created_at.desc&limit=200`);
+    const creditRows = (await sbRows(env, `user_credits?select=user_id,credit_type,remaining,expires_at&remaining=gt.0&limit=1000`)) || [];
+    for (const u of users) {
+      u.credits = { job_basic: 0, ad_standard: 0, class_boost: 0 };
+      for (const c of creditRows) if (c.user_id === u.id && (!c.expires_at || Date.parse(c.expires_at) > Date.now())) u.credits[c.credit_type] = (u.credits[c.credit_type] || 0) + (c.remaining || 0);
+    }
+    return json({ users });
   }
 
   const userAction = sub.match(/^users\/([^/]+)\/action$/);
@@ -324,6 +355,15 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
     if (action === 'suspend' || action === 'delete') {
       if (targetId === user.id) return json({ error: `You cannot ${action} your own account` }, 403);
       if (target.is_admin) return json({ error: `Admin accounts cannot be ${action === 'delete' ? 'deleted' : 'suspended'}` }, 403);
+    }
+    if (action === 'adjust_credits') {
+      const type = ['job_basic','ad_standard','class_boost'].includes(body.credit_type) ? body.credit_type : null;
+      const delta = Math.max(-50, Math.min(50, Math.trunc(Number(body.delta) || 0)));
+      if (!type || !delta) return json({ error: 'credit_type and non-zero delta required' }, 400);
+      const left = await rpc(env, 'adjust_credits', { p_user: targetId, p_type: type, p_delta: delta, p_reason: 'admin' });
+      if (left === null) return json({ error: 'Credits not applied. Has supabase/credits.sql been run?' }, 500);
+      await audit(env, user.id, 'user.credits.adjust', { target_id: targetId, credit_type: type, delta, left });
+      return json({ success: true, action, id: targetId, credit_type: type, left });
     }
     if (action === 'set_plans') {
       const premium = ['none','apprentice_sponsor','master_contractor'].includes(body.premium_tier) ? body.premium_tier : target.premium_tier;
@@ -660,7 +700,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
     if ((path === 'pricing' || path === 'pricing/') && req.method === 'GET') {
       let pricing = cataloguePricingRows();
       try { if (env.SUPABASE_SERVICE_ROLE_KEY) pricing = await fetchPricing(env); } catch { /* catalogue */ }
-      return json({ pricing: pricing.filter(p => p.active !== false).map(p => ({ product_id: p.product_id, label: p.label, amount_cents: p.amount_cents, currency: p.currency, interval: p.interval })) });
+      return json({ pricing: pricing.filter(p => p.active !== false).map(p => ({ product_id: p.product_id, label: p.label, amount_cents: p.amount_cents, currency: p.currency, interval: p.interval, tagline: p.tagline || '', duration_text: p.duration_text || '', benefits: p.benefits || [] })) });
     }
     if (path === 'stripe/config' && req.method === 'GET') return json({ configured: Boolean(env.STRIPE_SECRET_KEY), publishableKey: env.VITE_STRIPE_PUBLISHABLE_KEY || '', currency: 'eur' });
     // Public app settings (registration gate + maintenance banner). No auth:
@@ -712,6 +752,11 @@ export async function onRequest(context: { request: Request; env: Env; params: a
         }
       } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
         await applyEntitlement(env, obj.metadata || {}, event.type.endsWith('deleted') ? 'cancelled' : obj.status, { subscriptionId: obj.id, customerId: typeof obj.customer === 'string' ? obj.customer : undefined, periodEnd: typeof obj.current_period_end === 'number' ? obj.current_period_end : undefined });
+      } else if (event.type === 'invoice.paid' && typeof obj.subscription === 'string') {
+        const sub = await stripeApi(env, `subscriptions/${obj.subscription}`, undefined, 'GET');
+        if (sub.metadata?.userId && sub.metadata?.productId) {
+          await grantSubscriptionCredits(env, sub.metadata.userId, sub.metadata.productId, typeof sub.current_period_end === 'number' ? sub.current_period_end : undefined);
+        }
       } else if (event.type === 'invoice.payment_failed' && typeof obj.subscription === 'string') {
         const sub = await stripeApi(env, `subscriptions/${obj.subscription}`, undefined, 'GET');
         await applyEntitlement(env, sub.metadata || {}, 'past_due', { subscriptionId: sub.id, customerId: typeof sub.customer === 'string' ? sub.customer : undefined, periodEnd: typeof sub.current_period_end === 'number' ? sub.current_period_end : undefined });
@@ -835,6 +880,17 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       // founding discount auto-applies to business/provider subscriptions.
       let offerNote = '';
       try {
+      const creditType = CREDIT_PRODUCTS[productId];
+      if (creditType && itemId && !body.promoCode) {
+        const left = await rpc(env, 'consume_credit', { p_user: user.id, p_type: creditType, p_ref: itemId });
+        if (typeof left === 'number' && left >= 0) {
+          if (productId === 'job_tier_1') await sb(env, `jobs?id=eq.${encodeURIComponent(itemId)}&employer_id=eq.${user.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'active' }) });
+          if (productId === 'ad_tier_1') await sb(env, `posts?id=eq.${encodeURIComponent(itemId)}&user_id=eq.${user.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', expires_at: new Date(Date.now() + 7 * 86400000).toISOString() }) });
+          if (productId === 'class_tier_2') await sb(env, `marketplace_items?id=eq.${encodeURIComponent(itemId)}&seller_id=eq.${user.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_boosted: true, tier: 'featured', boost_expires_at: new Date(Date.now() + 7 * 86400000).toISOString() }) });
+          await audit(env, user.id, 'credit.consume', { product_id: productId, item_id: itemId, left });
+          return json({ free: true, offerNote: `1 included credit used — ${left} left this period` });
+        }
+      }
       const promoCode = typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase().slice(0, 40) : '';
       if (promoCode) {
         const rows = await sbRows(env, `promo_codes?code=eq.${encodeURIComponent(promoCode)}&select=*&limit=1`);

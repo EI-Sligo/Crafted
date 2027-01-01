@@ -666,6 +666,7 @@ export const supabaseService = {
       const { data, error } = await supabase
         .from('posts')
         .select(POST_COLUMNS)
+        .eq('status', 'active')
         .order('created_at', { ascending: false })
         .range(offset, offset + limit - 1);
 
@@ -673,6 +674,17 @@ export const supabaseService = {
       if (data) {
         const authors = await fetchPublicProfiles(data.map((row: any) => row.user_id));
         const posts = data.map((row: any) => supabaseMappers.postFromRow(row, authors.get(row.user_id)));
+        // Liked state per current user — without this every reload showed
+        // un-liked and the next tap toggled the server like OFF.
+        try {
+          const me = await resolveAuthUserId();
+          if (me && posts.length) {
+            const { data: myLikes } = await supabase.from('post_likes').select('post_id')
+              .eq('user_id', me).in('post_id', posts.map((p: Post) => p.id));
+            const likedIds = new Set((myLikes || []).map((l: any) => l.post_id));
+            for (const p of posts) { p.likedByCurrentUser = likedIds.has(p.id); (p as any).isLiked = p.likedByCurrentUser; }
+          }
+        } catch { /* liked state is best-effort */ }
         if (offset === 0) {
           // localStorage cache holds only the first page.
           try {
@@ -728,6 +740,19 @@ export const supabaseService = {
     return localPost;
   },
 
+  /** Draft sponsored ad post; activated by credit consume or Stripe webhook. */
+  async createAdDraft(ad: { title: string; content: string; imageUrl?: string; tradeTag: string; ctaLabel: string; ctaUrl: string; userId: string }): Promise<string> {
+    const authorId = await resolveAuthUserId(ad.userId);
+    const content = `📢 Sponsored: ${ad.title}\n\n${ad.content}${ad.ctaUrl ? `\n\n${ad.ctaLabel}: ${ad.ctaUrl}` : ''}`;
+    const { data, error } = await supabase.from('posts').insert({
+      user_id: authorId, content, trade_tag: ad.tradeTag,
+      media_type: ad.imageUrl ? 'image' : 'none', media_urls: ad.imageUrl ? [ad.imageUrl] : [],
+      status: 'draft', town: 'Sligo Town', county: 'Sligo', latitude: 54.2766, longitude: -8.4761,
+    }).select('id').single();
+    if (error) throw error;
+    return data.id;
+  },
+
   async deletePost(postId: string): Promise<void> {
     storageService.deletePost(postId);
     if (!isSupabaseConfigured()) return;
@@ -755,36 +780,32 @@ export const supabaseService = {
     storageService.editPost(postId, content);
   },
 
-  async toggleLikePost(postId: string): Promise<void> {
-    storageService.toggleLikePost(postId);
-    if (!isSupabaseConfigured()) return;
-
-    try {
-      const userId = await resolveAuthUserId();
-      if (!userId) return;
-
-      // Check if user already liked this post in post_likes table
-      const { data: existingLike } = await supabase
-        .from('post_likes')
-        .select('id')
-        .eq('post_id', postId)
-        .eq('user_id', userId)
-        .maybeSingle();
-
-      if (existingLike?.id) {
-        await supabase.from('post_likes').delete().eq('id', existingLike.id);
-      } else {
-        await supabase.from('post_likes').insert({ post_id: postId, user_id: userId });
-      }
-
-      // Sync total count on post if author or permitted
-      const post = storageService.getPosts().find((p) => p.id === postId);
-      if (post) {
-        await supabase.from('posts').update({ likes_count: post.likesCount }).eq('id', postId);
-      }
-    } catch (err) {
-      console.error('[Supabase] Error toggling post like:', err);
+  /** Toggle like on the server; returns server truth. Throws on failure
+   *  so the UI can roll back its optimistic update. */
+  async toggleLikePost(postId: string): Promise<{ liked: boolean; likesCount: number }> {
+    if (!isSupabaseConfigured() || postId.startsWith('post_')) {
+      storageService.toggleLikePost(postId);
+      const p = storageService.getPosts().find((x) => x.id === postId);
+      return { liked: Boolean(p?.likedByCurrentUser), likesCount: p?.likesCount || 0 };
     }
+    const userId = await resolveAuthUserId();
+    if (!userId) throw new Error('Sign in to like posts');
+    const { data: existingLike, error: readErr } = await supabase
+      .from('post_likes').select('id').eq('post_id', postId).eq('user_id', userId).maybeSingle();
+    if (readErr) throw readErr;
+    if (existingLike?.id) {
+      const { error } = await supabase.from('post_likes').delete().eq('id', existingLike.id);
+      if (error) throw error;
+    } else {
+      const { error } = await supabase.from('post_likes').insert({ post_id: postId, user_id: userId });
+      if (error && !/duplicate|unique/i.test(error.message)) throw error;
+    }
+    const liked = !existingLike?.id;
+    // Count from post_likes (trigger also syncs posts.likes_count).
+    const { count } = await supabase.from('post_likes').select('id', { count: 'exact', head: true }).eq('post_id', postId);
+    const likesCount = count ?? 0;
+    storageService.setPostLike(postId, liked, likesCount);
+    return { liked, likesCount };
   },
 
   async getComments(postId: string): Promise<PostComment[]> {

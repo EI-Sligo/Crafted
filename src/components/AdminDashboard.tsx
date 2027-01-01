@@ -207,7 +207,7 @@ const SignupsChart: React.FC<{ data: { date: string; count: number }[] }> = ({ d
 };
 
 const priceCategory = (id: string): string =>
-  id.startsWith('job_') ? 'Jobs' : id.startsWith('class_') ? 'Classifieds' : ['bus_tier_2','bus_tier_3','apprentice_sponsor','master_contractor','provider_public','provider_private'].includes(id) ? 'Subscriptions' : 'Other';
+  id.startsWith('job_') ? 'Jobs' : id.startsWith('class_') ? 'Classifieds' : id.startsWith('ad_') ? 'Ads' : ['bus_tier_2','bus_tier_3','apprentice_sponsor','master_contractor','provider_public','provider_private'].includes(id) ? 'Subscriptions' : 'Other';
 
 export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthenticated }) => {
   const { isDark } = useTheme();
@@ -456,6 +456,9 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
         label: row.label.trim(),
         amount_cents: Math.round(euros * 100),
         active: row.active,
+        tagline: row.tagline || '',
+        duration_text: row.duration_text || '',
+        benefits: row.benefits || [],
       });
       setSavedWas((prev) => ({ ...prev, [row.product_id]: row.amount_cents }));
       setNotice(`Saved ${row.label.trim()} at ${formatMoneyCents(Math.round(euros * 100), row.currency || 'EUR')} (was ${formatMoneyCents(row.amount_cents, row.currency || 'EUR')}).`);
@@ -809,9 +812,9 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div>
-              <h2 className="text-base font-black">Prices</h2>
+              <h2 className="text-base font-black">Prices &amp; offerings</h2>
               <p className={`text-xs ${muted}`}>
-                Price changes apply to new purchases only — existing subscriptions are unaffected and keep their current price until they renew or change plan.
+                Name, price, duration, tagline and benefits are what users see on Tiers, the ad creator and job/classified forms. Price changes apply to new purchases only — existing subscriptions keep their current price.
               </p>
             </div>
             <button type="button" onClick={() => void loadPrices()} disabled={pricesLoading} className={btn}>
@@ -826,7 +829,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             <div className={card}><p className={`text-sm ${muted}`}>No priced products found.</p></div>
           ) : (
             <div className="space-y-3">
-              {['Subscriptions','Jobs','Classifieds','Other'].map((group) => {
+              {['Subscriptions','Ads','Jobs','Classifieds','Other'].map((group) => {
                 const rows = (priceRows || []).filter((r) => priceCategory(r.product_id) === group && (!priceQuery.trim() || `${r.label} ${r.product_id}`.toLowerCase().includes(priceQuery.trim().toLowerCase())));
                 if (rows.length === 0) return null;
                 const open = priceQuery.trim() ? true : openPriceGroups[group] === true;
@@ -847,7 +850,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-[1fr_160px_auto_auto] gap-3 items-end">
                     <label className="block">
-                      <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Label</span>
+                      <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Name shown to users</span>
                       <input
                         value={row.label}
                         onChange={(e) =>
@@ -891,6 +894,17 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     >
                       {busy === `price:${row.product_id}` ? 'Saving…' : 'Save'}
                     </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Duration shown</span>
+                      <input value={row.duration_text || ''} placeholder="e.g. Per month / 7 days"
+                        onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, duration_text: e.target.value } : r)))} className={input} /></label>
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Tagline</span>
+                      <input value={row.tagline || ''} placeholder="One line explaining who it's for"
+                        onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, tagline: e.target.value } : r)))} className={input} /></label>
+                    <label className="block sm:col-span-2"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Benefits — one per line</span>
+                      <textarea value={(row.benefits || []).join('\n')} rows={3}
+                        onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, benefits: e.target.value.split('\n') } : r)))} className={input} /></label>
                   </div>
                 </div>
                     ))}
@@ -985,6 +999,16 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                             </label>
                             <button type="button" disabled={userBusy} onClick={() => void savePlans(user)} className={primaryBtn}>Save plans</button>
                             <button type="button" disabled={userBusy} onClick={async () => { setBusy(`user:${user.id}:founding`); try { await adminService.setFounding(user.id, !user.is_founding); setNotice(user.is_founding ? 'Founding removed.' : 'Marked founding — place reserved.'); await loadUsers(userQuery); } catch (e) { setUsersError(errMessage(e)); } finally { setBusy(null); } }} className={btn}>{user.is_founding ? 'Remove founding' : 'Mark founding (reserve place)'}</button>
+                            <div className="w-full mt-2">
+                              <p className={`text-[11px] font-bold uppercase mb-1 ${muted}`}>Included credits left</p>
+                              {([['job_basic','Basic job postings'],['ad_standard','Standard feed ads'],['class_boost','Classified boosts']] as const).map(([type,label]) => (
+                                <div key={type} className="flex items-center gap-2 py-1">
+                                  <span className="text-xs font-bold flex-1">{label}: {(user.credits as any)?.[type] ?? 0}</span>
+                                  <button type="button" disabled={userBusy} className={btn} onClick={async () => { try { await adminService.adjustCredits(user.id, type, 1); setNotice(`+1 ${label} credit granted.`); await loadUsers(userQuery); } catch (e) { setUsersError(errMessage(e)); } }}>+1</button>
+                                  <button type="button" disabled={userBusy} className={btn} onClick={async () => { try { await adminService.adjustCredits(user.id, type, -1); setNotice(`1 ${label} credit removed.`); await loadUsers(userQuery); } catch (e) { setUsersError(errMessage(e)); } }}>−1</button>
+                                </div>
+                              ))}
+                            </div>
                           </div>
                         </div>
                       );

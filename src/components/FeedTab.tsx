@@ -341,8 +341,20 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   });
 
   const handleLike = async (postId: string) => {
-    await supabaseService.toggleLikePost(postId);
-    refreshPosts();
+    const before = posts.find((p) => p.id === postId);
+    if (!before) return;
+    const optimisticLiked = !before.likedByCurrentUser;
+    const optimisticCount = Math.max(0, (before.likesCount || 0) + (optimisticLiked ? 1 : -1));
+    setPosts((prev) => prev.map((p) => p.id === postId
+      ? { ...p, likedByCurrentUser: optimisticLiked, isLiked: optimisticLiked, likes: optimisticCount, likesCount: optimisticCount } : p));
+    try {
+      const truth = await supabaseService.toggleLikePost(postId);
+      setPosts((prev) => prev.map((p) => p.id === postId
+        ? { ...p, likedByCurrentUser: truth.liked, isLiked: truth.liked, likes: truth.likesCount, likesCount: truth.likesCount } : p));
+    } catch (err) {
+      console.error('Like failed, rolling back:', err);
+      setPosts((prev) => prev.map((p) => p.id === postId ? before : p));
+    }
   };
 
   const handleDeletePost = async (postId: string) => {

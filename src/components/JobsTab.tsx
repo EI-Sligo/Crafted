@@ -45,7 +45,7 @@ import { useCountryPack } from '../context/CountryContext';
 import { credentialById, credentialShortLabel, credentialsForTrades, formatMoney, formatDistance, formatLocation } from '../config/countries';
 import { profileMeetsCredentials } from '../utils/cv';
 import { PickerSheet, PickerField, SelectedChips, tradePickerGroups, locationPickerGroups } from './PickerSheet';
-import { fetchPricingEuros, priceEuros } from '../services/pricingService';
+import { fetchOfferings, fetchPricingEuros, priceEuros, applyOfferings, type Offering } from '../services/pricingService';
 
 interface JobsTabProps {
   currentUser: UserProfile;
@@ -120,6 +120,9 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   const [selectedTier, setSelectedTier] = useState<JobListing['tier']>('basic');
   const [pricing, setPricing] = useState<Map<string, number>>(new Map());
   useEffect(() => { let m = true; fetchPricingEuros().then((p) => { if (m) setPricing(p); }); return () => { m = false; }; }, []);
+  const [offerings, setOfferings] = useState<Map<string, Offering>>(new Map());
+  useEffect(() => { let m = true; fetchOfferings().then((o) => { if (m) setOfferings(o); }); return () => { m = false; }; }, []);
+  const jobTiers = applyOfferings(JOB_POSTING_TIERS, offerings);
 
   const refreshJobs = () => {
     const firstPage = storageService.getJobs({ limit: DEFAULT_PAGE_SIZE, offset: 0 });
@@ -924,7 +927,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   Select Advertising Tier (Starting at {formatMoney(pack, 0.99)})
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {JOB_POSTING_TIERS.map((tier) => {
+                  {jobTiers.map((tier) => {
                     const tierKey = tier.id === 'job_tier_1' ? 'basic' : tier.id === 'job_tier_2' ? 'priority' : 'contractor_pro';
                     const isSelected = selectedTier === tierKey;
 
