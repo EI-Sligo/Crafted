@@ -32,6 +32,7 @@ import {
   type AdminSettings,
   type AdminUser,
   type AdminUserAction,
+  type TrackedBenefit,
   type LabelCount,
 } from '../services/adminService';
 
@@ -232,6 +233,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
 
   // Users
   const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [planBenefits, setPlanBenefits] = useState<TrackedBenefit[]>([]);
   const [userQuery, setUserQuery] = useState('');
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersError, setUsersError] = useState<string | null>(null);
@@ -351,7 +353,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
     setUsersLoading(true);
     setUsersError(null);
     try {
-      setUsers(await adminService.getUsers(query));
+      const r = await adminService.getUsers(query); setUsers(r.users); setPlanBenefits(r.plan_benefits);
     } catch (err) {
       setUsersError(errMessage(err));
     } finally {
@@ -458,7 +460,8 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
         active: row.active,
         tagline: row.tagline || '',
         duration_text: row.duration_text || '',
-        benefits: row.benefits || [],
+        benefits: (row.benefits || []).map(b => b.trim()).filter(Boolean),
+        tracked_benefits: row.tracked_benefits || [],
       });
       setSavedWas((prev) => ({ ...prev, [row.product_id]: row.amount_cents }));
       setNotice(`Saved ${row.label.trim()} at ${formatMoneyCents(Math.round(euros * 100), row.currency || 'EUR')} (was ${formatMoneyCents(row.amount_cents, row.currency || 'EUR')}).`);
@@ -902,9 +905,42 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     <label className="block"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Tagline</span>
                       <input value={row.tagline || ''} placeholder="One line explaining who it's for"
                         onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, tagline: e.target.value } : r)))} className={input} /></label>
-                    <label className="block sm:col-span-2"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Benefits — one per line</span>
-                      <textarea value={(row.benefits || []).join('\n')} rows={3}
-                        onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, benefits: e.target.value.split('\n') } : r)))} className={input} /></label>
+                    <div className="sm:col-span-2 space-y-2">
+                      <span className={`block text-[11px] font-bold uppercase tracking-wider ${muted}`}>Benefits shown to users</span>
+                      {(row.benefits || []).map((b, i) => (
+                        <div key={i} className="flex gap-2 items-center">
+                          <input value={b} aria-label={`Benefit ${i+1} for ${row.label}`}
+                            onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => r.product_id === row.product_id ? { ...r, benefits: (r.benefits || []).map((x, j) => j === i ? e.target.value : x) } : r))} className={input} />
+                          <button type="button" aria-label="Move benefit up" disabled={i===0} className={btn} onClick={() => setPriceRows((rows)=>(rows||[]).map(r=>{ if(r.product_id!==row.product_id) return r; const a=[...(r.benefits||[])]; [a[i-1],a[i]]=[a[i],a[i-1]]; return {...r,benefits:a}; }))}>↑</button>
+                          <button type="button" aria-label="Move benefit down" disabled={i===(row.benefits||[]).length-1} className={btn} onClick={() => setPriceRows((rows)=>(rows||[]).map(r=>{ if(r.product_id!==row.product_id) return r; const a=[...(r.benefits||[])]; [a[i+1],a[i]]=[a[i],a[i+1]]; return {...r,benefits:a}; }))}>↓</button>
+                          <button type="button" aria-label="Remove benefit" className={btn} onClick={() => setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,benefits:(r.benefits||[]).filter((_,j)=>j!==i)}:r))}>✕</button>
+                        </div>
+                      ))}
+                      <button type="button" className={btn} onClick={() => setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,benefits:[...(r.benefits||[]),'']}:r))}>+ Add benefit</button>
+                      <span className={`block text-[11px] font-bold uppercase tracking-wider pt-2 ${muted}`}>Tracked benefits — actually granted &amp; counted</span>
+                      <p className={`text-[11px] ${muted}`}>These rules drive credits on payment/renewal. Changing quantity applies from the next grant.</p>
+                      {(row.tracked_benefits || []).map((tb, i) => (
+                        <div key={i} className="flex flex-wrap gap-2 items-center">
+                          <select value={tb.benefit_type} aria-label="Tracked benefit type" className={`${inputBase} min-h-[44px] flex-1 min-w-[160px]`}
+                            onChange={(e)=>setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,tracked_benefits:(r.tracked_benefits||[]).map((x,j)=>j===i?{...x,benefit_type:e.target.value}:x)}:r))}>
+                            <option value="job_basic">Free Basic job postings</option>
+                            <option value="ad_standard">Free Standard feed ads</option>
+                            <option value="class_boost">Free classified boosts</option>
+                            <option value="course_unlimited">Unlimited course listings</option>
+                            <option value="badge">Badge only</option>
+                            <option value="none">None</option>
+                          </select>
+                          <input type="number" min={0} max={1000} value={tb.quantity} aria-label="Quantity per period" className={`${input} w-24`}
+                            onChange={(e)=>setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,tracked_benefits:(r.tracked_benefits||[]).map((x,j)=>j===i?{...x,quantity:Number(e.target.value)||0}:x)}:r))} />
+                          <select value={tb.period} aria-label="Benefit period" className={`${inputBase} min-h-[44px]`}
+                            onChange={(e)=>setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,tracked_benefits:(r.tracked_benefits||[]).map((x,j)=>j===i?{...x,period:e.target.value}:x)}:r))}>
+                            <option value="month">per month</option><option value="year">per year</option><option value="once">once</option>
+                          </select>
+                          <button type="button" aria-label="Remove tracked benefit" className={btn} onClick={() => setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,tracked_benefits:(r.tracked_benefits||[]).filter((_,j)=>j!==i)}:r))}>✕</button>
+                        </div>
+                      ))}
+                      <button type="button" className={btn} onClick={() => setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,tracked_benefits:[...(r.tracked_benefits||[]),{benefit_type:'none',quantity:0,period:'month'}]}:r))}>+ Add tracked benefit</button>
+                    </div>
                   </div>
                 </div>
                     ))}
@@ -1000,7 +1036,8 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                             <button type="button" disabled={userBusy} onClick={() => void savePlans(user)} className={primaryBtn}>Save plans</button>
                             <button type="button" disabled={userBusy} onClick={async () => { setBusy(`user:${user.id}:founding`); try { await adminService.setFounding(user.id, !user.is_founding); setNotice(user.is_founding ? 'Founding removed.' : 'Marked founding — place reserved.'); await loadUsers(userQuery); } catch (e) { setUsersError(errMessage(e)); } finally { setBusy(null); } }} className={btn}>{user.is_founding ? 'Remove founding' : 'Mark founding (reserve place)'}</button>
                             <div className="w-full mt-2">
-                              <p className={`text-[11px] font-bold uppercase mb-1 ${muted}`}>Included credits left</p>
+                              <p className={`text-[11px] font-bold uppercase mb-1 ${muted}`}>Included credits left vs plan rules</p>
+                              <p className={`text-[11px] mb-1 ${muted}`}>{(() => { const ids = [user.business_tier==='employer_pro'?'bus_tier_2':user.business_tier==='manufacturer_showcase'?'bus_tier_3':null, user.premium_tier, user.provider_plan].filter(Boolean); const rules = planBenefits.filter(b=>ids.includes(b.product_id||'')); return rules.length ? 'Plan grants: ' + rules.map(r=>`${r.benefit_type==='course_unlimited'?'unlimited courses':r.benefit_type==='badge'?'badge':`${r.quantity} × ${r.benefit_type.replace(/_/g,' ')}`}/${r.period}`).join(', ') : 'No tracked benefit rules for current plans.'; })()}</p>
                               {([['job_basic','Basic job postings'],['ad_standard','Standard feed ads'],['class_boost','Classified boosts']] as const).map(([type,label]) => (
                                 <div key={type} className="flex items-center gap-2 py-1">
                                   <span className="text-xs font-bold flex-1">{label}: {(user.credits as any)?.[type] ?? 0}</span>

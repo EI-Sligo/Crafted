@@ -57,7 +57,9 @@ export interface AdminPricingItem {
   tagline?: string;
   duration_text?: string;
   benefits?: string[];
+  tracked_benefits?: TrackedBenefit[];
 }
+export interface TrackedBenefit { product_id?: string; benefit_type: string; quantity: number; period: string; sort_order?: number; }
 
 export interface AdminUser {
   id: string;
@@ -227,15 +229,16 @@ export const adminService = {
     tagline?: string;
     duration_text?: string;
     benefits?: string[];
+    tracked_benefits?: TrackedBenefit[];
   }): Promise<unknown> {
     return adminRequest('/api/admin/pricing', { method: 'PUT', body: item });
   },
 
-  async getUsers(query: string): Promise<AdminUser[]> {
+  async getUsers(query: string): Promise<{ users: AdminUser[]; plan_benefits: TrackedBenefit[] }> {
     const q = query.trim();
     const path = q ? `/api/admin/users?q=${encodeURIComponent(q)}` : '/api/admin/users';
-    const data = await adminRequest<{ users: AdminUser[] }>(path);
-    return Array.isArray(data?.users) ? data.users : [];
+    const data = await adminRequest<{ users: AdminUser[]; plan_benefits?: TrackedBenefit[] }>(path);
+    return { users: Array.isArray(data?.users) ? data.users : [], plan_benefits: data?.plan_benefits || [] };
   },
 
   userAction(userId: string, action: AdminUserAction, plan?: string): Promise<unknown> {
