@@ -181,11 +181,21 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
 
   const selectedConv = conversations.find((c) => c.id === selectedConvId);
 
-  // Identify the other participant in this thread
-  const otherUserId = selectedConv?.participantIds.find((id) => id !== currentUser.id) || 'usr_2';
-  const otherUserName = selectedConv?.participantNames[otherUserId] || 'Trade Professional';
-  const otherUserAvatar = selectedConv?.participantAvatars?.[otherUserId] || ''; // initials placeholder, never a stock photo
-  const otherUserTrade = selectedConv?.participantTrades[otherUserId] || 'Trade Pro';
+  // Identify the other participant in this thread. Group conversations
+  // show the group name/members — never a fallback single person.
+  const isGroupConv = Boolean(selectedConv?.groupId || selectedConv?.contextType === 'group');
+  const otherUserId = selectedConv?.participantIds.find((id) => id !== currentUser.id) || currentUser.id;
+  const groupMemberNames = (selectedConv?.participantIds || [])
+    .filter((id) => id !== currentUser.id)
+    .map((id) => selectedConv?.participantNames[id])
+    .filter(Boolean) as string[];
+  const otherUserName = isGroupConv
+    ? (selectedConv?.contextTag || 'Group chat')
+    : (selectedConv?.participantNames[otherUserId] || 'Trade Professional');
+  const otherUserAvatar = isGroupConv ? '' : (selectedConv?.participantAvatars?.[otherUserId] || '');
+  const otherUserTrade = isGroupConv
+    ? (groupMemberNames.length ? groupMemberNames.join(', ') : 'Group chat — add crew members from Profile → Groups')
+    : (selectedConv?.participantTrades[otherUserId] || 'Trade Pro');
 
   const handleSendMessage = (textToSend?: string) => {
     const text = (textToSend || inputText).trim();
@@ -282,8 +292,9 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
               </div>
             ) : (
               conversations.map((conv) => {
-                const partnerId = conv.participantIds.find((id) => id !== currentUser.id) || 'usr_2';
-                const partnerName = conv.participantNames[partnerId] || 'User';
+                const isGroup = Boolean(conv.groupId || conv.contextType === 'group');
+                const partnerId = conv.participantIds.find((id) => id !== currentUser.id) || currentUser.id;
+                const partnerName = isGroup ? (conv.contextTag || 'Group chat') : (conv.participantNames[partnerId] || 'User');
                 const partnerAvatar = conv.participantAvatars[partnerId];
                 const isSelected = conv.id === selectedConvId;
 

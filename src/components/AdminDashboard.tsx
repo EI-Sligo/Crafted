@@ -56,8 +56,28 @@ const CONTENT_TYPES: { id: AdminContentType; label: string }[] = [
   { id: 'stolen', label: 'Stolen alerts' },
 ];
 
-const PREMIUM_PLANS = ['apprentice_sponsor', 'master_contractor'];
-const PROVIDER_PLANS = ['employer_pro', 'manufacturer_showcase'];
+// Grantable plans by group. Values are the tier ids stored on profiles;
+// labels are what Declan sees. Premium = premium_tier, Business =
+// business_tier, Provider = provider_plan (course listing).
+const PLAN_GROUPS: { label: string; action: 'grant_premium' | 'grant_business' | 'grant_provider'; plans: { value: string; label: string }[] }[] = [
+  { label: 'Premium plans', action: 'grant_premium', plans: [
+    { value: 'apprentice_sponsor', label: 'Apprentice Sponsor' },
+    { value: 'master_contractor', label: 'Master Contractor' },
+  ] },
+  { label: 'Business plans', action: 'grant_business', plans: [
+    { value: 'employer_pro', label: 'Employer Pro' },
+    { value: 'manufacturer_showcase', label: 'Manufacturer Showcase' },
+  ] },
+  { label: 'Training provider plans', action: 'grant_provider', plans: [
+    { value: 'provider_public', label: 'Training Provider — Public / Reduced Rate' },
+    { value: 'provider_private', label: 'Training Provider — Private' },
+  ] },
+];
+const ALL_GRANT_PLANS = PLAN_GROUPS.flatMap((g) => g.plans);
+const planLabel = (value: string | null | undefined): string =>
+  ALL_GRANT_PLANS.find((p) => p.value === value)?.label || (value ? value.replace(/_/g, ' ') : 'none');
+const humanize = (value: string | null | undefined): string =>
+  value ? value.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : '';
 
 function errMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
@@ -422,12 +442,8 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
 
   const runUserAction = async (user: AdminUser, action: AdminUserAction) => {
     const selectedPlan = planByUser[user.id] || 'master_contractor';
-    const plan =
-      action === 'grant_premium' && PREMIUM_PLANS.includes(selectedPlan)
-        ? selectedPlan
-        : action === 'grant_provider' && PROVIDER_PLANS.includes(selectedPlan)
-          ? selectedPlan
-          : undefined;
+    const group = PLAN_GROUPS.find((g) => g.action === action);
+    const plan = group?.plans.some((p) => p.value === selectedPlan) ? selectedPlan : group?.plans[0]?.value;
     setBusy(`user:${user.id}:${action}`);
     setUsersError(null);
     try {
@@ -875,32 +891,32 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                         </div>
                         <div className={`text-xs mt-0.5 break-all ${muted}`}>{user.email || 'No email'}</div>
                         <div className={`text-xs mt-1 ${muted}`}>
-                          {[user.trade, user.town, user.county, user.trade_status].filter(Boolean).join(' · ') || 'No profile details'}
+                          {[user.trade, user.town, user.county, humanize(user.trade_status)].filter(Boolean).join(' · ') || 'No profile details'}
                         </div>
                         <div className={`text-[11px] mt-1 ${muted}`}>
-                          Premium: {user.premium_tier || 'none'} · Business: {user.business_tier || 'standard'} · Provider:{' '}
-                          {user.provider_plan || 'none'} ({user.provider_status || 'n/a'}) · Joined {formatDate(user.created_at)}
+                          Premium: {planLabel(user.premium_tier === 'none' ? null : user.premium_tier)} · Business: {user.business_tier === 'standard' || !user.business_tier ? 'Standard' : planLabel(user.business_tier)} · Provider:{' '}
+                          {planLabel(user.provider_plan === 'none' ? null : user.provider_plan)} ({humanize(user.provider_status) || 'n/a'}) · Joined {formatDate(user.created_at)}
                         </div>
                       </div>
-                      <label className="block shrink-0">
-                        <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Plan for grants</span>
+                      <label className="block shrink-0 max-w-full">
+                        <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Plan to grant free</span>
                         <select
                           value={selectedPlan}
                           onChange={(e) => setPlanByUser((prev) => ({ ...prev, [user.id]: e.target.value }))}
                           className={`${inputBase} w-auto max-w-full`}
                           aria-label={`Plan to grant ${user.name || user.id}`}
                         >
-                          <optgroup label="Premium plans">
-                            {PREMIUM_PLANS.map((p) => (
-                              <option key={p} value={p}>{p}</option>
-                            ))}
-                          </optgroup>
-                          <optgroup label="Provider plans">
-                            {PROVIDER_PLANS.map((p) => (
-                              <option key={p} value={p}>{p}</option>
-                            ))}
-                          </optgroup>
+                          {PLAN_GROUPS.map((g) => (
+                            <optgroup key={g.label} label={g.label}>
+                              {g.plans.map((p) => (
+                                <option key={p.value} value={p.value}>{p.label}</option>
+                              ))}
+                            </optgroup>
+                          ))}
                         </select>
+                        <span className={`block text-[11px] mt-1 max-w-[260px] ${muted}`}>
+                          Choose a plan, then tap Grant premium / Grant business / Grant provider below — it gives that plan free, with no Stripe charge.
+                        </span>
                       </label>
                     </div>
 
@@ -931,6 +947,12 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       </button>
                       <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'revoke_premium').catch(() => undefined)} className={btn}>
                         Revoke premium
+                      </button>
+                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'grant_business').catch(() => undefined)} className={btn}>
+                        Grant business
+                      </button>
+                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'revoke_business').catch(() => undefined)} className={btn}>
+                        Revoke business
                       </button>
                       <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'grant_provider').catch(() => undefined)} className={btn}>
                         Grant provider

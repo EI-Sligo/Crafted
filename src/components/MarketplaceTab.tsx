@@ -27,6 +27,7 @@ import { EmptyState } from './EmptyState';
 import { useCountryPack } from '../context/CountryContext';
 import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 import { PickerSheet, PickerField, flatPickerGroup } from './PickerSheet';
+import { dedupePreferServer } from '../utils/dedupe';
 
 interface MarketplaceTabProps {
   currentUser: UserProfile;
@@ -167,19 +168,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   // Dedupe local temp-id copies vs synced server copies of the same
   // listing (created locally first, then inserted): keep the server-id /
   // draft copy so a pre-payment listing never shows twice.
-  const dedupedItems = (() => {
-    const byKey = new Map<string, MarketplaceItem>();
-    for (const item of items) {
-      if (!item || typeof item !== 'object') continue;
-      const key = `${item.sellerId}|${(item.title || '').toLowerCase()}|${item.price}|${(item.description || '').toLowerCase()}`;
-      const existing = byKey.get(key);
-      if (!existing) { byKey.set(key, item); continue; }
-      const score = (i: MarketplaceItem) =>
-        (String(i.id).startsWith('mkt_') ? 0 : 2) + (i.status === 'draft' ? 1 : 0);
-      if (score(item) > score(existing)) byKey.set(key, item);
-    }
-    return [...byKey.values()];
-  })();
+  const dedupedItems = dedupePreferServer(items);
 
   const filteredItems = [...dedupedItems].sort((a,b)=>Number(Boolean(b.isBoosted))-Number(Boolean(a.isBoosted))).filter((item) => {
     if (item.status === 'draft' && item.sellerId !== currentUser.id) return false;

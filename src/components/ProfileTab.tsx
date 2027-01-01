@@ -53,6 +53,7 @@ import { useCountryPack } from '../context/CountryContext';
 import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatusLabel } from '../config/countries';
 import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
 import { PROVIDER_PLANS, hasActiveProviderPlan, isPublicProviderCategory, providerPlanForCategory } from '../utils/providerPricing';
+import { fetchPricingEuros, priceEuros } from '../services/pricingService';
 
 interface ProfileTabProps {
   currentUser: UserProfile;
@@ -87,6 +88,25 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     setUser(currentUser);
   }, [currentUser]);
 
+  const [pricing, setPricing] = useState<Map<string, number>>(new Map());
+  // Refresh plan fields from the server on open (and when Tiers/settings
+  // opens): local cache can be stale after Stripe webhook grants, which
+  // showed the wrong current plan/price.
+  useEffect(() => {
+    let mounted = true;
+    fetchPricingEuros().then((p) => { if (mounted) setPricing(p); });
+    supabaseService.getProfileById(currentUser.id).then((fresh) => {
+      if (!mounted || !fresh) return;
+      setUser((prev) => {
+        const merged = { ...prev, premiumTier: fresh.premiumTier, businessTier: fresh.businessTier, providerPlan: fresh.providerPlan, providerStatus: fresh.providerStatus, providerExpiresAt: fresh.providerExpiresAt };
+        storageService.updateCurrentUser(merged);
+        return merged;
+      });
+    }).catch(() => undefined);
+    return () => { mounted = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser.id]);
+
   useEffect(() => {
     const unsubscribe = storageService.subscribe(() => {
       const fresh = storageService.getCurrentUser();
@@ -98,6 +118,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<'portfolio' | 'cv' | 'credentials' | 'groups' | 'settings'>('cv');
   const [showAddProjectModal, setShowAddProjectModal] = useState(false);
   const [showNewGroupModal, setShowNewGroupModal] = useState(false);
+  const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<string | null>(null);
   const [customGroups, setCustomGroups] = useState<CustomUserGroup[]>(storageService.getCustomGroups());
 
   // Separate Modal states for each tab
@@ -832,6 +853,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                       </button>
                       <button
                         onClick={() => {
+                          if (confirmDeleteGroupId !== group.id) { setConfirmDeleteGroupId(group.id); return; }
+                          setConfirmDeleteGroupId(null);
                           storageService.deleteCustomGroup(group.id);
                           refreshGroups();
                         }}
@@ -840,7 +863,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                         }`}
                         title="Delete Group"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        {confirmDeleteGroupId === group.id ? <span className="text-[11px] font-bold text-red-500 px-1">Tap again to delete</span> : <Trash2 className="w-3.5 h-3.5" />}
                       </button>
                     </div>
                   </div>
@@ -1268,7 +1291,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           </div>
 
           {/* BUSINESS ADVERTISEMENT MANAGER */}
-          {user.accountType === 'business' && (
+          {(
             <div
               className={`rounded-2xl p-5 border shadow-sm space-y-4 ${
                 isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
@@ -1290,7 +1313,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 className="bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md flex items-center space-x-2"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>Create & Purchase Sponsored Feed Ad ({formatMoney(pack, 49)})</span>
+                <span>Advertise — Create Sponsored Feed Ad</span>
               </button>
             </div>
           )}
@@ -1315,12 +1338,15 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             <div className={`rounded-xl p-4 border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
               <div className="text-xs font-bold text-amber-500">Your current plan</div>
               <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                {user.premiumTier === 'master_contractor' ? 'Master Contractor'
-                  : user.premiumTier === 'apprentice_sponsor' ? 'Apprentice Sponsor'
-                  : user.businessTier === 'manufacturer_showcase' ? 'Manufacturer Showcase'
-                  : user.businessTier === 'employer_pro' ? 'Employer Pro'
-                  : 'Free'}
-                {(!user.premiumTier || user.premiumTier === 'none') && (!user.businessTier || user.businessTier === 'standard') && !hasActiveProviderPlan(user) && (
+                {(() => {
+                  const active: string[] = [];
+                  if (user.businessTier === 'employer_pro') active.push(`Employer Pro (${formatMoney(pack, priceEuros(pricing, 'bus_tier_2', 19.99))}/mo)`);
+                  if (user.businessTier === 'manufacturer_showcase') active.push(`Manufacturer Showcase (${formatMoney(pack, priceEuros(pricing, 'bus_tier_3', 49.99))}/mo)`);
+                  if (user.premiumTier === 'apprentice_sponsor') active.push(`Apprentice Sponsor (${formatMoney(pack, priceEuros(pricing, 'apprentice_sponsor', 29))}/mo)`);
+                  if (user.premiumTier === 'master_contractor') active.push(`Master Contractor (${formatMoney(pack, priceEuros(pricing, 'master_contractor', 79))}/mo)`);
+                  return active.length ? active.join(' · ') : 'Free';
+                })()}
+                {(!user.premiumTier || user.premiumTier === 'none') && (!user.businessTier || user.businessTier === 'standard' || String(user.businessTier).startsWith('provider_')) && !hasActiveProviderPlan(user) && (
                   <span className="text-xs font-normal text-slate-400"> — no subscription</span>
                 )}
                 {hasActiveProviderPlan(user) && (
@@ -1349,17 +1375,17 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   <div>
                     <div className="text-xs font-bold text-amber-500">{plan.name}</div>
                     <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                      {formatMoney(pack, plan.price)} <span className="text-xs font-normal text-slate-400">/ month</span>
+                      {formatMoney(pack, priceEuros(pricing, plan.productId, plan.price))} <span className="text-xs font-normal text-slate-400">/ month</span>
                     </div>
                     <p className={`text-[11px] mt-2 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{plan.blurb}</p>
                   </div>
                   <button
-                    onClick={() => onTriggerStripeCheckout({ title: `${plan.name} Subscription`, priceEuros: plan.price, type: 'subscription', productId: plan.productId })}
+                    onClick={() => onTriggerStripeCheckout({ title: `${plan.name} Subscription`, priceEuros: priceEuros(pricing, plan.productId, plan.price), type: 'subscription', productId: plan.productId })}
                     className="mt-4 w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2 rounded-xl text-xs transition cursor-pointer shadow-sm min-h-[44px]"
                   >
                     {hasActiveProviderPlan(user) && user.providerPlan === plan.productId
                       ? 'Current provider plan'
-                      : `Upgrade via Stripe (${formatMoney(pack, plan.price)}/mo)`}
+                      : `Upgrade via Stripe (${formatMoney(pack, priceEuros(pricing, plan.productId, plan.price))}/mo)`}
                   </button>
                 </div>
               ))}

@@ -43,12 +43,14 @@ import { credentialById, credentialShortLabel, formatMoney, formatDistance, form
 import { matchesTradeStatusFilter, tradeStatusOf } from '../utils/tradeStatus';
 import { AVAILABILITY_LABELS, migrateLegacyCredentials } from '../utils/cv';
 import { PickerSheet, PickerField, SelectedChips, tradePickerGroups, flatPickerGroup } from './PickerSheet';
+import { AdCreatorModal } from './AdCreatorModal';
 
 interface FeedTabProps {
   currentUser: UserProfile;
   currentLocation: GeoLocation;
   onOpenUserProfile: (user: UserProfile) => void;
   onOpenConversation?: (conversationId: string) => void;
+  onTriggerStripeCheckout?: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; itemId?: string; productId?: string }) => void;
 }
 
 export const FeedTab: React.FC<FeedTabProps> = ({
@@ -56,7 +58,9 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   currentLocation,
   onOpenUserProfile,
   onOpenConversation,
+  onTriggerStripeCheckout,
 }) => {
+  const [showAdModal, setShowAdModal] = useState(false);
   const pack = useCountryPack();
   const { isDark } = useTheme();
   const [activeMainTab, setActiveMainTab] = useState<'feed' | 'people'>('feed');
@@ -498,15 +502,28 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             Real-time updates, photos, and site notes from tradespeople {pack.copy.acrossCountry}.
           </p>
 
-          <div className="pt-1">
+          <div className="pt-1 flex flex-wrap gap-2">
             <button
               onClick={() => setShowCreateModal(true)}
-              className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-1.5 shadow-lg"
+              className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-1.5 shadow-lg min-h-[44px]"
             >
               <Plus className="w-4 h-4" />
               <span>Create Post / Update</span>
             </button>
+            <button
+              onClick={() => setShowAdModal(true)}
+              className="bg-white/10 hover:bg-white/20 text-amber-300 border border-amber-500/40 font-black px-4 py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-1.5 min-h-[44px]"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Advertise on the Feed</span>
+            </button>
           </div>
+          <AdCreatorModal
+            isOpen={showAdModal}
+            onClose={() => setShowAdModal(false)}
+            currentUser={currentUser}
+            onTriggerStripeCheckout={onTriggerStripeCheckout || (() => undefined)}
+          />
         </div>
       </div>
 

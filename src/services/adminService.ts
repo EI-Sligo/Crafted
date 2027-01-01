@@ -79,6 +79,8 @@ export type AdminUserAction =
   | 'grant_premium'
   | 'revoke_premium'
   | 'grant_provider'
+  | 'grant_business'
+  | 'revoke_business'
   | 'revoke_provider'
   | 'verify_provider'
   | 'reject_provider'
