@@ -206,13 +206,18 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
     // Approximate revenue: active/paid entitlements x current price. There is
     // no payments ledger, so historical price changes/renewals are not exact.
     const priceById = new Map(pricing.map(p => [p.product_id, p]));
+    // Legacy/alias product ids from earlier builds map to current pricing ids.
+    const ALIASES: Record<string, string> = { premium_mfg: 'bus_tier_3', manufacturer: 'bus_tier_3', employer: 'bus_tier_2', premium_employer: 'bus_tier_2' };
     const revenue = new Map<string, { productId: string; label: string; count: number; amountCents: number }>();
     for (const e of entitlements || []) {
-      if (!['active', 'paid', 'trialing'].includes(e.status)) continue;
-      const price = priceById.get(e.product_id);
-      const entry = revenue.get(e.product_id) || { productId: e.product_id, label: price?.label || e.product_id, count: 0, amountCents: 0 };
-      entry.count++; entry.amountCents += price?.amount_cents || 0;
-      revenue.set(e.product_id, entry);
+      // Count anything that was paid, including subscriptions since cancelled.
+      if (!['active', 'paid', 'trialing', 'cancelled', 'canceled', 'past_due'].includes(e.status)) continue;
+      const productId = ALIASES[e.product_id] || e.product_id;
+      const price = priceById.get(productId);
+      const catalogue = PRICE_CATALOGUE[productId];
+      const entry = revenue.get(productId) || { productId, label: price?.label || catalogue?.name || productId.replace(/_/g, ' '), count: 0, amountCents: 0 };
+      entry.count++; entry.amountCents += Number(price?.amount_cents ?? catalogue?.amountCents ?? 0) || 0;
+      revenue.set(productId, entry);
     }
     return json({
       counts: { users, users7d, users30d, posts, jobs, classifieds, courses, messages, stolenAlerts, conversations },
@@ -305,6 +310,9 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
       case 'verify_provider':
         await mustPatch({ provider_status: 'verified', is_verified: true });
         break;
+      case 'revoke_verification':
+        await mustPatch({ provider_status: 'pending_verification', is_verified: false });
+        break;
       case 'reject_provider': {
         await softPatch({ provider_status: 'none', provider_plan: 'none', provider_expires_at: null }, 'provider_status');
         if (String(target.business_tier || '').startsWith('provider_')) await softPatch({ business_tier: 'standard' }, 'business_tier');
@@ -329,7 +337,14 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
   if (sub === 'content' && method === 'GET') {
     const table = CONTENT_TABLES[url.searchParams.get('type') || ''];
     if (!table) return json({ error: 'type must be posts|jobs|classifieds|courses|stolen' }, 400);
-    return json({ items: (await sbRows(env, `${table}?select=*&order=created_at.desc&limit=100`)) || [] });
+    const items = (await sbRows(env, `${table}?select=*&order=created_at.desc&limit=100`)) || [];
+    const ownerIds = [...new Set(items.map((i: any) => i.user_id || i.seller_id || i.employer_id || i.provider_id || i.reporter_id).filter((v: any) => typeof v === 'string' && UUID_RE.test(v)))];
+    if (ownerIds.length) {
+      const owners = await sbRows(env, `profiles?select=id,name&id=in.(${ownerIds.join(',')})`);
+      const nameById = new Map((owners || []).map((o: any) => [o.id, o.name]));
+      for (const i of items) i.owner_name = nameById.get(i.user_id || i.seller_id || i.employer_id || i.provider_id || i.reporter_id) || null;
+    }
+    return json({ items });
   }
   if (sub === 'content/action' && method === 'POST') {
     const body = await readJson(req);
