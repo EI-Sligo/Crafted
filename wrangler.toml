@@ -5,10 +5,14 @@ name = "crafted"
 compatibility_date = "2026-01-01"
 pages_build_output_dir = "dist"
 
-# User media (images/video). Create bucket: wrangler r2 bucket create crafted-media
+# User media (images/video). Bucket is in the EU jurisdiction; the
+# jurisdiction must be declared here or Pages looks in the default
+# jurisdiction and fails with "R2 bucket 'crafted-media' not found".
+# Create bucket: wrangler r2 bucket create crafted-media --jurisdiction=eu
 [[r2_buckets]]
 binding = "MEDIA"
 bucket_name = "crafted-media"
+jurisdiction = "eu"
 
 [vars]
 # Public base URL for R2 media, e.g. https://media.crafted.ie (no trailing slash)
