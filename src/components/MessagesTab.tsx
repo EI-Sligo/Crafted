@@ -359,16 +359,16 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                     <ArrowLeft className="w-5 h-5" />
                   </button>
                   {renderAvatarOrInitials(otherUserAvatar, otherUserName, 'w-9 h-9 text-xs')}
-                  <div className="min-w-0">
-                    <div className="flex items-center space-x-1.5">
-                      <span className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'} text-xs sm:text-sm truncate`}>{otherUserName}</span>
-                      <span className="text-[10px] bg-amber-500/15 text-amber-500 font-bold px-1.5 py-0.2 rounded font-medium shrink-0">
-                        {otherUserTrade}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center space-x-1.5 min-w-0">
+                      <span className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'} text-xs sm:text-sm truncate min-w-0`}>{otherUserName}</span>
+                      <span className="text-[10px] bg-amber-500/15 text-amber-500 font-bold px-1.5 py-0.5 rounded shrink-0 max-w-[40%] truncate">
+                        {isGroupConv ? 'Group' : otherUserTrade}
                       </span>
                     </div>
-                    <div className="text-[11px] text-emerald-500 flex items-center space-x-1 font-medium">
+                    <div className="text-[11px] text-emerald-500 flex items-center space-x-1 font-medium min-w-0">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                      <span>Online on site</span>
+                      <span className="truncate">{isGroupConv ? otherUserTrade : 'Online on site'}</span>
                     </div>
                   </div>
                 </div>
