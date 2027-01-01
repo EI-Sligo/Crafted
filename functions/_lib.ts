@@ -2,23 +2,23 @@
 export interface CatalogueProduct { name: string; amountCents: number; mode: 'payment'|'subscription'; type: 'boost'|'subscription'|'job'|'stolen'; premiumTier?: string; businessTier?: string; providerPlan?: string; boostTier?: string; boostDays?: number; }
 // Server-side price catalogue: client sends only productId.
 export const PRICE_CATALOGUE: Record<string, CatalogueProduct> = {
-  stolen_tier_1: { name: 'Stolen Gear — Local Radar (50km)', amountCents: 199, mode: 'payment', type: 'stolen' },
+  stolen_tier_1: { name: 'Stolen Gear — Local Radar (50km) — Free', amountCents: 0, mode: 'payment', type: 'stolen' },
   stolen_tier_2: { name: 'Stolen Gear — Regional Alert (150km)', amountCents: 499, mode: 'payment', type: 'stolen' },
   stolen_tier_3: { name: 'Stolen Gear — National Red Alert', amountCents: 999, mode: 'payment', type: 'stolen' },
-  job_tier_1: { name: 'Job Listing — Basic Site Listing', amountCents: 99, mode: 'payment', type: 'job' },
-  job_tier_2: { name: 'Job Listing — Priority Trade Hiring', amountCents: 299, mode: 'payment', type: 'job' },
-  job_tier_3: { name: 'Job Listing — Contractor Pro Blast', amountCents: 599, mode: 'payment', type: 'job' },
+  job_tier_1: { name: 'Job Listing — Basic Site Listing', amountCents: 499, mode: 'payment', type: 'job' },
+  job_tier_2: { name: 'Job Listing — Priority Trade Hiring', amountCents: 999, mode: 'payment', type: 'job' },
+  job_tier_3: { name: 'Job Listing — Contractor Pro Blast', amountCents: 1999, mode: 'payment', type: 'job' },
   class_tier_1: { name: 'Classified — Standard', amountCents: 99, mode: 'payment', type: 'boost', boostTier: 'boosted', boostDays: 30 },
   class_tier_2: { name: 'Classified — Boosted Listing', amountCents: 299, mode: 'payment', type: 'boost', boostTier: 'boosted', boostDays: 7 },
   class_tier_3: { name: 'Classified — Premium Showcase', amountCents: 499, mode: 'payment', type: 'boost', boostTier: 'premium', boostDays: 14 },
-  ad_tier_1: { name: 'Single Feed Ad Campaign', amountCents: 2999, mode: 'payment', type: 'job' },
-  ad_tier_2: { name: 'National Contractor / Tool Blast', amountCents: 7999, mode: 'payment', type: 'job' },
-  bus_tier_2: { name: 'Employer Pro Subscription', amountCents: 1999, mode: 'subscription', type: 'subscription', premiumTier: 'none', businessTier: 'employer_pro' },
+  ad_tier_1: { name: 'Single Feed Ad Campaign', amountCents: 1999, mode: 'payment', type: 'job' },
+  ad_tier_2: { name: 'National Contractor / Tool Blast', amountCents: 4999, mode: 'payment', type: 'job' },
+  bus_tier_2: { name: 'Employer Pro Subscription', amountCents: 2999, mode: 'subscription', type: 'subscription', premiumTier: 'none', businessTier: 'employer_pro' },
   bus_tier_3: { name: 'Tool & Material Manufacturer Showcase', amountCents: 4999, mode: 'subscription', type: 'subscription', premiumTier: 'none', businessTier: 'manufacturer_showcase' },
-  apprentice_sponsor: { name: 'Apprentice Sponsor Tier Subscription', amountCents: 2900, mode: 'subscription', type: 'subscription', premiumTier: 'apprentice_sponsor' },
+  apprentice_sponsor: { name: 'Apprentice Sponsor Tier Subscription', amountCents: 999, mode: 'subscription', type: 'subscription', premiumTier: 'apprentice_sponsor' },
   provider_public: { name: 'Training Provider — Public / Reduced Rate Subscription', amountCents: 1999, mode: 'subscription', type: 'subscription', providerPlan: 'provider_public', businessTier: 'provider_public' },
   provider_private: { name: 'Training Provider — Private Subscription', amountCents: 4999, mode: 'subscription', type: 'subscription', providerPlan: 'provider_private', businessTier: 'provider_private' },
-  master_contractor: { name: 'Master Contractor Tier Subscription', amountCents: 7900, mode: 'subscription', type: 'subscription', premiumTier: 'master_contractor', businessTier: 'employer_pro' },
+  master_contractor: { name: 'Master Contractor Tier Subscription', amountCents: 1999, mode: 'subscription', type: 'subscription', premiumTier: 'master_contractor', businessTier: 'employer_pro' },
 };
 // Row shape of public.pricing (admin-editable prices). The catalogue above is
 // the fallback seed when the pricing table is missing/empty.

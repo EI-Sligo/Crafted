@@ -644,6 +644,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       }
       // A fixed Stripe Price id would silently ignore admin price edits, so
       // it only applies when there is no pricing-table row for the product.
+      if (!amountCents || amountCents <= 0) return json({ error: 'This product is free — no checkout needed' }, 400);
       const priceOverride = pricingRow ? undefined : env[`STRIPE_PRICE_${productId.toUpperCase()}`];
       const params: Record<string,string|number|undefined> = {
         mode: product.mode, customer_email: user.email, client_reference_id: user.id,

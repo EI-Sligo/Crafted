@@ -554,14 +554,14 @@ export const JOB_POSTING_TIERS: PricingTier[] = [
   {
     id: 'job_tier_1',
     name: 'Basic Site Listing',
-    priceEuros: 0.99,
+    priceEuros: 4.99,
     durationText: '14 Days Active',
     features: ['Standard job board placement', 'Direct message candidates', 'Geo-proximity radius matching'],
   },
   {
     id: 'job_tier_2',
     name: 'Priority Trade Hiring',
-    priceEuros: 2.99,
+    priceEuros: 9.99,
     durationText: '30 Days Active',
     isPopular: true,
     features: ['30 Days listing', 'Featured badge in Trade Feed', 'Alert sent to matching apprentices'],
@@ -569,7 +569,7 @@ export const JOB_POSTING_TIERS: PricingTier[] = [
   {
     id: 'job_tier_3',
     name: 'Contractor Pro Blast',
-    priceEuros: 5.99,
+    priceEuros: 19.99,
     durationText: '60 Days Active',
     features: ['Pinned to Top of Jobs Tab', 'Unlimited apprentice applicant reviews', 'Direct subcontract dispatch'],
   },
@@ -586,7 +586,7 @@ export const BUSINESS_PROFILE_TIERS: PricingTier[] = [
   {
     id: 'bus_tier_2',
     name: 'Employer Pro Subscription',
-    priceEuros: 19.99,
+    priceEuros: 29.99,
     durationText: 'Monthly Subscription',
     isPopular: true,
     features: ['Featured hiring badge in Trade Feed', 'Unlimited priority job listings', 'Direct apprentice candidate dispatch', 'Contractor Pro badge'],
@@ -629,7 +629,7 @@ export const AD_TIERS: PricingTier[] = [
   {
     id: 'ad_tier_1',
     name: 'Single Feed Ad Campaign',
-    priceEuros: 29.99,
+    priceEuros: 19.99,
     durationText: '7 Days Pinned in Trade Feed',
     features: ['Pinned at top of community feed', 'Business / Manufacturer badge', 'Direct CTA button for site crews'],
     isPopular: true,
@@ -637,7 +637,7 @@ export const AD_TIERS: PricingTier[] = [
   {
     id: 'ad_tier_2',
     name: 'National Contractor / Tool Blast',
-    priceEuros: 79.99,
+    priceEuros: 49.99,
     durationText: '30 Days Pinned + Push Alert',
     features: ['All-Ireland 32 counties reach', 'Automated push alert to tradespeople', 'Priority banner placement'],
   },
