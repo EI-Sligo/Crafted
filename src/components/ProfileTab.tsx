@@ -54,7 +54,7 @@ import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatu
 import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
 import { PROVIDER_PLANS, hasActiveProviderPlan, isPublicProviderCategory, providerPlanForCategory } from '../utils/providerPricing';
 import { fetchOfferings, fetchPricingEuros, priceEuros, type Offering } from '../services/pricingService';
-import { fetchFoundingOffer, foundingBannerText, type FoundingOffer } from '../utils/offers';
+import { fetchFoundingOffer, foundingBannerText, fetchBenefitPackages, type FoundingOffer, type BenefitPackage } from '../utils/offers';
 
 interface ProfileTabProps {
   currentUser: UserProfile;
@@ -92,7 +92,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const [pricing, setPricing] = useState<Map<string, number>>(new Map());
   const [offerings, setOfferings] = useState<Map<string, Offering>>(new Map());
   const [founding, setFounding] = useState<FoundingOffer | null>(null);
-  useEffect(() => { fetchFoundingOffer().then(setFounding); }, []);
+  const [benefitPackages, setBenefitPackages] = useState<BenefitPackage[]>([]);
+  useEffect(() => { fetchFoundingOffer().then(setFounding); fetchBenefitPackages().then(setBenefitPackages); }, []);
   // Refresh plan fields from the server on open (and when Tiers/settings
   // opens): local cache can be stale after Stripe webhook grants, which
   // showed the wrong current plan/price.
@@ -1395,9 +1396,10 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                       {formatMoney(pack, priceEuros(pricing, plan.productId, plan.price))} <span className="text-xs font-normal text-slate-400">/ month</span>
                     </div>
                     <p className={`text-[11px] mt-2 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{offerings.get(plan.productId)?.tagline || plan.blurb}</p>
-                    {(offerings.get(plan.productId)?.benefits?.length ?? 0) > 0 && (
+                    {((offerings.get(plan.productId)?.benefits?.length ?? 0) > 0 || benefitPackages.some((pkg) => pkg.applies_to?.includes(plan.productId))) && (
                       <ul className={`text-[11px] mt-2 space-y-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
-                        {offerings.get(plan.productId)!.benefits.map((b) => <li key={b}>✓ {b}</li>)}
+                        {(offerings.get(plan.productId)?.benefits || []).map((b) => <li key={b}>✓ {b}</li>)}
+                          {benefitPackages.filter((pkg) => pkg.applies_to?.includes(plan.productId)).map((pkg) => <li key={pkg.slug}>🎁 {pkg.description || pkg.name}</li>)}
                       </ul>
                     )}
                   </div>
