@@ -34,7 +34,8 @@ import { storageService, compressImageFile, validateAndProcessVideoFile } from '
 import { supabaseService } from '../services/supabaseService';
 import { calculateHaversineDistanceKm, matchesTradeFilter } from '../utils/calculations';
 import { useTheme } from '../context/ThemeContext';
-import { IRISH_LOCATIONS } from '../data/seedData';
+import { EmptyState } from './EmptyState';
+import { IRISH_LOCATIONS } from '../data/locations';
 
 interface FeedTabProps {
   currentUser: UserProfile;
@@ -212,7 +213,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   };
 
   const handleDeleteComment = async (commentId: string) => {
-    await (supabaseService as any).deleteComment(commentId);
+    await supabaseService.deleteComment(commentId);
     refreshPosts();
   };
 
@@ -835,27 +836,19 @@ export const FeedTab: React.FC<FeedTabProps> = ({
       {/* Post List */}
       <div className="space-y-4">
         {filteredPosts.length === 0 ? (
-          <div
-            className={`rounded-2xl p-8 text-center space-y-2 border ${
-              isDark ? 'bg-slate-900 border-slate-800 text-slate-400' : 'bg-white border-slate-200 text-slate-600'
-            }`}
-          >
-            <p className="text-sm">
-              {feedMode === 'following'
-                ? "No posts from tradespeople you follow in this trade or radius."
-                : "No site updates found for selected trades."}
-            </p>
-            <button
-              onClick={() => {
-                setSelectedTrades(['All']);
-                setFeedMode('all');
-                setSelectedRadiusKm('all');
-              }}
-              className="text-amber-500 text-xs font-semibold hover:underline cursor-pointer"
-            >
-              Reset all filters
-            </button>
-          </div>
+          <EmptyState
+            title={posts.length === 0 ? 'No site updates yet' : 'Nothing matches those filters'}
+            description={posts.length === 0
+              ? `Crafted is just getting going around ${currentLocation.town}. Post the first site update, or invite your crew so the feed fills with people you know.`
+              : feedMode === 'following'
+                ? 'No posts from tradespeople you follow in this trade or radius. Widen the filters or find people near you.'
+                : 'No site updates found for the selected trades and radius.'}
+            actionLabel="Post the first update"
+            onAction={() => setShowCreateModal(true)}
+            secondaryLabel="Reset filters"
+            onSecondary={() => { setSelectedTrades(['All']); setFeedMode('all'); setSelectedRadiusKm('all'); setFeedKeywordSearch(''); }}
+            inviteUser={currentUser}
+          />
         ) : (
           filteredPosts.map((post) => {
             const distanceKm = calculateHaversineDistanceKm(
@@ -1389,17 +1382,14 @@ export const FeedTab: React.FC<FeedTabProps> = ({
               </p>
             </div>
           ) : filteredPeople.length === 0 ? (
-            <div className={`p-8 text-center rounded-2xl border space-y-2 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-              <Users className="w-10 h-10 text-slate-500 mx-auto" />
-              <h4 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                No Tradespeople Found
-              </h4>
-              <p className={`text-xs max-w-sm mx-auto ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                {storageService.getAppMode() === 'live'
-                  ? 'No members matching this search are registered yet. Invite site colleagues to sign up and join your network!'
-                  : 'Try expanding your trade or county filters to view more profiles.'}
-              </p>
-            </div>
+            <EmptyState
+              title="No tradespeople found near you yet"
+              description="Try your county or trade filters — or be the reason the next person joins: invite site colleagues and your local network starts with your crew."
+              secondaryLabel="Show everyone"
+              onSecondary={() => { setPeopleSearchQuery(''); setPeopleSelectedTrade('All'); setPeopleSelectedCounty('All'); setPeopleSelectedRole('all'); }}
+              inviteUser={currentUser}
+              inviteContext={`Join me on Crafted — I'm building our ${currentLocation.county} trade network for jobs, tools and stolen-gear alerts.`}
+            />
           ) : (
             <div className="space-y-2.5">
               {filteredPeople.map((person) => {

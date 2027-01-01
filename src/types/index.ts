@@ -164,6 +164,8 @@ export interface UserProfile {
   workHistory: WorkHistoryItem[];
   savedPosts?: string[];
   accountType?: 'personal' | 'business' | 'training_provider';
+  userType?: 'apprentice' | 'tradesperson' | 'employer';
+  onboardingCompletedAt?: string;
   businessCategory?: 'contractor_employer' | 'tool_manufacturer' | 'material_supplier';
   businessTier?: 'standard' | 'employer_pro' | 'manufacturer_showcase';
   trainingProviderCategory?: 'government_nonprofit' | 'etb' | 'technological_university' | 'private_provider';

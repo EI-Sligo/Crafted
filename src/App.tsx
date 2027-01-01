@@ -4,12 +4,15 @@ import { Navbar } from './components/Navbar';
 import { storageService, subscribeToStore } from './services/storage';
 import { authService } from './services/authService';
 import { stripeService } from './services/stripeService';
-import { IRISH_LOCATIONS } from './data/seedData';
+import { IRISH_LOCATIONS } from './data/locations';
 import { GeoLocation, UserProfile } from './types';
 import { useTheme } from './context/ThemeContext';
 import { autoDetectLocation } from './services/locationService';
 import { APP_CONFIG } from './config/appConfig';
 import { initPushNotifications } from './services/pushNotifications';
+import { captureReferralFromUrl, landingTabForUserType, markOnboardingComplete, needsOnboarding } from './services/onboarding';
+import { supabaseService } from './services/supabaseService';
+import { isSupabaseConfigured } from './services/supabaseClient';
 
 // Lazy-loaded major tab components for effective bundle splitting & faster load times
 const FeedTab = lazy(() => import('./components/FeedTab').then((m) => ({ default: m.FeedTab })));
@@ -26,6 +29,7 @@ const StolenGearAlertModal = lazy(() => import('./components/StolenGearAlertModa
 const StripeCheckoutModal = lazy(() => import('./components/StripeCheckoutModal').then((m) => ({ default: m.StripeCheckoutModal })));
 const BuildInfoModal = lazy(() => import('./components/BuildInfoModal').then((m) => ({ default: m.BuildInfoModal })));
 const SolasLogbookModal = lazy(() => import('./components/SolasLogbookModal').then((m) => ({ default: m.SolasLogbookModal })));
+const OnboardingFlow = lazy(() => import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow })));
 
 const TabLoadingFallback: React.FC = () => (
   <div className="flex-1 w-full flex flex-col items-center justify-center min-h-[50vh] p-8 space-y-3">
@@ -51,7 +55,8 @@ export default function App() {
   const [currentLocation, setCurrentLocation] = useState<GeoLocation>(
     cachedLocationPrefs?.location || currentUser.location || IRISH_LOCATIONS[0]
   );
-  const [activeTab, setActiveTab] = useState<TabType>('feed');
+  const [activeTab, setActiveTab] = useState<TabType>(() => landingTabForUserType(currentUser.userType));
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => needsOnboarding(currentUser));
   const [unreadCount, setUnreadCount] = useState<number>(storageService.getTotalUnreadMessages());
   const [activeChatConvId, setActiveChatConvId] = useState<string | null>(null);
 
@@ -82,6 +87,8 @@ export default function App() {
   // Stolen radar alerts count in 50km
   const nearbyAlerts = storageService.getNearbyStolenAlerts(currentLocation, 50);
   const [stripeBannerMsg, setStripeBannerMsg] = useState<string | null>(null);
+
+  useEffect(() => { captureReferralFromUrl(); }, []);
 
   // Handle return from Stripe hosted checkout. The return URL grants
   // nothing: entitlements are applied server-side by the signature-verified
@@ -118,6 +125,7 @@ export default function App() {
       setIsAuthenticated(session.isAuthenticated);
       setCurrentUser(storageService.getCurrentUser());
       setUnreadCount(storageService.getTotalUnreadMessages());
+      if (session.isAuthenticated) setShowOnboarding(needsOnboarding(storageService.getCurrentUser()));
     });
     return () => unsubscribe();
   }, []);
@@ -183,7 +191,7 @@ export default function App() {
 
       setGpsSuccessMessage(`Auto-detected: ${result.location.town}, Co. ${result.location.county} (${result.methodDescription})`);
       setTimeout(() => setGpsSuccessMessage(null), 5000);
-    } catch (err: any) {
+    } catch {
       setGpsLoading(false);
       setGpsError('Could not retrieve location via GPS or Network. Please pick your town from the list.');
     }
@@ -225,6 +233,29 @@ export default function App() {
           onLoginSuccess={(user) => {
             setCurrentUser(user);
             setIsAuthenticated(true);
+            setActiveTab(landingTabForUserType(user.userType));
+            setShowOnboarding(needsOnboarding(user));
+          }}
+        />
+      </Suspense>
+    );
+  }
+
+  if (showOnboarding) {
+    return (
+      <Suspense fallback={<TabLoadingFallback />}>
+        <OnboardingFlow
+          user={currentUser}
+          onComplete={(updated, landingTab) => {
+            markOnboardingComplete(updated.id);
+            storageService.updateCurrentUser(updated);
+            setCurrentUser(updated);
+            setCurrentLocation(updated.location);
+            setActiveTab(landingTab);
+            setShowOnboarding(false);
+            if (APP_CONFIG.IS_LIVE && isSupabaseConfigured()) {
+              void supabaseService.upsertProfile(updated).catch(() => undefined);
+            }
           }}
         />
       </Suspense>

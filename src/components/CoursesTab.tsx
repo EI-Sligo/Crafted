@@ -22,7 +22,8 @@ import { CourseListing, UserProfile, GeoLocation } from '../types';
 import { storageService } from '../services/storage';
 import { supabaseService } from '../services/supabaseService';
 import { useTheme } from '../context/ThemeContext';
-import { IRISH_LOCATIONS } from '../data/seedData';
+import { EmptyState } from './EmptyState';
+import { IRISH_LOCATIONS } from '../data/locations';
 import { LocationAutocomplete } from './LocationAutocomplete';
 
 interface CoursesTabProps {
@@ -239,10 +240,18 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
       {/* Courses Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {filteredCourses.length === 0 ? (
-          <div className={`col-span-full py-16 text-center rounded-3xl border ${isDark ? 'bg-slate-900 border-slate-800 text-slate-400' : 'bg-white border-slate-200 text-slate-500'}`}>
-            <BookOpen className="w-12 h-12 mx-auto text-amber-500 mb-3 opacity-60" />
-            <h3 className="text-base font-bold text-white mb-1">No training courses found</h3>
-            <p className="text-xs text-slate-400">Try adjusting your category filter or search keywords.</p>
+          <div className="col-span-full">
+            <EmptyState
+              title={courses.length === 0 ? 'No courses listed yet' : 'No training courses found'}
+              description={courses.length === 0
+                ? 'Training providers have not listed here yet. Run a course? Post it so apprentices and tradespeople in your county can find it.'
+                : 'Try adjusting your category, pricing filter or search keywords.'}
+              actionLabel="Post a course"
+              onAction={() => setShowPostModal(true)}
+              secondaryLabel="Clear filters"
+              onSecondary={() => { setSelectedCategory('All'); setSelectedPricing('all'); setSearchQuery(''); }}
+              inviteUser={currentUser}
+            />
           </div>
         ) : (
           filteredCourses.map((course) => {

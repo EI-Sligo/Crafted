@@ -32,8 +32,9 @@ import {
 import { storageService } from '../services/storage';
 import { supabaseService } from '../services/supabaseService';
 import { calculateHaversineDistanceKm } from '../utils/calculations';
-import { IRISH_LOCATIONS } from '../data/seedData';
+import { IRISH_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
+import { EmptyState } from './EmptyState';
 import { TradeMarketAnalyticsDashboard } from './TradeMarketAnalyticsDashboard';
 
 interface JobsTabProps {
@@ -346,24 +347,17 @@ export const JobsTab: React.FC<JobsTabProps> = ({
       {/* Jobs Listing Grid */}
       <div className="space-y-3.5">
         {filteredJobs.length === 0 ? (
-          <div
-            className={`rounded-2xl p-8 text-center space-y-2 border ${
-              isDark ? 'bg-slate-900 border-slate-800 text-slate-400' : 'bg-white border-slate-200 text-slate-600'
-            }`}
-          >
-            <p className="text-sm font-semibold">No active job listings match your filters.</p>
-            <button
-              onClick={() => {
-                setSelectedType('All');
-                setSelectedTrade('All');
-                setSelectedRadiusKm('all');
-                setSearchQuery('');
-              }}
-              className="text-amber-500 text-xs font-bold hover:underline cursor-pointer"
-            >
-              Reset all filters
-            </button>
-          </div>
+          <EmptyState
+            title={jobs.length === 0 ? 'No jobs posted yet' : 'No jobs match your filters'}
+            description={jobs.length === 0
+              ? `No employers have posted around ${currentLocation.town} yet. Hiring? Post the first job. Looking? Invite employers and mates so work starts flowing here.`
+              : 'Try a wider radius or another trade — new roles land here first for local trades.'}
+            actionLabel="Post a job"
+            onAction={() => setShowPostJobModal(true)}
+            secondaryLabel="Reset filters"
+            onSecondary={() => { setSelectedType('All'); setSelectedTrade('All'); setSelectedRadiusKm('all'); setSearchQuery(''); }}
+            inviteUser={currentUser}
+          />
         ) : (
           filteredJobs.map((job) => {
             const distanceKm = calculateHaversineDistanceKm(

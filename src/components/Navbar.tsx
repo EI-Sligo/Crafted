@@ -18,7 +18,7 @@ import {
   CheckCheck,
 } from 'lucide-react';
 import { GeoLocation, UserProfile } from '../types';
-import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/seedData';
+import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
 import { storageService } from '../services/storage';
 import { APP_CONFIG } from '../config/appConfig';
@@ -254,6 +254,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Center / Location Selector with GPS Auto-detection */}
         <div className="relative shrink">
           <button
+            type="button"
+            aria-label="Change location"
+            aria-expanded={showLocationMenu}
             onClick={() => {
               setShowLocationMenu(!showLocationMenu);
               setShowNotifMenu(false);
@@ -321,6 +324,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       onClick={() => setShowLocationMenu(false)}
                       className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition cursor-pointer"
                       title="Close"
+                      aria-label="Close location menu"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -573,6 +577,9 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Notification Bell with Dropdown */}
           <div className="relative">
             <button
+              type="button"
+              aria-label="Notifications"
+              aria-expanded={showNotifMenu}
               onClick={() => {
                 setShowNotifMenu(!showNotifMenu);
                 setShowLocationMenu(false);
@@ -630,6 +637,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         onClick={() => setShowNotifMenu(false)}
                         className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition cursor-pointer"
                         title="Close Notifications"
+                        aria-label="Close notifications"
                       >
                         <X className="w-4 h-4" />
                       </button>

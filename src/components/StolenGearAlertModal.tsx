@@ -16,8 +16,11 @@ import {
 import { StolenGearAlert, GeoLocation, UserProfile, STOLEN_GEAR_TIERS } from '../types';
 import { storageService, compressImageFile } from '../services/storage';
 import { calculateHaversineDistanceKm } from '../utils/calculations';
-import { IRISH_LOCATIONS } from '../data/seedData';
+import { IRISH_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
+import { EmptyState } from './EmptyState';
+import { shareContent } from '../services/native';
+import { inviteUrlForUser } from '../services/onboarding';
 
 interface StolenGearAlertModalProps {
   isOpen: boolean;
@@ -140,6 +143,15 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
     }, 3000);
   };
 
+  const filteredAlerts = alerts.filter((alert) => {
+    if (radiusFilterKm === 'all') return true;
+    const dist = calculateHaversineDistanceKm(
+      { latitude: currentLocation.latitude, longitude: currentLocation.longitude },
+      { latitude: alert.theftLocation.latitude, longitude: alert.theftLocation.longitude }
+    );
+    return dist <= radiusFilterKm;
+  });
+
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
       <div className={`${isDark ? 'bg-slate-900 border-red-600' : 'bg-white border-red-500'} border-2 rounded-3xl max-w-2xl w-full p-5 shadow-2xl relative max-h-[92vh] flex flex-col overflow-hidden`}>
@@ -160,8 +172,10 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
           </div>
 
           <button
+            type="button"
+            aria-label="Close stolen gear radar"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg cursor-pointer"
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <X className="w-5 h-5" />
           </button>
@@ -213,7 +227,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                     return (
                       <div
                         key={tier.id}
-                        onClick={() => setSelectedTier(tier.id as any)}
+                        onClick={() => setSelectedTier(tier.id === 'stolen_tier_3' ? 'national' : tier.id === 'stolen_tier_2' ? 'regional' : 'local')}
                         className={`p-2.5 rounded-xl border text-left cursor-pointer transition relative flex flex-col justify-between ${
                           isSelected
                             ? isDark
@@ -422,6 +436,9 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                   <option value="all">All Ireland (National)</option>
                 </select>
               </div>
+              <p className={`w-full text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                Alerts near you: you see broadcasts within the radius you pick around {currentLocation.town}. The radar gets stronger with every local member — invite your crew so a stolen van alert reaches the whole site in minutes.
+              </p>
 
               <button
                 type="button"
@@ -446,16 +463,20 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
               </span>
             </h3>
 
-            {alerts
-              .filter((alert) => {
-                if (radiusFilterKm === 'all') return true;
-                const dist = calculateHaversineDistanceKm(
-                  { latitude: currentLocation.latitude, longitude: currentLocation.longitude },
-                  { latitude: alert.theftLocation.latitude, longitude: alert.theftLocation.longitude }
-                );
-                return dist <= radiusFilterKm;
-              })
-              .map((alert) => {
+            {filteredAlerts.length === 0 ? (
+              <EmptyState
+                title={alerts.length === 0 ? 'No stolen-gear alerts near you' : 'No alerts inside this radius'}
+                description={alerts.length === 0
+                  ? 'Good news — nothing reported around ' + currentLocation.town + ' right now. If your tools or van are hit, broadcast here and every member in range sees it. Invite your crew now so the radar is already watching when it matters.'
+                  : 'Widen the radius to see regional broadcasts, or invite local trades so alerts near you get spotted faster.'}
+                actionLabel="Report stolen gear"
+                onAction={() => setShowBroadcastForm(true)}
+                secondaryLabel={radiusFilterKm !== 'all' ? 'Show all Ireland' : undefined}
+                onSecondary={radiusFilterKm !== 'all' ? () => setRadiusFilterKm('all') : undefined}
+                inviteUser={currentUser}
+                inviteContext="Join Crafted's stolen-gear radar — if tools are nicked near us, we all get the alert."
+              />
+            ) : filteredAlerts.map((alert) => {
               const distanceKm = calculateHaversineDistanceKm(
                 { latitude: currentLocation.latitude, longitude: currentLocation.longitude },
                 { latitude: alert.theftLocation.latitude, longitude: alert.theftLocation.longitude }
@@ -534,6 +555,14 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                     </div>
 
                     <div className="flex items-center space-x-2">
+                      <button
+                        type="button"
+                        aria-label={`Share alert for ${alert.itemTitle}`}
+                        onClick={() => void shareContent({ title: 'Stolen gear alert — Crafted', text: `🚨 Stolen: ${alert.itemTitle} (${alert.category}) near ${alert.theftLocation.town}, Co. ${alert.theftLocation.county}. Serial: ${alert.serialNumbers}. Spot it? Report a sighting on Crafted.`, url: inviteUrlForUser(currentUser) })}
+                        className={`font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer border ${isDark ? 'border-slate-600 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'}`}
+                      >
+                        Share alert
+                      </button>
                       <button
                         onClick={() => handleReportSighting(alert.id)}
                         className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer flex items-center space-x-1"

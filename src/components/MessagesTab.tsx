@@ -15,6 +15,7 @@ import { Conversation, ChatMessage, UserProfile } from '../types';
 import { storageService } from '../services/storage';
 import { supabaseService } from '../services/supabaseService';
 import { useTheme } from '../context/ThemeContext';
+import { EmptyState, InviteButton } from './EmptyState';
 
 interface MessagesTabProps {
   currentUser: UserProfile;
@@ -200,20 +201,15 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
 
           <div className={`flex-1 overflow-y-auto divide-y ${isDark ? 'divide-slate-800/60' : 'divide-slate-100'}`}>
             {conversations.length === 0 ? (
-              <div className="p-6 text-center text-xs space-y-3">
-                <p className={isDark ? 'text-slate-400' : 'text-slate-500'}>
-                  No active conversations yet.
-                </p>
-                <button
-                  onClick={() => {
-                    setShowNewChatModal(true);
-                    fetchPeopleForChat();
-                  }}
-                  className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs inline-flex items-center space-x-1.5 shadow cursor-pointer"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Start New Conversation</span>
-                </button>
+              <div className="p-3">
+                <EmptyState
+                  title="No conversations yet"
+                  description="Message a tradesperson about a job, a tool for sale, or a sighting — or invite your crew so they're one tap away."
+                  actionLabel="Start a conversation"
+                  onAction={() => { setShowNewChatModal(true); fetchPeopleForChat(); }}
+                  inviteUser={currentUser}
+                  className="!p-5"
+                />
               </div>
             ) : (
               conversations.map((conv) => {
@@ -457,10 +453,11 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                   <span className="animate-spin mr-1.5">⚡</span> Searching tradespeople...
                 </div>
               ) : candidatePeople.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-400">
-                  {storageService.getAppMode() === 'live'
+                <div className="p-6 text-center text-xs text-slate-400 space-y-3">
+                  <p>{storageService.getAppMode() === 'live'
                     ? 'No other members registered yet. Invite site colleagues to join your live network!'
-                    : 'No tradespeople match this search.'}
+                    : 'No tradespeople match this search.'}</p>
+                  <InviteButton user={currentUser} />
                 </div>
               ) : (
                 candidatePeople.map((person) => (
