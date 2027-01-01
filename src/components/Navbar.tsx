@@ -18,6 +18,7 @@ import {
   CheckCheck,
 } from 'lucide-react';
 import { GeoLocation, UserProfile } from '../types';
+import { initialsFor } from '../utils/initials';
 import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
 import { storageService } from '../services/storage';
@@ -706,8 +707,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 className="w-5 h-5 rounded-md object-cover"
               />
             ) : (
-              <div className="w-5 h-5 rounded-md bg-slate-800 text-amber-500 flex items-center justify-center text-[10px] font-black border border-amber-500/40">
-                {currentUser.name ? currentUser.name[0].toUpperCase() : 'U'}
+              <div className="w-5 h-5 rounded-md bg-slate-800 text-amber-500 flex items-center justify-center text-[8px] font-black border border-amber-500/40">
+                {currentUser.name ? initialsFor(currentUser.name) : 'U'}
               </div>
             )}
             <span className="text-xs font-bold truncate max-w-[75px] sm:max-w-[100px]">

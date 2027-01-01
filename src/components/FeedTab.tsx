@@ -28,6 +28,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { Post, PostComment, TradeStatus, TradeType, UserProfile, GeoLocation, GENERATION_APPRENTICESHIP_SECTORS } from '../types';
+import { initialsFor } from '../utils/initials';
 import { storageService } from '../services/storage';
 import { uploadImageFile, uploadVideoFile } from '../services/mediaUpload';
 import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
@@ -520,7 +521,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             className={`transition-all duration-300 ${
               isSearchFocused
                 ? 'absolute inset-x-0 -top-0.5 z-40 flex items-center bg-slate-900 dark:bg-slate-900 rounded-xl'
-                : 'flex-1 relative'
+                : 'flex-1 min-w-0 relative'
             }`}
           >
             <Search className="w-3.5 h-3.5 text-amber-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -533,7 +534,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
               onBlur={() => {
                 setTimeout(() => setIsSearchFocused(false), 200);
               }}
-              className={`w-full pl-9 pr-8 py-2 rounded-xl border text-xs focus:outline-none focus:border-amber-500 shadow-md ${
+              className={`w-full min-h-[44px] pl-9 pr-8 py-2 rounded-xl border text-xs focus:outline-none focus:border-amber-500 shadow-md ${
                 isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
               }`}
             />
@@ -555,7 +556,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
           >
             <button
               onClick={() => setFeedMode(feedMode === 'all' ? 'following' : 'all')}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
+              className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-xs font-bold transition cursor-pointer whitespace-nowrap flex items-center ${
                 feedMode === 'following'
                   ? 'bg-amber-500 text-slate-950 border-amber-500'
                   : isDark ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-200 text-slate-700'
@@ -580,7 +581,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
 
             <button
               onClick={() => setShowCreateModal(true)}
-              className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-2.5 py-1.5 rounded-xl text-xs flex items-center space-x-1 cursor-pointer shadow-sm"
+              className="min-h-[44px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-2.5 py-2 rounded-xl text-xs flex items-center space-x-1 cursor-pointer shadow-sm whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Post</span>
@@ -690,7 +691,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                         />
                       ) : (
                         <div className="w-11 h-11 rounded-full bg-slate-800 text-amber-500 border-2 border-amber-500/60 flex items-center justify-center font-bold text-xs select-none">
-                          {post.userName ? post.userName.substring(0, 2).toUpperCase() : <User className="w-5 h-5" />}
+                          {post.userName ? initialsFor(post.userName) : <User className="w-5 h-5" />}
                         </div>
                       )}
                     </button>
@@ -829,14 +830,14 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                 )}
 
                 <div
-                  className={`flex items-center justify-between pt-2 border-t text-xs ${
+                  className={`flex items-center justify-between gap-2 pt-2 border-t text-xs min-w-0 ${
                     isDark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-500'
                   }`}
                 >
-                  <div className="flex items-center space-x-4">
+                  <div className="flex items-center gap-3 sm:gap-4 min-w-0 shrink-0">
                     <button
                       onClick={() => handleLike(post.id)}
-                      className={`flex items-center space-x-1.5 transition cursor-pointer ${
+                      className={`flex items-center space-x-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
                         post.likedByCurrentUser
                           ? 'text-red-500 font-bold'
                           : isDark
@@ -854,7 +855,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                       onClick={() =>
                         setExpandedCommentsPostId(isCommentsOpen ? null : post.id)
                       }
-                      className={`flex items-center space-x-1.5 transition cursor-pointer ${
+                      className={`flex items-center space-x-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
                         isDark ? 'hover:text-white' : 'hover:text-slate-900'
                       }`}
                     >
@@ -862,9 +863,9 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                       <span>{comments.length}</span>
                     </button>
 
-                    <div className="flex items-center space-x-1 opacity-80" title="Post Views Tracker">
-                      <Eye className="w-4 h-4" />
-                      <span>{post.viewsCount || 142} views</span>
+                    <div className="flex items-center space-x-1 opacity-80 whitespace-nowrap shrink-0" title="Post Views Tracker">
+                      <Eye className="w-4 h-4 shrink-0" />
+                      <span className="whitespace-nowrap">{post.viewsCount || 142} views</span>
                     </div>
 
                     <button
@@ -885,7 +886,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                           console.log('Share canceled or failed', err);
                         }
                       }}
-                      className={`flex items-center space-x-1.5 transition cursor-pointer ${
+                      className={`flex items-center space-x-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
                         isDark ? 'hover:text-amber-400' : 'hover:text-amber-600'
                       }`}
                       title="Share Post"
@@ -896,7 +897,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                   </div>
 
                   {post.tradeTag && (
-                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full truncate min-w-0 ${
                       isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'
                     }`}>
                       #{post.tradeTag.replace(/\s+/g, '')}
@@ -1218,12 +1219,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             <div className="space-y-2.5">
               {filteredPeople.map((person) => {
                 const isFollowing = Boolean(followingMap[person.id]);
-                const initials = person.name
-                  .split(' ')
-                  .map((w) => w[0])
-                  .join('')
-                  .substring(0, 2)
-                  .toUpperCase();
+                const initials = initialsFor(person.name);
 
                 return (
                   <div

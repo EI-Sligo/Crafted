@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Conversation, ChatMessage, UserProfile } from '../types';
+import { initialsFor } from '../utils/initials';
 import { storageService } from '../services/storage';
 import { supabaseService } from '../services/supabaseService';
 import { appendPage, prependPage, DEFAULT_PAGE_SIZE, MESSAGES_PAGE_SIZE } from '../utils/pagination';
@@ -37,12 +38,7 @@ const renderAvatarOrInitials = (avatarUrl?: string | null, name?: string, sizeCl
       />
     );
   }
-  const initials = (name || 'Trade User')
-    .split(' ')
-    .map((w) => w[0])
-    .join('')
-    .substring(0, 2)
-    .toUpperCase();
+  const initials = initialsFor(name || 'Trade User');
   return (
     <div
       className={`${sizeClass} rounded-full bg-gradient-to-br from-amber-500 to-amber-700 text-slate-950 font-black flex items-center justify-center shrink-0 shadow-sm`}
