@@ -243,7 +243,7 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
                   id="ad-image-upload"
                   accept="image/*"
                   onChange={handleImageUpload}
-                  className="hidden"
+                  className="sr-only absolute w-px h-px opacity-0"
                 />
                 {imageUrl && <span className="text-emerald-400 font-semibold text-[11px]">✓ Image Attached</span>}
               </div>

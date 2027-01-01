@@ -181,7 +181,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
     return [...byKey.values()];
   })();
 
-  const filteredItems = dedupedItems.filter((item) => {
+  const filteredItems = [...dedupedItems].sort((a,b)=>Number(Boolean(b.isBoosted))-Number(Boolean(a.isBoosted))).filter((item) => {
     if (item.status === 'draft' && item.sellerId !== currentUser.id) return false;
     if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
     if (maxPrice !== '' && item.price > Number(maxPrice)) return false;
@@ -256,7 +256,8 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
           : i)));
         setEditingItem(null);
         setShowCreateModal(false);
-        refreshItems();
+        // Keep mapped state: refreshItems() reads the local cache, which
+        // may not contain this server item, making it vanish until reload.
       } catch (err: any) {
         console.error('Failed to edit marketplace item:', err);
         alert(`Could not save changes: ${err.message || 'Please check connection'}`);
@@ -470,7 +471,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   {item.isBoosted && (
                     <div className="absolute top-2.5 left-2.5 bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full flex items-center space-x-1 shadow-md">
                       <Sparkles className="w-3 h-3 fill-slate-950" />
-                      <span>FEATURED ({formatMoney(pack, 5)} BOOST)</span>
+                      <span>BOOSTED — PINNED{item.boostExpiresAt ? ` UNTIL ${new Date(item.boostExpiresAt).toLocaleDateString()}` : ''}</span>
                     </div>
                   )}
 
@@ -541,6 +542,11 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                             >
                               Complete payment to publish
                             </button>
+                          )}
+                          {item.status !== 'draft' && item.isBoosted && (
+                            <span className="flex-1 text-center text-amber-500 border border-amber-500/40 bg-amber-500/10 text-xs font-bold py-1.5 rounded-xl min-h-[44px] flex items-center justify-center">
+                              Boosted{item.boostExpiresAt ? ` until ${new Date(item.boostExpiresAt).toLocaleDateString()}` : ''}
+                            </span>
                           )}
                           {item.status !== 'draft' && !item.isBoosted && (
                             <button
@@ -771,7 +777,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   id="marketplace-photo"
                   accept="image/*"
                   onChange={handleImageUpload}
-                  className="hidden"
+                  className="sr-only absolute w-px h-px opacity-0"
                 />
                 <label
                   htmlFor="marketplace-photo"

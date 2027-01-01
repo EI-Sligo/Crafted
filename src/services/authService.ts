@@ -6,6 +6,7 @@ import { supabaseService } from './supabaseService';
 import { IRISH_LOCATIONS } from '../data/locations';
 import { APP_CONFIG } from '../config/appConfig';
 import { getReferralSource, markOnboardingPending } from './onboarding';
+import { healLocation } from '../utils/locationHeal';
 
 const STORAGE_KEY_AUTH_DEMO = 'crafted_auth_session_demo_v2';
 const STORAGE_KEY_AUTH_LIVE = 'crafted_auth_session_live_v2';
@@ -148,7 +149,7 @@ export const authService = {
               avatar: data.user.user_metadata?.avatar || '',
               phone: data.user.user_metadata?.phone || '',
               email: data.user.email || email,
-              location: (data.user.user_metadata?.location as GeoLocation) || IRISH_LOCATIONS[0],
+              location: healLocation(data.user.user_metadata?.location as GeoLocation) || IRISH_LOCATIONS[0],
               followingUserIds: [],
               followersCount: 0,
               bio: data.user.user_metadata?.bio || 'Tradesperson active on site.',
@@ -329,6 +330,8 @@ export const authService = {
       if (!isSupabaseConfigured()) {
         throw new Error('Live registration is not configured. Please try again later or use the demo edition.');
       }
+      const healedRegLocation = healLocation(data.location) || IRISH_LOCATIONS[0];
+      newUser.location = healedRegLocation;
       const { data: authData, error } = await supabase.auth.signUp({
         email: data.email,
         password: data.password,
@@ -338,13 +341,13 @@ export const authService = {
             trade: data.trade,
             accountType: data.accountType === 'business' ? 'business' : 'individual',
             phone: data.phone || '',
-            town: data.location?.town || 'Dublin City',
-            county: data.location?.county || 'Dublin',
+            town: healedRegLocation.town,
+            county: healedRegLocation.county,
             // The auth trigger reads these top-level keys; without them it
             // stored Dublin coordinates next to a non-Dublin town.
-            latitude: data.location?.latitude,
-            longitude: data.location?.longitude,
-            location: data.location,
+            latitude: healedRegLocation.latitude,
+            longitude: healedRegLocation.longitude,
+            location: healedRegLocation,
             isApprentice,
             tradeStatus: newUser.tradeStatus,
             trainedVia: newUser.trainedVia,
@@ -386,6 +389,26 @@ export const authService = {
       token: `demo_token_${newUser.id}`,
     });
     return newUser;
+  },
+
+  async requestPasswordReset(email: string): Promise<{ success: boolean; error?: string }> {
+    if (!isSupabaseConfigured()) return { success: false, error: 'Password reset is not configured in this build.' };
+    const redirectTo = `${window.location.origin}/?password_recovery=true`;
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+    if (error) {
+      const rate = /rate|limit|too many/i.test(error.message);
+      return { success: false, error: rate
+        ? 'Too many reset emails have been sent recently (email rate limit). Please wait a while and try again.'
+        : error.message };
+    }
+    return { success: true };
+  },
+
+  async updatePassword(newPassword: string): Promise<{ success: boolean; error?: string }> {
+    if (!isSupabaseConfigured()) return { success: false, error: 'Password reset is not configured in this build.' };
+    if (newPassword.length < 8) return { success: false, error: 'Please choose a password of at least 8 characters.' };
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    return error ? { success: false, error: error.message } : { success: true };
   },
 
   clearLiveSession(): void {

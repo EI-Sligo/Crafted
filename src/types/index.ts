@@ -515,8 +515,8 @@ export interface PricingTier {
 export const STOLEN_GEAR_TIERS: PricingTier[] = [
   {
     id: 'stolen_tier_1',
-    name: 'Local Radar (50km)',
-    priceEuros: 1.99,
+    name: 'Local Radar (50km) — Free',
+    priceEuros: 0,
     durationText: '48 Hours Broadcast',
     features: ['50km local radius alert', 'Serial number database check', 'Sighting hotline link'],
   },

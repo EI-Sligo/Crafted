@@ -392,8 +392,9 @@ export const supabaseMappers = {
       condition: row.condition || 'Good Working Order',
       location: locationFromRow(row),
       images: Array.isArray(row.images) ? row.images : row.image_url ? [row.image_url] : [],
-      tier: row.tier || 'standard',
+      tier: row.tier === 'featured' ? 'boosted' : row.tier || 'standard',
       isBoosted: Boolean(row.is_boosted),
+      boostExpiresAt: row.boost_expires_at || undefined,
       isSold: Boolean(row.is_sold),
       status: row.status === 'draft' ? 'draft' : 'active',
       createdAt: row.created_at ? new Date(row.created_at).toLocaleDateString() : 'Just now',
@@ -413,7 +414,7 @@ export const supabaseMappers = {
       county: item.location?.county || 'Dublin',
       latitude: item.location?.latitude ?? 53.3498,
       longitude: item.location?.longitude ?? -6.2603,
-      tier: item.tier || 'standard',
+      tier: item.tier === 'boosted' ? 'featured' : item.tier || 'standard',
       is_boosted: Boolean(item.isBoosted),
       status: item.status || 'draft',
     };
@@ -1542,10 +1543,12 @@ export const supabaseService = {
     if (!isSupabaseConfigured()) return;
 
     try {
-      const { error } = await supabase.from('stolen_gear_alerts').delete().eq('id', alertId);
+      const { data, error } = await supabase.from('stolen_gear_alerts').delete().eq('id', alertId).select('id');
       if (error) throw error;
+      if (!data || data.length === 0) throw new Error('Alert not removed — you can only remove your own alerts.');
     } catch (err) {
       console.error('[Supabase] Error deleting stolen alert:', err);
+      throw err;
     }
   },
   // ==========================================

@@ -1437,7 +1437,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                   accept="image/*"
                   capture="environment"
                   onChange={handleFilePick}
-                  className="hidden"
+                  className="sr-only absolute w-px h-px opacity-0"
                 />
                 <input
                   type="file"
@@ -1445,14 +1445,14 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                   accept="video/*"
                   capture="environment"
                   onChange={handleFilePick}
-                  className="hidden"
+                  className="sr-only absolute w-px h-px opacity-0"
                 />
                 <input
                   type="file"
                   id="gallery-picker-input"
                   accept="image/*,video/*"
                   onChange={handleFilePick}
-                  className="hidden"
+                  className="sr-only absolute w-px h-px opacity-0"
                 />
 
                 <div className="grid grid-cols-3 gap-2">

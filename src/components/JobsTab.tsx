@@ -261,7 +261,8 @@ export const JobsTab: React.FC<JobsTabProps> = ({
         setJobs((prev) => prev.map((j) => (j.id === editingJob.id ? { ...j, ...updates } : j)));
         setEditingJob(null);
         setShowPostJobModal(false);
-        refreshJobs();
+        // Keep mapped state; refreshJobs() reads local cache and can drop
+        // server jobs not cached, making the edited job vanish.
       } catch (err: any) {
         console.error('Failed to edit job:', err);
         alert(`Could not save changes: ${err.message || 'Please check connection'}`);
