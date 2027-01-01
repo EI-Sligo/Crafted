@@ -1,4 +1,4 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { TabType, TabBar } from './components/TabBar';
 import { Navbar } from './components/Navbar';
 import { storageService, subscribeToStore } from './services/storage';
@@ -14,7 +14,7 @@ import { captureReferralFromUrl, landingTabForUserType, markOnboardingComplete, 
 import { supabaseService } from './services/supabaseService';
 import { isSupabaseConfigured, supabase } from './services/supabaseClient';
 import { CountryProvider } from './context/CountryContext';
-import { healLocation } from './utils/locationHeal';
+import { healLocation, townLevelLocation, shouldPersistLocation } from './utils/locationHeal';
 import { SESSION_EXPIRED_EVENT } from './services/sessionToken';
 import { getPublicSettings, type AdminSettings } from './services/adminService';
 
@@ -202,9 +202,11 @@ export default function App() {
           // Distances use currentLocation: heal/sync it from the profile
           // unless the user manually picked a different town.
           setCurrentLocation((prev) => {
-            const healedPrev = healLocation(prev);
-            if (!storageService.getLocationPrefs() && u.location) return healLocation(u.location);
-            return healedPrev;
+            const prefs = storageService.getLocationPrefs();
+            if (prefs?.isAuto) return healLocation(prev); // GPS effect below refreshes + persists
+            if (prefs?.location) return healLocation(prefs.location); // manual override
+            if (u.location) return healLocation(u.location);
+            return healLocation(prev);
           });
         }
         setAuthChecking(false);
@@ -275,33 +277,70 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
+  // Apply a detected/manual location everywhere it matters:
+  // - currentLocation (precise GPS this session) drives distances,
+  //   radar radius and the header town immediately;
+  // - the profile (local + Supabase) gets the town-level version only,
+  //   so DB town/coords finally match Auto GPS instead of staying on
+  //   the registration default (Dublin) and filtering out local alerts.
+  const applyLocation = (
+    sessionLocation: GeoLocation,
+    opts: { isAuto: boolean; source: string; methodDesc: string; persist: boolean }
+  ) => {
+    const townLoc = townLevelLocation(sessionLocation);
+    setCurrentLocation(sessionLocation);
+    setIsGpsAuto(opts.isAuto);
+    setLocationSource(opts.source);
+    setLocationMethodDesc(opts.methodDesc);
+    storageService.saveLocationPrefs({ location: townLoc, isAuto: opts.isAuto, source: opts.source });
+    const me = storageService.getCurrentUser();
+    if (me?.id) {
+      const updated = { ...me, location: townLoc };
+      storageService.updateCurrentUser(updated);
+      setCurrentUser(updated);
+      if (opts.persist && storageService.getAppMode() === 'live' && isSupabaseConfigured()
+          && authService.getSession().isAuthenticated) {
+        supabaseService.updateProfileLocation(me.id, townLoc).catch((err) =>
+          console.warn('[location] profile location sync failed:', err));
+      }
+    }
+  };
+
   // Automatic location detection only after the user has opted in
   // (previously chose auto-detect). Never prompt for GPS/IP location
   // unprompted on first launch — consent first, especially on native
   // where the OS permission dialog would appear without context.
+  // Runs once per signed-in user so the profile sync has a real account.
+  const gpsSyncedForRef = useRef<string | null>(null);
   useEffect(() => {
+    if (!isAuthenticated || authChecking) return;
     const prefs = storageService.getLocationPrefs();
-    if (prefs?.isAuto) {
-      setGpsLoading(true);
-      autoDetectLocation({ gpsTimeoutMs: 4000 })
-        .then((result) => {
-          setGpsLoading(false);
-          if (result.isAuto) {
-            setCurrentLocation(result.location);
-            setIsGpsAuto(true);
-            setLocationSource(result.source);
-            setLocationMethodDesc(result.methodDescription);
-            const updated = { ...currentUser, location: result.location };
-            setCurrentUser(updated);
-            storageService.updateCurrentUser(updated);
+    if (!prefs?.isAuto) return;
+    const me = storageService.getCurrentUser();
+    if (!me?.id || gpsSyncedForRef.current === me.id) return;
+    gpsSyncedForRef.current = me.id;
+    setGpsLoading(true);
+    autoDetectLocation({ gpsTimeoutMs: 10000 })
+      .then((result) => {
+        setGpsLoading(false);
+        if (result.isAuto) {
+          applyLocation(result.location, {
+            isAuto: true,
+            source: result.source,
+            methodDesc: result.methodDescription,
+            persist: shouldPersistLocation(result.source),
+          });
+          if (!shouldPersistLocation(result.source)) {
+            setGpsError('GPS unavailable — showing approximate network location. Your profile town was not changed.');
           }
-        })
-        .catch((err) => {
-          setGpsLoading(false);
-          console.warn('Initial auto-location detection error:', err);
-        });
-    }
-  }, []);
+        }
+      })
+      .catch((err) => {
+        setGpsLoading(false);
+        console.warn('Initial auto-location detection error:', err);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, authChecking, currentUser.id]);
 
   // Push notifications (native): stolen-gear alerts open the radar,
   // message notifications jump to Messages. No-op on web.
@@ -323,18 +362,23 @@ export default function App() {
     setGpsSuccessMessage(null);
 
     try {
-      const result = await autoDetectLocation({ preferGps: true, gpsTimeoutMs: 5000 });
+      const result = await autoDetectLocation({ preferGps: true, gpsTimeoutMs: 12000 });
       setGpsLoading(false);
-      setCurrentLocation(result.location);
-      setIsGpsAuto(result.isAuto);
-      setLocationSource(result.source);
-      setLocationMethodDesc(result.methodDescription);
-
-      const updated = { ...currentUser, location: result.location };
-      setCurrentUser(updated);
-      storageService.updateCurrentUser(updated);
-
-      setGpsSuccessMessage(`Auto-detected: ${result.location.town}, Co. ${result.location.county} (${result.methodDescription})`);
+      if (!result.isAuto) {
+        setGpsError('Could not retrieve location via GPS or Network. Please pick your town from the list.');
+        return;
+      }
+      applyLocation(result.location, {
+        isAuto: true,
+        source: result.source,
+        methodDesc: result.methodDescription,
+        persist: shouldPersistLocation(result.source),
+      });
+      setGpsSuccessMessage(
+        shouldPersistLocation(result.source)
+          ? `Auto-detected: ${result.townLocation.town}, Co. ${result.townLocation.county} — profile updated`
+          : `Approximate network location: ${result.townLocation.town} (GPS unavailable, profile not changed)`
+      );
       setTimeout(() => setGpsSuccessMessage(null), 5000);
     } catch {
       setGpsLoading(false);
@@ -342,28 +386,22 @@ export default function App() {
     }
   };
 
+  const handleLocationChange = (newLoc: GeoLocation) => {
+    // Manual pick overrides Auto GPS and persists to the profile.
+    gpsSyncedForRef.current = storageService.getCurrentUser()?.id || null;
+    setGpsError(null);
+    setGpsSuccessMessage(null);
+    applyLocation(newLoc, {
+      isAuto: false,
+      source: 'manual',
+      methodDesc: 'Manually selected',
+      persist: true,
+    });
+  };
+
   const handleOpenChatWithItem = (conversationId: string) => {
     setActiveChatConvId(conversationId);
     setActiveTab('messages');
-  };
-
-  const handleLocationChange = (newLoc: GeoLocation) => {
-    setCurrentLocation(newLoc);
-    setIsGpsAuto(false);
-    setLocationSource('manual');
-    setLocationMethodDesc('Manually selected');
-    setGpsError(null);
-    setGpsSuccessMessage(null);
-
-    storageService.saveLocationPrefs({
-      location: newLoc,
-      isAuto: false,
-      source: 'manual',
-    });
-
-    const updated = { ...currentUser, location: newLoc };
-    setCurrentUser(updated);
-    storageService.updateCurrentUser(updated);
   };
 
   const handleOpenUserProfile = (user: UserProfile) => {
@@ -432,6 +470,11 @@ export default function App() {
           registrationOpen={publicSettings.registration_open}
           onLoginSuccess={(user) => {
             setCurrentUser(user);
+            const prefs = storageService.getLocationPrefs();
+            if (!prefs?.isAuto) {
+              setCurrentLocation(healLocation(prefs?.location || user.location) || IRISH_LOCATIONS[0]);
+              setIsGpsAuto(false);
+            }
             setIsAuthenticated(true);
             setActiveTab(landingTabForUserType(user));
             setShowOnboarding(needsOnboarding(user));

@@ -10,6 +10,7 @@ import {
   ChatMessage,
   PricingTier,
   CourseListing,
+  GeoLocation,
 } from '../types';
 import { storageService } from './storage';
 import { uploadImageFile, isDataUrl } from './mediaUpload';
@@ -623,6 +624,32 @@ export const supabaseService = {
     } catch (err) {
       handleSupabaseError(err, 'upsertProfile');
     }
+  },
+
+  /**
+   * Targeted town-level location update (GPS sync / manual pick).
+   * Only location columns are touched, so a location sync can never
+   * clobber server-set fields (plan, verification, admin) the way a
+   * full-profile upsert from a stale local copy could. Caller must
+   * pass town-level coords — never a precise GPS fix.
+   */
+  async updateProfileLocation(userId: string, location: GeoLocation): Promise<void> {
+    if (!isSupabaseConfigured() || !isLiveMode()) return;
+    const activeId = await resolveAuthUserId(userId);
+    if (!activeId) return;
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({
+        town: location.town,
+        county: location.county,
+        latitude: location.latitude,
+        longitude: location.longitude,
+        ...(location.countryCode ? { country_code: location.countryCode } : {}),
+      })
+      .eq('id', activeId)
+      .select('id');
+    if (error) throw error;
+    if (!data || data.length === 0) throw new Error('Profile location update did not apply.');
   },
 
   // ==========================================
