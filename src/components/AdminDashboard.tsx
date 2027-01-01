@@ -258,6 +258,8 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [wipeText, setWipeText] = useState('');
   const [wipeResult, setWipeResult] = useState<Record<string, unknown> | null>(null);
+  const [offers, setOffers] = useState<any>(null);
+  const [promoDraft, setPromoDraft] = useState({ code: '', percent_off: '50', free_month: false, max_uses: '', expires_at: '' });
 
   // Audit
   const [audit, setAudit] = useState<AdminAuditEntry[] | null>(null);
@@ -383,6 +385,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
       const s = await adminService.getSettings();
       setSettings(s);
       setBannerDraft(s.maintenance_banner || '');
+      try { setOffers(await adminService.getOffers()); } catch { /* offers optional */ }
     } catch (err) {
       setSettingsError(errMessage(err));
     } finally {
@@ -482,6 +485,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
     if (user.business_tier && user.business_tier !== 'standard') parts.push(`${planLabel(user.business_tier)} (business)`);
     if (user.premium_tier && user.premium_tier !== 'none') parts.push(`${planLabel(user.premium_tier)} (premium)`);
     if (user.provider_plan && user.provider_plan !== 'none') parts.push(`${planLabel(user.provider_plan)}${user.provider_status === 'verified' ? ' (verified)' : ' (verification pending)'}`);
+    if (user.is_founding) parts.push('Founding member');
     return parts.length ? parts.join(' + ') : 'Free user';
   };
 
@@ -974,6 +978,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                               Provider verified
                             </label>
                             <button type="button" disabled={userBusy} onClick={() => void savePlans(user)} className={primaryBtn}>Save plans</button>
+                            <button type="button" disabled={userBusy} onClick={async () => { setBusy(`user:${user.id}:founding`); try { await adminService.setFounding(user.id, !user.is_founding); setNotice(user.is_founding ? 'Founding removed.' : 'Marked founding — place reserved.'); await loadUsers(userQuery); } catch (e) { setUsersError(errMessage(e)); } finally { setBusy(null); } }} className={btn}>{user.is_founding ? 'Remove founding' : 'Mark founding (reserve place)'}</button>
                           </div>
                         </div>
                       );
@@ -1231,6 +1236,41 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                 )}
               </div>
 
+
+              {offers?.founding && (
+              <div className={card}>
+                <h3 className="text-sm font-black">Offers — founding members</h3>
+                <p className={`text-xs mt-1 ${muted}`}>First {offers.founding.places} business/provider subscriptions: {offers.founding.percent}% off for {offers.founding.months} months, applied automatically at Stripe checkout. Claimed {offers.founding.claimed} · <strong>{offers.founding.left} places left</strong>.</p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">
+                  {([['founding_percent','Discount %'],['founding_months','Months'],['founding_places','Places total']] as const).map(([k,label]) => (
+                    <label key={k} className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>{label}</span>
+                    <input type="number" defaultValue={k==='founding_percent'?offers.founding.percent:k==='founding_months'?offers.founding.months:offers.founding.places} id={`offer-${k}`} className={input} /></label>
+                  ))}
+                  <label className="flex items-center gap-2 text-xs font-bold pt-5"><input type="checkbox" id="offer-founding_enabled" defaultChecked={offers.founding.enabled} className="w-5 h-5" /> Founding on</label>
+                  <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" id="offer-free_boost_enabled" defaultChecked={offers.founding.freeBoost} className="w-5 h-5" /> Free first classified boost</label>
+                </div>
+                <button type="button" className={`${primaryBtn} mt-3`} onClick={async () => {
+                  const v = (id: string) => (document.getElementById(id) as HTMLInputElement);
+                  try { const r = await adminService.updateOffers({ founding_enabled: v('offer-founding_enabled').checked, founding_percent: Number(v('offer-founding_percent').value), founding_months: Number(v('offer-founding_months').value), founding_places: Number(v('offer-founding_places').value), free_boost_enabled: v('offer-free_boost_enabled').checked });
+                    setOffers({ ...offers, founding: r.founding }); setNotice('Offers saved.'); } catch (e) { setSettingsError(errMessage(e)); }
+                }}>Save offers</button>
+                <h4 className="text-sm font-black mt-5">Promo codes</h4>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <input value={promoDraft.code} onChange={e=>setPromoDraft({...promoDraft,code:e.target.value.toUpperCase()})} placeholder="CODE" aria-label="Promo code" className={`${inputBase} w-36 uppercase`} />
+                  <input value={promoDraft.percent_off} onChange={e=>setPromoDraft({...promoDraft,percent_off:e.target.value})} placeholder="% off" aria-label="Percent off" type="number" className={`${inputBase} w-24`} />
+                  <input value={promoDraft.max_uses} onChange={e=>setPromoDraft({...promoDraft,max_uses:e.target.value})} placeholder="Max uses" aria-label="Max uses" type="number" className={`${inputBase} w-28`} />
+                  <input value={promoDraft.expires_at} onChange={e=>setPromoDraft({...promoDraft,expires_at:e.target.value})} aria-label="Expiry date" type="date" className={`${inputBase} w-40`} />
+                  <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={promoDraft.free_month} onChange={e=>setPromoDraft({...promoDraft,free_month:e.target.checked})} className="w-5 h-5" /> Free month</label>
+                  <button type="button" className={primaryBtn} onClick={async () => { try { await adminService.createPromo({ code: promoDraft.code, percent_off: Number(promoDraft.percent_off), free_month: promoDraft.free_month, max_uses: promoDraft.max_uses ? Number(promoDraft.max_uses) : null, expires_at: promoDraft.expires_at || null }); setNotice(`Promo ${promoDraft.code} created.`); setOffers(await adminService.getOffers()); } catch (e) { setSettingsError(errMessage(e)); } }}>Create code</button>
+                </div>
+                <ul className="mt-3 space-y-1 text-xs">
+                  {(offers.promos || []).map((pr: any) => (
+                    <li key={pr.code} className="flex items-center gap-2 flex-wrap"><span className="font-mono font-black">{pr.code}</span><span>{pr.free_month ? 'Free month' : `${pr.percent_off}% off`} · used {pr.uses}{pr.max_uses ? `/${pr.max_uses}` : ''}{pr.expires_at ? ` · expires ${String(pr.expires_at).slice(0,10)}` : ''} · {pr.active ? 'active' : 'off'}</span>
+                    {pr.active && <button type="button" className={btn} onClick={async () => { await adminService.deactivatePromo(pr.code); setOffers(await adminService.getOffers()); }}>Deactivate</button>}</li>
+                  ))}
+                </ul>
+              </div>
+              )}
               <div className="rounded-2xl border border-red-500/50 bg-red-500/5 p-4 sm:p-5">
                 <h3 className="text-sm font-black text-red-500 flex items-center gap-2">
                   <AlertTriangle className="w-5 h-5" /> Wipe test data

@@ -89,6 +89,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   }, [currentUser]);
 
   const [pricing, setPricing] = useState<Map<string, number>>(new Map());
+  const [founding, setFounding] = useState<any>(null);
+  useEffect(() => { fetch('/api/offers').then(r => r.json()).then(d => setFounding(d.founding)).catch(() => {}); }, []);
   // Refresh plan fields from the server on open (and when Tiers/settings
   // opens): local cache can be stale after Stripe webhook grants, which
   // showed the wrong current plan/price.
@@ -1334,6 +1336,11 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               </p>
             </div>
 
+{founding?.enabled && founding.left > 0 && (
+              <div className="rounded-xl p-4 border border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-sm font-black">
+                Founding member offer — {founding.percent}% off Employer Pro, Manufacturer Showcase and provider plans for {founding.months} months. {founding.left} of {founding.places} places left, applied automatically at checkout.
+              </div>
+            )}
             {/* Current plan — same for every account type */}
             <div className={`rounded-xl p-4 border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
               <div className="text-xs font-bold text-amber-500">Your current plan</div>
