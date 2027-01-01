@@ -1463,6 +1463,9 @@ export const supabaseService = {
         try {
           const dupes = tempDuplicatesOf(storageService.getStolenAlerts(), alerts as any);
           dupes.forEach((d) => storageService.deleteStolenAlert(d.id));
+          // Server is truth: drop local copies of alerts deleted elsewhere
+          // (e.g. admin/SQL cleanup) so the banner count can't go stale.
+          if (offset === 0) storageService.replaceStolenAlerts(alerts as StolenGearAlert[]);
         } catch { /* best-effort */ }
         return makePage(alerts, { limit, offset });
       }

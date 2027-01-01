@@ -5,7 +5,7 @@ import { storageService, subscribeToStore } from './services/storage';
 import { authService } from './services/authService';
 import { stripeService } from './services/stripeService';
 import { IRISH_LOCATIONS } from './data/locations';
-import { GeoLocation, UserProfile } from './types';
+import { GeoLocation, StolenGearAlert, UserProfile } from './types';
 import { useTheme } from './context/ThemeContext';
 import { autoDetectLocation } from './services/locationService';
 import { APP_CONFIG } from './config/appConfig';
@@ -91,8 +91,18 @@ export default function App() {
     productId?: string;
   } | null>(null);
 
-  // Stolen radar alerts count in 50km
-  const nearbyAlerts = storageService.getNearbyStolenAlerts(currentLocation, 50);
+  // Stolen radar alerts: derived from LIVE server alerts, never stale cache.
+  const [liveStolenAlerts, setLiveStolenAlerts] = useState<StolenGearAlert[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    supabaseService.getStolenAlerts({ limit: 100, offset: 0 })
+      .then((alerts) => { if (!cancelled) setLiveStolenAlerts(alerts); })
+      .catch(() => { if (!cancelled) setLiveStolenAlerts(null); });
+    return () => { cancelled = true; };
+  }, [isStolenModalOpen, currentLocation.town]);
+  const nearbyAlerts = storageService.getNearbyStolenAlerts(
+    currentLocation, 50, liveStolenAlerts ?? undefined,
+  );
   const [stripeBannerMsg, setStripeBannerMsg] = useState<string | null>(null);
   const [passwordRecovery, setPasswordRecovery] = useState<boolean>(() =>
     typeof window !== 'undefined' &&

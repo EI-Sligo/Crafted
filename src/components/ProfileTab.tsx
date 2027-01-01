@@ -1370,8 +1370,15 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 { productId: 'master_contractor', name: 'Master Contractor', price: 79, blurb: 'Priority placement on Classifieds & Feed, subcontractor dispatch, team accounts.' },
                 { productId: 'provider_public', name: PROVIDER_PLANS.provider_public.name, price: PROVIDER_PLANS.provider_public.priceEuros, blurb: PROVIDER_PLANS.provider_public.blurb },
                 { productId: 'provider_private', name: PROVIDER_PLANS.provider_private.name, price: PROVIDER_PLANS.provider_private.priceEuros, blurb: PROVIDER_PLANS.provider_private.blurb },
-              ].map((plan) => (
-                <div key={plan.productId} className={`rounded-xl p-4 flex flex-col justify-between border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+              ].map((plan) => {
+                const isCurrentPlan =
+                  (plan.productId === 'bus_tier_2' && user.businessTier === 'employer_pro') ||
+                  (plan.productId === 'bus_tier_3' && user.businessTier === 'manufacturer_showcase') ||
+                  (plan.productId === 'apprentice_sponsor' && user.premiumTier === 'apprentice_sponsor') ||
+                  (plan.productId === 'master_contractor' && user.premiumTier === 'master_contractor') ||
+                  (hasActiveProviderPlan(user) && user.providerPlan === plan.productId);
+                return (
+                <div key={plan.productId} className={`rounded-xl p-4 flex flex-col justify-between border ${isCurrentPlan ? 'border-emerald-500/60' : ''} ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
                   <div>
                     <div className="text-xs font-bold text-amber-500">{plan.name}</div>
                     <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
@@ -1380,15 +1387,17 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                     <p className={`text-[11px] mt-2 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{plan.blurb}</p>
                   </div>
                   <button
+                    disabled={isCurrentPlan}
                     onClick={() => onTriggerStripeCheckout({ title: `${plan.name} Subscription`, priceEuros: priceEuros(pricing, plan.productId, plan.price), type: 'subscription', productId: plan.productId })}
-                    className="mt-4 w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2 rounded-xl text-xs transition cursor-pointer shadow-sm min-h-[44px]"
+                    className={`mt-4 w-full font-bold py-2 rounded-xl text-xs transition shadow-sm min-h-[44px] ${isCurrentPlan ? 'bg-emerald-500/20 text-emerald-500 cursor-default' : 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'}`}
                   >
-                    {hasActiveProviderPlan(user) && user.providerPlan === plan.productId
-                      ? 'Current provider plan'
+                    {isCurrentPlan
+                      ? '✓ Current plan'
                       : `Upgrade via Stripe (${formatMoney(pack, priceEuros(pricing, plan.productId, plan.price))}/mo)`}
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 

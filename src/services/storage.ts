@@ -922,8 +922,16 @@ export const storageService = {
     }
   },
 
-  getNearbyStolenAlerts(userLocation: GeoLocation, radiusKm = 50): { alert: StolenGearAlert; distanceKm: number }[] {
-    const alerts = this.getStolenAlerts().filter((a) => a.status === 'ACTIVE_ALERT');
+  /** Sync local cache to the server's alert list so counts never go stale. */
+  replaceStolenAlerts(alerts: StolenGearAlert[]): void {
+    const isLive = this.getAppMode() === 'live';
+    const key = isLive ? STORAGE_KEYS.LIVE_STOLEN_ALERTS : STORAGE_KEYS.STOLEN_ALERTS;
+    localStorage.setItem(key, JSON.stringify(alerts));
+    notifyStoreChange();
+  },
+
+  getNearbyStolenAlerts(userLocation: GeoLocation, radiusKm = 50, source?: StolenGearAlert[]): { alert: StolenGearAlert; distanceKm: number }[] {
+    const alerts = (source ?? this.getStolenAlerts()).filter((a) => a.status === 'ACTIVE_ALERT');
     return alerts
       .map((alert) => {
         const distanceKm = calculateHaversineDistanceKm(
