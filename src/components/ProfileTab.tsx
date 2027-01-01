@@ -237,7 +237,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   return (
     <div className="pb-16 max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-4">
       {/* Top Banner */}
-      <div className={`rounded-3xl p-6 sm:p-8 border relative overflow-hidden shadow-xl ${
+      <div className={`rounded-3xl p-4 sm:p-8 border relative overflow-hidden shadow-xl ${
         isDark ? 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/40 border-slate-800' : 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-900 text-white border-slate-800'
       }`}>
         <div className="absolute right-4 top-1/2 -translate-y-1/2 opacity-10 hidden sm:block">
@@ -445,7 +445,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         >
           <button
             onClick={() => setActiveSubTab('portfolio')}
-            className={`flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
+            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
               activeSubTab === 'portfolio'
                 ? 'bg-amber-500 text-slate-950 shadow-sm'
                 : isDark
@@ -459,7 +459,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
           <button
             onClick={() => setActiveSubTab('cv')}
-            className={`flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
+            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
               activeSubTab === 'cv'
                 ? 'bg-amber-500 text-slate-950 shadow-sm'
                 : isDark
@@ -473,7 +473,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
           <button
             onClick={() => setActiveSubTab('credentials')}
-            className={`flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
+            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
               activeSubTab === 'credentials'
                 ? 'bg-amber-500 text-slate-950 shadow-sm'
                 : isDark
@@ -487,7 +487,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
           <button
             onClick={() => setActiveSubTab('groups')}
-            className={`flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
+            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
               activeSubTab === 'groups'
                 ? 'bg-amber-500 text-slate-950 shadow-sm'
                 : isDark
@@ -501,7 +501,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
           <button
             onClick={() => setActiveSubTab('settings')}
-            className={`flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
+            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
               activeSubTab === 'settings'
                 ? 'bg-amber-500 text-slate-950 shadow-sm'
                 : isDark
@@ -1423,7 +1423,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
       {/* Modal: Create Custom Site Crew Group */}
       {showNewGroupModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             className={`border rounded-3xl max-w-md w-full p-5 shadow-2xl relative ${
               isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -1497,7 +1497,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
       {/* Modal: Add Portfolio Project */}
       {showAddProjectModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             className={`border rounded-2xl max-w-lg w-full p-5 shadow-2xl relative ${
               isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'

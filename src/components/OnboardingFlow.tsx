@@ -5,6 +5,7 @@ import { getCountryPack, selectableCountryPacks, formatLocation, type CountryCod
 import { useTheme } from '../context/ThemeContext';
 import { landingTabForUserType, OnboardingUserType } from '../services/onboarding';
 import { TabType } from './TabBar';
+import { PickerSheet, PickerField, tradePickerGroups, locationPickerGroups } from './PickerSheet';
 
 interface OnboardingFlowProps {
   user: UserProfile;
@@ -31,6 +32,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete
   const [location, setLocation] = useState<GeoLocation>(user.location || getCountryPack(user.countryCode).locations[0]);
   const [phase, setPhase] = useState<number>(user.apprenticePhase || 1);
   const [countryCode, setCountryCode] = useState<CountryCode>(user.countryCode || 'IE');
+  const [picker, setPicker] = useState<null | 'trade' | 'location'>(null);
   const pack = getCountryPack(countryCode);
 
   const finish = (skipped = false) => {
@@ -95,30 +97,39 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete
             </div>
             <div>
               <label htmlFor="onboarding-trade" className="mb-1 block text-xs font-semibold">Trade</label>
-              <select id="onboarding-trade" value={trade} onChange={(e) => setTrade(e.target.value as TradeType)} className={input}>
-                {pack.trades.map((t) => (
-                  <option key={t} value={t}>{t}</option>
-                ))}
-              </select>
+              <PickerField ariaLabel="Trade" valueLabel={trade} onClick={() => setPicker('trade')} />
+              <PickerSheet
+                open={picker === 'trade'}
+                onClose={() => setPicker(null)}
+                title="Your trade"
+                groups={tradePickerGroups()}
+                selected={[trade]}
+                searchPlaceholder="Search trades…"
+                onApply={(v) => { if (v[0]) setTrade(v[0] as TradeType); }}
+              />
             </div>
             <div>
               <label htmlFor="onboarding-location" className="mb-1 block text-xs font-semibold">{pack.regionLabel} / area</label>
-              <select
-                id="onboarding-location"
-                value={`${location.town}|${location.county}`}
-                onChange={(e) => {
-                  const [town, county] = e.target.value.split('|');
+              <PickerField
+                ariaLabel={`${pack.regionLabel} / area`}
+                valueLabel={formatLocation(pack, location)}
+                onClick={() => setPicker('location')}
+              />
+              <PickerSheet
+                open={picker === 'location'}
+                onClose={() => setPicker(null)}
+                title="Your area"
+                subtitle="Search by town or county."
+                groups={locationPickerGroups(pack.locations)}
+                selected={[`${location.town}|${location.county}`]}
+                searchPlaceholder="Search town or county…"
+                onApply={(v) => {
+                  if (!v[0]) return;
+                  const [town, county] = v[0].split('|');
                   const found = pack.locations.find((l) => l.town === town && l.county === county);
                   if (found) setLocation(found);
                 }}
-                className={input}
-              >
-                {pack.locations.map((loc) => (
-                  <option key={`${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
-                    {formatLocation(pack, loc)}
-                  </option>
-                ))}
-              </select>
+              />
               <p className={`mt-1 flex items-center gap-1 text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                 <MapPin className="h-3 w-3 text-amber-500" aria-hidden />
                 Jobs, classifieds and stolen-gear alerts are matched around this area. Exact location is never shown publicly.

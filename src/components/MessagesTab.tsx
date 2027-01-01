@@ -361,7 +361,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                   <button
                     key={preset}
                     onClick={() => handleSendMessage(preset)}
-                    className={`shrink-0 ${isDark ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300' : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'} border px-2.5 py-1 rounded-full text-[11px] transition cursor-pointer`}
+                    className={`shrink-0 ${isDark ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300' : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'} border min-h-[44px] px-3.5 py-2 rounded-full text-xs transition cursor-pointer`}
                   >
                     {preset}
                   </button>
@@ -399,7 +399,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
 
       {/* New Conversation Modal */}
       {showNewChatModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             className={`border rounded-3xl max-w-md w-full p-5 shadow-2xl relative max-h-[85vh] flex flex-col ${
               isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
