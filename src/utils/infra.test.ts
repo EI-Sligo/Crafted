@@ -3,8 +3,15 @@ import assert from 'node:assert/strict';
 import { PRICE_CATALOGUE, validateUpload, rateLimit, verifyStripeSignature, isDataUrl } from '../../functions/_lib';
 
 test('price catalogue amounts are server-side cents', () => {
-  assert.equal(PRICE_CATALOGUE.master_contractor.amountCents, 7900);
-  assert.equal(PRICE_CATALOGUE.job_tier_1.amountCents, 99);
+  assert.equal(PRICE_CATALOGUE.master_contractor.amountCents, 1999);
+  assert.equal(PRICE_CATALOGUE.apprentice_sponsor.amountCents, 999);
+  assert.equal(PRICE_CATALOGUE.bus_tier_2.amountCents, 2999);
+  assert.equal(PRICE_CATALOGUE.stolen_tier_1.amountCents, 0);
+  assert.equal(PRICE_CATALOGUE.job_tier_1.amountCents, 499);
+  assert.equal(PRICE_CATALOGUE.job_tier_2.amountCents, 999);
+  assert.equal(PRICE_CATALOGUE.job_tier_3.amountCents, 1999);
+  assert.equal(PRICE_CATALOGUE.ad_tier_1.amountCents, 1999);
+  assert.equal(PRICE_CATALOGUE.ad_tier_2.amountCents, 4999);
   assert.equal(PRICE_CATALOGUE.provider_public.amountCents, 1999);
   assert.equal(PRICE_CATALOGUE.provider_private.amountCents, 4999);
   assert.equal(PRICE_CATALOGUE.provider_public.mode, 'subscription');

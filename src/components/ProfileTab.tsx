@@ -1340,10 +1340,10 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
                 {(() => {
                   const active: string[] = [];
-                  if (user.businessTier === 'employer_pro') active.push(`Employer Pro (${formatMoney(pack, priceEuros(pricing, 'bus_tier_2', 19.99))}/mo)`);
+                  if (user.businessTier === 'employer_pro') active.push(`Employer Pro (${formatMoney(pack, priceEuros(pricing, 'bus_tier_2', 29.99))}/mo)`);
                   if (user.businessTier === 'manufacturer_showcase') active.push(`Manufacturer Showcase (${formatMoney(pack, priceEuros(pricing, 'bus_tier_3', 49.99))}/mo)`);
-                  if (user.premiumTier === 'apprentice_sponsor') active.push(`Apprentice Sponsor (${formatMoney(pack, priceEuros(pricing, 'apprentice_sponsor', 29))}/mo)`);
-                  if (user.premiumTier === 'master_contractor') active.push(`Master Contractor (${formatMoney(pack, priceEuros(pricing, 'master_contractor', 79))}/mo)`);
+                  if (user.premiumTier === 'apprentice_sponsor') active.push(`Apprentice Sponsor (${formatMoney(pack, priceEuros(pricing, 'apprentice_sponsor', 9.99))}/mo)`);
+                  if (user.premiumTier === 'master_contractor') active.push(`Master Contractor (${formatMoney(pack, priceEuros(pricing, 'master_contractor', 19.99))}/mo)`);
                   return active.length ? active.join(' · ') : 'Free';
                 })()}
                 {(!user.premiumTier || user.premiumTier === 'none') && (!user.businessTier || user.businessTier === 'standard' || String(user.businessTier).startsWith('provider_')) && !hasActiveProviderPlan(user) && (
@@ -1364,10 +1364,10 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 catalogue in functions/_lib.ts exactly. */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {[
-                { productId: 'bus_tier_2', name: 'Employer Pro', price: 19.99, blurb: 'Featured hiring badge, priority job listings, apprentice candidate dispatch.' },
-                { productId: 'apprentice_sponsor', name: 'Apprentice Sponsor', price: 29, blurb: 'Direct apprentice applicant reviews, Employer Pro badge, featured job slots.' },
+                { productId: 'bus_tier_2', name: 'Employer Pro', price: 29.99, blurb: 'Featured hiring badge, priority job listings, apprentice candidate dispatch.' },
+                { productId: 'apprentice_sponsor', name: 'Apprentice Sponsor', price: 9.99, blurb: 'Direct apprentice applicant reviews, Employer Pro badge, featured job slots.' },
                 { productId: 'bus_tier_3', name: 'Manufacturer Showcase', price: 49.99, blurb: 'Manufacturer badge, pinned product showcase, direct lead generation.' },
-                { productId: 'master_contractor', name: 'Master Contractor', price: 79, blurb: 'Priority placement on Classifieds & Feed, subcontractor dispatch, team accounts.' },
+                { productId: 'master_contractor', name: 'Master Contractor', price: 19.99, blurb: 'Priority placement on Classifieds & Feed, subcontractor dispatch, team accounts.' },
                 { productId: 'provider_public', name: PROVIDER_PLANS.provider_public.name, price: PROVIDER_PLANS.provider_public.priceEuros, blurb: PROVIDER_PLANS.provider_public.blurb },
                 { productId: 'provider_private', name: PROVIDER_PLANS.provider_private.name, price: PROVIDER_PLANS.provider_private.priceEuros, blurb: PROVIDER_PLANS.provider_private.blurb },
               ].map((plan) => {

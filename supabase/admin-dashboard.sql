@@ -56,21 +56,21 @@ alter table public.pricing
 -- Seed every catalogue product (functions/_lib.ts PRICE_CATALOGUE) plus the
 -- provider plans. Existing (admin-edited) rows are never overwritten.
 insert into public.pricing (product_id, label, amount_cents, currency, interval, active, vat_inclusive) values
-  ('stolen_tier_1',      'Stolen Gear — Local Radar (50km)',               199,  'eur', 'one_time', true, true),
+  ('stolen_tier_1',      'Stolen Gear — Local Radar (50km)',               0,  'eur', 'one_time', true, true),
   ('stolen_tier_2',      'Stolen Gear — Regional Alert (150km)',           499,  'eur', 'one_time', true, true),
   ('stolen_tier_3',      'Stolen Gear — National Red Alert',               999,  'eur', 'one_time', true, true),
-  ('job_tier_1',         'Job Listing — Basic Site Listing',               99,   'eur', 'one_time', true, true),
-  ('job_tier_2',         'Job Listing — Priority Trade Hiring',            299,  'eur', 'one_time', true, true),
-  ('job_tier_3',         'Job Listing — Contractor Pro Blast',             599,  'eur', 'one_time', true, true),
+  ('job_tier_1',         'Job Listing — Basic Site Listing',               499,   'eur', 'one_time', true, true),
+  ('job_tier_2',         'Job Listing — Priority Trade Hiring',            999,  'eur', 'one_time', true, true),
+  ('job_tier_3',         'Job Listing — Contractor Pro Blast',             1999,  'eur', 'one_time', true, true),
   ('class_tier_1',       'Classified — Standard',                          99,   'eur', 'one_time', true, true),
   ('class_tier_2',       'Classified — Boosted Listing',                   299,  'eur', 'one_time', true, true),
   ('class_tier_3',       'Classified — Premium Showcase',                  499,  'eur', 'one_time', true, true),
-  ('ad_tier_1',          'Single Feed Ad Campaign',                        2999, 'eur', 'one_time', true, true),
-  ('ad_tier_2',          'National Contractor / Tool Blast',               7999, 'eur', 'one_time', true, true),
-  ('bus_tier_2',         'Employer Pro Subscription',                      1999, 'eur', 'month',    true, true),
+  ('ad_tier_1',          'Single Feed Ad Campaign',                        1999, 'eur', 'one_time', true, true),
+  ('ad_tier_2',          'National Contractor / Tool Blast',               4999, 'eur', 'one_time', true, true),
+  ('bus_tier_2',         'Employer Pro Subscription',                      2999, 'eur', 'month',    true, true),
   ('bus_tier_3',         'Tool & Material Manufacturer Showcase',          4999, 'eur', 'month',    true, true),
-  ('apprentice_sponsor', 'Apprentice Sponsor Tier Subscription',           2900, 'eur', 'month',    true, true),
-  ('master_contractor',  'Master Contractor Tier Subscription',            7900, 'eur', 'month',    true, true),
+  ('apprentice_sponsor', 'Apprentice Sponsor Tier Subscription',           999, 'eur', 'month',    true, true),
+  ('master_contractor',  'Master Contractor Tier Subscription',            1999, 'eur', 'month',    true, true),
   ('provider_public',    'Training Provider — Public Listing',             1999, 'eur', 'month',    true, true),
   ('provider_private',   'Training Provider — Private Listing',            4999, 'eur', 'month',    true, true)
 on conflict (product_id) do nothing;

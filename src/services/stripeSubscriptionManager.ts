@@ -29,7 +29,7 @@ export const stripeSubscriptionManager = {
         userId: 'usr_me',
         tierId: 'bus_tier_2',
         tierName: 'Employer Pro Subscription',
-        priceEuros: 19.99,
+        priceEuros: 29.99,
         billingCycle: 'monthly',
         startedAt: '2026-10-01',
         expiresAt: '2026-12-01',
