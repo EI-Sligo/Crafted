@@ -61,3 +61,20 @@ p, span, h1, h2, h3, h4, li, td {
 img, video {
   max-width: 100%;
 }
+
+/* Modals: never let a panel taller than the phone screen get its top cut off
+   under the app header. Cap every z-50 overlay panel to the dynamic viewport
+   (safe-area aware) and give it its own scroll. */
+@media (max-width: 639px) {
+  .fixed.inset-0.z-50 {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .fixed.inset-0.z-50 > div {
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    margin-top: 0;
+    margin-bottom: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
