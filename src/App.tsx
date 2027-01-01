@@ -15,6 +15,7 @@ import { supabaseService } from './services/supabaseService';
 import { isSupabaseConfigured, supabase } from './services/supabaseClient';
 import { CountryProvider } from './context/CountryContext';
 import { healLocation } from './utils/locationHeal';
+import { SESSION_EXPIRED_EVENT } from './services/sessionToken';
 
 // Lazy-loaded major tab components for effective bundle splitting & faster load times
 const FeedTab = lazy(() => import('./components/FeedTab').then((m) => ({ default: m.FeedTab })));
@@ -100,6 +101,42 @@ export default function App() {
   const [recoveryBusy, setRecoveryBusy] = useState(false);
 
   useEffect(() => { captureReferralFromUrl(); }, []);
+
+  // Session expired mid-use (e.g. stale token at checkout): route to
+  // sign-in with a friendly message instead of raw auth errors.
+  useEffect(() => {
+    const onExpired = () => {
+      authService.clearLiveSession();
+      setIsAuthenticated(false);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
+
+  // Re-validate when returning to the app (tab visible / window focus),
+  // throttled; an expired session goes to sign-in, network errors keep it.
+  useEffect(() => {
+    if (storageService.getAppMode() !== 'live' || !isSupabaseConfigured()) return;
+    let last = 0;
+    const revalidate = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (Date.now() - last < 30_000) return;
+      last = Date.now();
+      if (!authService.getSession().isAuthenticated) return;
+      authService.validateLiveSession().then((valid) => {
+        if (!valid) {
+          try { sessionStorage.setItem('crafted_session_expired', '1'); } catch { /* ignore */ }
+          setIsAuthenticated(false);
+        }
+      });
+    };
+    document.addEventListener('visibilitychange', revalidate);
+    window.addEventListener('focus', revalidate);
+    return () => {
+      document.removeEventListener('visibilitychange', revalidate);
+      window.removeEventListener('focus', revalidate);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

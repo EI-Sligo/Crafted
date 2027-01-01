@@ -14,6 +14,7 @@ import { PickerSheet, PickerField, flatPickerGroup } from './PickerSheet';
 import { useCountryPack } from '../context/CountryContext';
 import { formatMoney, formatLocation } from '../config/countries';
 import { initialsFor } from '../utils/initials';
+import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 
 interface CoursesTabProps {
   currentUser: UserProfile;
@@ -69,6 +70,16 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   const [editingCourse, setEditingCourse] = useState<CourseListing | null>(null);
   const [selectedCourseDetail, setSelectedCourseDetail] = useState<CourseListing | null>(null);
   const [saving, setSaving] = useState(false);
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState('');
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+    supabase.auth.getUser().then(({ data }) => setAuthUserId(data.user?.id ?? null)).catch(() => {});
+  }, []);
+  const ownerId = authUserId || currentUser.id;
+  const isCourseOwner = (c: CourseListing) => Boolean(c.providerId) && c.providerId === ownerId;
   const [formError, setFormError] = useState('');
 
   // Form state (create + edit share the form)
@@ -229,15 +240,20 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
     }
   };
 
+  // Inline two-step confirm (window.confirm is unreliable in some
+  // browsers/webviews and silently did nothing in testing).
   const handleDeleteCourse = async (course: CourseListing) => {
-    if (!window.confirm(`Remove "${course.title}"? This cannot be undone.`)) return;
+    if (confirmingDeleteId !== course.id) { setConfirmingDeleteId(course.id); setDeleteError(''); return; }
+    setDeletingId(course.id); setDeleteError('');
     try {
       await supabaseService.deleteCourse(course.id);
+      setCourses((prev) => prev.filter((c) => c.id !== course.id));
       setSelectedCourseDetail(null);
+      setConfirmingDeleteId(null);
       fetchCourses();
     } catch (err: any) {
-      alert(`Could not remove course: ${err?.message || 'Please check connection'}`);
-    }
+      setDeleteError(`Could not remove course: ${err?.message || 'Please check connection'}`);
+    } finally { setDeletingId(null); }
   };
 
   const placeOptions = ['All locations', 'Online', ...Array.from(new Set(courses.filter((c) => !c.isOnline).map((c) => c.location.county).filter(Boolean))).sort()];
@@ -379,8 +395,10 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
             />
           </div>
         ) : (
-          filteredCourses.map((course) => {
-            const isOwner = course.providerId === currentUser.id;
+          <>
+          {deleteError && <p className="text-xs font-semibold text-red-500 bg-red-500/10 border border-red-500/30 rounded-xl p-3">{deleteError}</p>}
+          {filteredCourses.map((course) => {
+            const isOwner = isCourseOwner(course);
             return (
               <div
                 key={course.id}
@@ -442,8 +460,8 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                         <button onClick={() => openEdit(course)} className="min-h-[44px] text-xs font-bold px-3 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-500 cursor-pointer flex items-center space-x-1">
                           <Pencil className="w-3.5 h-3.5" /><span>Edit</span>
                         </button>
-                        <button onClick={() => handleDeleteCourse(course)} className="min-h-[44px] text-xs text-red-500 font-semibold px-3 py-2 rounded-xl border border-red-500/30 bg-red-500/10 cursor-pointer flex items-center space-x-1">
-                          <Trash2 className="w-3.5 h-3.5" /><span>Remove</span>
+                        <button onClick={() => handleDeleteCourse(course)} disabled={deletingId === course.id} className="min-h-[44px] text-xs text-red-500 font-semibold px-3 py-2 rounded-xl border border-red-500/30 bg-red-500/10 cursor-pointer flex items-center space-x-1 disabled:opacity-50">
+                          <Trash2 className="w-3.5 h-3.5" /><span>{deletingId === course.id ? 'Removing…' : confirmingDeleteId === course.id ? 'Tap again to confirm remove' : 'Remove'}</span>
                         </button>
                       </>
                     ) : course.applicationUrl ? (
@@ -467,7 +485,8 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                 </div>
               </div>
             );
-          })
+          })}
+          </>
         )}
       </div>
       <LoadMoreButton hasMore={hasMoreCourses} loading={isLoadingMoreCourses} onClick={loadMoreCourses} label="Load more courses" />
@@ -683,13 +702,13 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
               )}
             </div>
 
-            {selectedCourseDetail.providerId === currentUser.id ? (
+            {isCourseOwner(selectedCourseDetail) ? (
               <div className="flex gap-2">
                 <button onClick={() => openEdit(selectedCourseDetail)} className="flex-1 min-h-[44px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3 rounded-xl text-xs cursor-pointer flex items-center justify-center space-x-2">
                   <Pencil className="w-4 h-4" /><span>Edit course</span>
                 </button>
-                <button onClick={() => handleDeleteCourse(selectedCourseDetail)} className="min-h-[44px] px-4 text-xs text-red-500 font-bold rounded-xl border border-red-500/30 bg-red-500/10 cursor-pointer flex items-center space-x-1">
-                  <Trash2 className="w-4 h-4" /><span>Remove</span>
+                <button onClick={() => handleDeleteCourse(selectedCourseDetail)} disabled={deletingId === selectedCourseDetail.id} className="min-h-[44px] px-4 text-xs text-red-500 font-bold rounded-xl border border-red-500/30 bg-red-500/10 cursor-pointer flex items-center space-x-1 disabled:opacity-50">
+                  <Trash2 className="w-4 h-4" /><span>{deletingId === selectedCourseDetail.id ? 'Removing…' : confirmingDeleteId === selectedCourseDetail.id ? 'Tap again to confirm' : 'Remove'}</span>
                 </button>
               </div>
             ) : (

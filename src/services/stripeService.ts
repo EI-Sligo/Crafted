@@ -1,13 +1,10 @@
-import { supabase, isSupabaseConfigured } from './supabaseClient';
+import { freshAuthHeaders, throwIfSessionExpired } from './sessionToken';
 
 export type StripeClient = any;
 
-async function authHeaders(): Promise<Record<string, string>> {
-  if (!isSupabaseConfigured()) return {};
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
+// Fresh (refreshed if needed) token; throws friendly SessionExpiredError
+// and routes to sign-in instead of a raw Authorization error.
+const authHeaders = freshAuthHeaders;
 
 let stripePromise: Promise<StripeClient | null> | null = null;
 
@@ -72,6 +69,7 @@ export const stripeService = {
 
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
+      throwIfSessionExpired(res.status, errData.error);
       throw new Error(errData.error || 'Failed to create Stripe Checkout session');
     }
 
@@ -98,6 +96,7 @@ export const stripeService = {
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
+      throwIfSessionExpired(res.status, err.error);
       throw new Error(err.error || 'Failed to open Stripe Billing portal');
     }
 
@@ -114,6 +113,7 @@ export const stripeService = {
       headers: await authHeaders(),
     });
     if (!res.ok) {
+      throwIfSessionExpired(res.status);
       throw new Error('Failed to verify session status');
     }
     return res.json();

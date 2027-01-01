@@ -1261,73 +1261,47 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              <div
-                className={`rounded-xl p-4 flex flex-col justify-between border ${
-                  isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'
-                }`}
-              >
-                <div>
-                  <div className="text-xs font-bold text-amber-500">Apprentice Sponsor</div>
-                  <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                    {formatMoney(pack, 29)} <span className="text-xs font-normal text-slate-400">/ month</span>
-                  </div>
-                  <ul className={`text-[11px] space-y-1 mt-2.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
-                    <li>• Direct apprentice applicant reviews</li>
-                    <li>• Employer Pro badge</li>
-                    <li>• 3 featured job slots per month</li>
-                  </ul>
-                </div>
-                <button
-                  onClick={() =>
-                    onTriggerStripeCheckout({
-                      title: 'Apprentice Sponsor Tier Subscription',
-                      priceEuros: 29,
-                      type: 'subscription',
-                      productId: 'apprentice_sponsor',
-                    })
-                  }
-                  className="mt-4 w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2 rounded-xl text-xs transition cursor-pointer shadow-sm"
-                >
-                  Upgrade via Stripe ({formatMoney(pack, 29)}/mo)
-                </button>
+            {/* Current plan — same for every account type */}
+            <div className={`rounded-xl p-4 border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+              <div className="text-xs font-bold text-amber-500">Your current plan</div>
+              <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                {user.premiumTier === 'master_contractor' ? 'Master Contractor'
+                  : user.premiumTier === 'apprentice_sponsor' ? 'Apprentice Sponsor'
+                  : user.businessTier === 'manufacturer_showcase' ? 'Manufacturer Showcase'
+                  : user.businessTier === 'employer_pro' ? 'Employer Pro'
+                  : 'Free'}
+                {(!user.premiumTier || user.premiumTier === 'none') && (!user.businessTier || user.businessTier === 'standard') && (
+                  <span className="text-xs font-normal text-slate-400"> — no subscription</span>
+                )}
               </div>
+              <p className={`text-[11px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Prices include VAT where applicable. Subscriptions renew monthly until cancelled.</p>
+            </div>
 
-              <div
-                className={`rounded-xl p-4 flex flex-col justify-between border ring-1 ring-amber-500/40 ${
-                  isDark ? 'bg-slate-800/80 border-amber-500/60' : 'bg-amber-50/50 border-amber-300'
-                }`}
-              >
-                <div>
-                  <div className="text-xs font-bold text-amber-500 flex items-center justify-between">
-                    <span>Master Contractor</span>
-                    <span className="text-[9px] bg-amber-500 text-slate-950 font-black px-1.5 py-0.2 rounded">
-                      POPULAR
-                    </span>
+            {/* Subscription plans — prices/productIds mirror the server
+                catalogue in functions/_lib.ts exactly. */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {[
+                { productId: 'bus_tier_2', name: 'Employer Pro', price: 19.99, blurb: 'Featured hiring badge, priority job listings, apprentice candidate dispatch.' },
+                { productId: 'apprentice_sponsor', name: 'Apprentice Sponsor', price: 29, blurb: 'Direct apprentice applicant reviews, Employer Pro badge, featured job slots.' },
+                { productId: 'bus_tier_3', name: 'Manufacturer Showcase', price: 49.99, blurb: 'Manufacturer badge, pinned product showcase, direct lead generation.' },
+                { productId: 'master_contractor', name: 'Master Contractor', price: 79, blurb: 'Priority placement on Classifieds & Feed, subcontractor dispatch, team accounts.' },
+              ].map((plan) => (
+                <div key={plan.productId} className={`rounded-xl p-4 flex flex-col justify-between border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+                  <div>
+                    <div className="text-xs font-bold text-amber-500">{plan.name}</div>
+                    <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                      {formatMoney(pack, plan.price)} <span className="text-xs font-normal text-slate-400">/ month</span>
+                    </div>
+                    <p className={`text-[11px] mt-2 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{plan.blurb}</p>
                   </div>
-                  <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                    {formatMoney(pack, 79)} <span className="text-xs font-normal text-slate-400">/ month</span>
-                  </div>
-                  <ul className={`text-[11px] space-y-1 mt-2.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
-                    <li>• Priority placement on Classifieds & Feed</li>
-                    <li>• Subcontractor dispatch & team accounts</li>
-                    <li>• Instant {formatDistance(pack, 50)} Stolen Gear radar broadcasts</li>
-                  </ul>
+                  <button
+                    onClick={() => onTriggerStripeCheckout({ title: `${plan.name} Subscription`, priceEuros: plan.price, type: 'subscription', productId: plan.productId })}
+                    className="mt-4 w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2 rounded-xl text-xs transition cursor-pointer shadow-sm min-h-[44px]"
+                  >
+                    Upgrade via Stripe ({formatMoney(pack, plan.price)}/mo)
+                  </button>
                 </div>
-                <button
-                  onClick={() =>
-                    onTriggerStripeCheckout({
-                      title: 'Master Contractor Tier Subscription',
-                      priceEuros: 79,
-                      type: 'subscription',
-                      productId: 'master_contractor',
-                    })
-                  }
-                  className="mt-4 w-full bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-bold py-2 rounded-xl text-xs transition cursor-pointer shadow-md"
-                >
-                  Upgrade via Stripe ({formatMoney(pack, 79)}/mo)
-                </button>
-              </div>
+              ))}
             </div>
           </div>
 
