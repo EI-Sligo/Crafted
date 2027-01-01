@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getCountryPack, selectableCountryPacks, formatMoney, formatDate, formatDistance, validatePhone, credentialLabel, apprenticeStageLabel, formatLocation } from './index';
+import { getCountryPack, selectableCountryPacks, formatMoney, formatDate, formatDistance, validatePhone, credentialLabel, credentialById, credentialsForTrades, apprenticeStageLabel, formatLocation } from './index';
 
 test('pack selection defaults to IE for existing/unknown users', () => {
   assert.equal(getCountryPack(undefined).code, 'IE');
@@ -31,9 +31,11 @@ test('date and distance formatting per pack', () => {
 test('credential labels per pack', () => {
   assert.equal(credentialLabel(getCountryPack('IE'), 'site_safety'), 'Safe Pass');
   assert.equal(credentialLabel(getCountryPack('GB'), 'site_safety'), 'CSCS card');
-  assert.equal(getCountryPack('IE').credentials.industry_body.shortLabel, 'CIF');
-  assert.equal(getCountryPack('GB').credentials.electrical_registration.shortLabel, 'ECS/JIB');
-  assert.equal(getCountryPack('IE').credentials.apprenticeship_authority.shortLabel, 'SOLAS');
+  assert.equal(credentialById(getCountryPack('IE'), 'industry_body')?.shortLabel, 'CIF');
+  assert.equal(credentialById(getCountryPack('GB'), 'electrical_registration')?.shortLabel, 'ECS/JIB');
+  assert.equal(credentialById(getCountryPack('IE'), 'apprenticeship_authority')?.shortLabel, 'SOLAS');
+  assert.equal(credentialLabel(getCountryPack('IE'), 'gas_registration'), 'RGII');
+  assert.equal(credentialLabel(getCountryPack('GB'), 'gas_registration'), 'Gas Safe Register');
 });
 
 test('apprentice stages and locations per pack', () => {
@@ -49,4 +51,15 @@ test('phone validation per pack', () => {
   assert.ok(validatePhone(getCountryPack('IE'), '+353871234567'));
   assert.ok(validatePhone(getCountryPack('GB'), '07700 900123'));
   assert.ok(!validatePhone(getCountryPack('GB'), '087 123 4567'));
+});
+
+test('credential catalogue covers all trades, not just electrical', () => {
+  const ie = getCountryPack('IE');
+  const ids = ie.credentials.map((c) => c.id);
+  for (const id of ['site_safety', 'gas_registration', 'f_gas', 'cscs_plant', 'cscs_scaffolding', 'cscs_roofing', 'ipaf', 'manual_handling', 'industry_body', 'apprenticeship_authority']) {
+    assert.ok(ids.includes(id as never), `IE catalogue missing ${id}`);
+  }
+  const tiler = credentialsForTrades(ie, ['Tiling']).map((c) => c.id);
+  assert.ok(tiler.includes('site_safety'));
+  assert.ok(!tiler.includes('electrical_registration'));
 });

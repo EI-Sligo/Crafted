@@ -4,7 +4,7 @@ import { UserProfile } from '../types';
 import { storageService } from '../services/storage';
 import { useTheme } from '../context/ThemeContext';
 import { useCountryPack } from '../context/CountryContext';
-import { formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { credentialById, formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface ManageCertificationsModalProps {
   isOpen: boolean;
@@ -33,11 +33,8 @@ export const ManageCertificationsModal: React.FC<ManageCertificationsModalProps>
       (user.isApprentice !== false && user.apprenticePhase !== undefined && user.apprenticePhase > 0)
     )
   );
-  const [trackSolasLogbook, setTrackSolasLogbook] = useState(
-    user.trackSolasLogbook !== false
-  );
   const [certifications, setCertifications] = useState<string[]>(
-    user.certifications || pack.defaultCertifications
+    user.certifications || []
   );
   const [newCert, setNewCert] = useState('');
 
@@ -57,20 +54,33 @@ export const ManageCertificationsModal: React.FC<ManageCertificationsModalProps>
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const keptRecords = (user.credentialRecords ?? []).filter(
+      (r) => r.credentialId !== 'site_safety' && r.credentialId !== 'custom',
+    );
     const updated: UserProfile = {
       ...user,
       hasSafePass,
       safePassExpiry,
+      credentialRecords: [
+        ...keptRecords,
+        ...(hasSafePass ? [{ credentialId: 'site_safety', expiryDate: safePassExpiry }] : []),
+        ...certifications
+          .filter((c) => c.toLowerCase() !== (credentialById(pack, 'site_safety')?.label ?? '').toLowerCase())
+          .map((c) => {
+            const match = pack.credentials.find(
+              (cred) => cred.label.toLowerCase() === c.toLowerCase() || (cred.legacyValue ?? '').toLowerCase() === c.toLowerCase(),
+            );
+            return match ? { credentialId: match.id } : { credentialId: 'custom', label: c };
+          }),
+      ],
       isApprentice: isCompany ? false : isApprentice,
       apprenticePhase: !isCompany && isApprentice ? apprenticePhase : undefined,
-      trackSolasLogbook: !isCompany && isApprentice ? trackSolasLogbook : false,
       solasId: !isCompany && isApprentice ? solasId.trim() : undefined,
       certifications,
     };
     storageService.updateCurrentUser(updated);
     onSave(updated);
     onClose();
-    alert('Certifications & Trade Cards successfully updated!');
   };
 
   return (
@@ -98,12 +108,12 @@ export const ManageCertificationsModal: React.FC<ManageCertificationsModalProps>
                 className="w-4 h-4 rounded border-slate-700 text-amber-500 focus:ring-amber-500"
               />
               <label htmlFor="modal-safepass" className="font-bold text-xs cursor-pointer">
-                {pack.credentials.site_safety.label} Card Valid
+                {(credentialById(pack, 'site_safety')?.label ?? '')} Card Valid
               </label>
             </div>
             {hasSafePass && (
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">{pack.credentials.site_safety.shortLabel} Expiry Date</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{(credentialById(pack, 'site_safety')?.shortLabel ?? '')} Expiry Date</label>
                 <input
                   type="date"
                   value={safePassExpiry}
@@ -155,27 +165,6 @@ export const ManageCertificationsModal: React.FC<ManageCertificationsModalProps>
 
               {isApprentice && (
                 <div className="pt-2 border-t border-slate-700/30 space-y-3">
-                  {/* Optional Logbook Tracking Toggle */}
-                  <div className={`flex items-center justify-between p-2.5 rounded-xl border ${
-                    isDark ? 'bg-slate-900/60 border-slate-700/60' : 'bg-white border-slate-200'
-                  }`}>
-                    <div>
-                      <div className="font-bold text-xs">Track Apprentice Logbook</div>
-                      <div className="text-[10px] text-slate-400">Optional for apprentices. Turn off if not logging hours.</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setTrackSolasLogbook(!trackSolasLogbook)}
-                      className={`px-3 py-1 rounded-xl text-xs font-bold cursor-pointer transition ${
-                        trackSolasLogbook
-                          ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                          : isDark ? 'bg-slate-700 text-slate-300' : 'bg-slate-200 text-slate-700'
-                      }`}
-                    >
-                      {trackSolasLogbook ? 'Tracking On' : 'Tracking Off (Optional)'}
-                    </button>
-                  </div>
-
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] text-slate-400 mb-1">Current Apprentice Phase</label>
@@ -213,7 +202,7 @@ export const ManageCertificationsModal: React.FC<ManageCertificationsModalProps>
           <div className={`p-3.5 rounded-2xl border space-y-2.5 ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
             <label className="block text-xs font-bold flex items-center space-x-1.5">
               <Award className="w-4 h-4 text-amber-500" />
-              <span>Additional Site Tickets & Qualifications (Manual Handling, IPAF, RECI, etc.)</span>
+              <span>Additional Site Tickets & Qualifications (Manual Handling, IPAF, trade registrations, etc.)</span>
             </label>
 
             <div className="flex items-center space-x-2">

@@ -1,6 +1,6 @@
 import { IE_PACK } from './ie';
 import { GB_PACK } from './gb';
-import type { CountryCode, CountryPack } from './types';
+import type { CountryCode, CountryPack, CredentialDefinition } from './types';
 
 export type { CountryCode, CountryPack, CredentialId, CredentialDefinition } from './types';
 export { IE_PACK, GB_PACK };
@@ -56,8 +56,28 @@ export function formatLocation(pack: CountryPack, loc: { town: string; county: s
   return `${loc.town}, ${pack.regionPrefix}${loc.county}`;
 }
 
-export function credentialLabel(pack: CountryPack, id: keyof CountryPack['credentials']): string {
-  return pack.credentials[id].label;
+export function credentialById(pack: CountryPack, id: string): CredentialDefinition | undefined {
+  return pack.credentials.find((c) => c.id === id);
+}
+
+export function credentialLabel(pack: CountryPack, id: string): string {
+  return credentialById(pack, id)?.label ?? id;
+}
+
+export function credentialShortLabel(pack: CountryPack, id: string): string {
+  return credentialById(pack, id)?.shortLabel ?? id;
+}
+
+/**
+ * Catalogue entries relevant to the given trades: universal credentials plus
+ * trade registrations for those trades. With no trades, returns universal
+ * credentials only. Unknown/custom ids are never returned here.
+ */
+export function credentialsForTrades(pack: CountryPack, trades: string[]): CredentialDefinition[] {
+  const wanted = new Set(trades.filter(Boolean));
+  return pack.credentials.filter(
+    (c) => c.appliesToAllTrades || (c.trades ?? []).some((t) => wanted.has(t)),
+  );
 }
 
 export function apprenticeStageLabel(pack: CountryPack, value?: number): string {

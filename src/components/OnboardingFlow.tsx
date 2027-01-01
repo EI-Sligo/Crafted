@@ -12,7 +12,7 @@ interface OnboardingFlowProps {
 }
 
 const USER_TYPES: { id: OnboardingUserType; label: string; blurb: string; icon: React.ElementType }[] = [
-  { id: 'apprentice', label: "I'm an apprentice", blurb: 'Courses, logbook, jobs for your phase', icon: GraduationCap },
+  { id: 'apprentice', label: "I'm an apprentice", blurb: 'Courses, CV & portfolio, jobs for your phase', icon: GraduationCap },
   { id: 'tradesperson', label: "I'm a tradesperson", blurb: 'Feed, classifieds, work near you', icon: HardHat },
   { id: 'employer', label: "I'm an employer / business", blurb: 'Post jobs and find site crews', icon: Briefcase },
 ];
@@ -44,7 +44,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete
           accountType: userType === 'employer' ? 'business' : 'personal',
           isApprentice: userType === 'apprentice',
           apprenticePhase: userType === 'apprentice' ? phase : undefined,
-          trackSolasLogbook: userType === 'apprentice' ? true : user.trackSolasLogbook,
           countryCode,
           onboardingCompletedAt: new Date().toISOString(),
         };

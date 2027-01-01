@@ -3,7 +3,7 @@ import type { CountryPack } from './types';
 
 /**
  * United Kingdom pack — SKELETON, not launched.
- * Real values where safe (GBP, CSCS/ECS/JIB names, regions, en-GB).
+ * Real values where safe (GBP, CSCS/ECS/JIB/Gas Safe names, regions, en-GB).
  * Feature-flagged off by default: `launched: false` keeps GB out of
  * registration/onboarding country pickers until launch work is done
  * (Stripe GBP catalogue, legal review, credential verification routes).
@@ -21,18 +21,27 @@ export const GB_PACK: CountryPack = {
   regionPrefix: '',
   allRegionsLabel: 'All UK regions',
   locations: GLOBAL_LOCATIONS.filter((l) => l.countryCode === 'GB'),
-  credentials: {
-    site_safety: { id: 'site_safety', label: 'CSCS card', shortLabel: 'CSCS', description: 'CSCS Card (Site Safety)', legacyValue: 'CSCS' },
-    industry_body: { id: 'industry_body', label: 'Construction Industry Training Board (CITB)', shortLabel: 'CITB', description: 'CITB Registered', legacyValue: 'CITB Registered' },
-    apprenticeship_authority: { id: 'apprenticeship_authority', label: 'Institute for Apprenticeships (IfATE)', shortLabel: 'IfATE', description: 'Apprenticeship logbook / EPA' },
-    electrical_registration: { id: 'electrical_registration', label: 'ECS / JIB card', shortLabel: 'ECS/JIB', description: 'Electrotechnical Certification Scheme' },
-    manual_handling: { id: 'manual_handling', label: 'Manual Handling', shortLabel: 'Manual Handling', description: 'Manual Handling certificate', legacyValue: 'Manual Handling' },
-  },
-  defaultCertifications: ['CSCS', 'Manual Handling', 'Abrasive Wheels', 'IPAF'],
+  credentials: [
+    { id: 'site_safety', label: 'CSCS card', shortLabel: 'CSCS', description: 'CSCS Card (Site Safety)', category: 'site_safety', appliesToAllTrades: true, hasExpiry: true, legacyValue: 'CSCS' },
+    { id: 'manual_handling', label: 'Manual Handling', shortLabel: 'Manual Handling', description: 'Manual Handling certificate', category: 'site_safety', appliesToAllTrades: true, hasExpiry: true, legacyValue: 'Manual Handling' },
+    { id: 'industry_body', label: 'Construction Industry Training Board (CITB)', shortLabel: 'CITB', description: 'CITB Registered', category: 'general', appliesToAllTrades: true, legacyValue: 'CITB Registered' },
+    { id: 'apprenticeship_authority', label: 'Institute for Apprenticeships (IfATE)', shortLabel: 'IfATE', description: 'Registered apprentice (IfATE standard)', category: 'general', appliesToAllTrades: true },
+    { id: 'electrical_registration', label: 'ECS / JIB card', shortLabel: 'ECS/JIB', description: 'Electrotechnical Certification Scheme', category: 'trade_registration', trades: ['Electrician','Electrical Instrumentation','Instrumentation'], hasExpiry: true },
+    { id: 'gas_registration', label: 'Gas Safe Register', shortLabel: 'Gas Safe', description: 'Gas Safe registered engineer', category: 'trade_registration', trades: ['Plumber','Plumbing','Heating Engineer','Pipefitting'], hasExpiry: true },
+    { id: 'f_gas', label: 'F-Gas', shortLabel: 'F-Gas', description: 'F-Gas refrigerant handling certification', category: 'trade_registration', trades: ['HVAC & Refrigeration','Refrigeration & Air Conditioning','Heating Engineer','Plumber'], hasExpiry: true },
+    { id: 'cscs_plant', label: 'CPCS / NPORS Plant', shortLabel: 'CPCS/NPORS', description: 'Plant operator card (CPCS or NPORS)', category: 'plant_access', trades: ['Groundworker','Groundworks','Plant Operator','General Operative','Scaffolder'], hasExpiry: true },
+    { id: 'cscs_scaffolding', label: 'CISRS Scaffolding', shortLabel: 'CISRS', description: 'CISRS scaffolder card', category: 'plant_access', trades: ['Scaffolder','Scaffolding','Roofer'], hasExpiry: true },
+    { id: 'cscs_roofing', label: 'CSCS Roofing', shortLabel: 'CSCS Roofing', description: 'CSCS roofing card', category: 'plant_access', trades: ['Roofer','Roofing & Cladding','Carpenter & Joiner'], hasExpiry: true },
+    { id: 'ipaf', label: 'IPAF / MEWP', shortLabel: 'IPAF', description: 'IPAF powered access (MEWP) licence', category: 'plant_access', appliesToAllTrades: true, hasExpiry: true, legacyValue: 'IPAF' },
+    { id: 'abrasive_wheels', label: 'Abrasive Wheels', shortLabel: 'Abrasive Wheels', description: 'Abrasive wheels training', category: 'site_safety', appliesToAllTrades: true, hasExpiry: true, legacyValue: 'Abrasive Wheels' },
+    { id: 'confined_space', label: 'Confined Space', shortLabel: 'Confined Space', description: 'Confined space entry training', category: 'site_safety', appliesToAllTrades: true, hasExpiry: true },
+    { id: 'working_at_height', label: 'Working at Height', shortLabel: 'Working at Height', description: 'Working at height training', category: 'site_safety', appliesToAllTrades: true, hasExpiry: true },
+    { id: 'first_aid', label: 'First Aid', shortLabel: 'First Aid', description: 'First aid at work', category: 'general', appliesToAllTrades: true, hasExpiry: true },
+    { id: 'driving_licence', label: 'Driving Licence', shortLabel: 'Driving Licence', description: 'Full driving licence (note category on your CV)', category: 'general', appliesToAllTrades: true, hasExpiry: true },
+  ],
   apprenticeStages: [1,2,3,4].map((y) => ({ value: y, label: `Year ${y}` })),
   apprenticeStageLabel: 'Apprenticeship year',
-  logbookLabel: 'Apprenticeship Logbook',
-  trades: ['Electrician','Plumber','Carpenter & Joiner','Bricklayer','Plasterer','Painter & Decorator','Roofer','Scaffolder','Heating Engineer','Groundworker','Plant Operator','Welder & Fabricator','General Contractor'],
+  trades: ['Electrician','Plumber','Carpenter & Joiner','Bricklayer','Plasterer','Painter & Decorator','Roofer','Scaffolder','Heating Engineer','Groundworker','Plant Operator','Welder & Fabricator','Tiler','Floor Layer','Landscaper','General Operative','Glazier','General Contractor'],
   legal: {
     privacyLaw: 'UK GDPR and the Data Protection Act 2018',
     regulator: 'Information Commissioner’s Office (ICO)',

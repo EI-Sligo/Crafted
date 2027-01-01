@@ -37,7 +37,8 @@ import { useTheme } from '../context/ThemeContext';
 import { EmptyState } from './EmptyState';
 import { TradeMarketAnalyticsDashboard } from './TradeMarketAnalyticsDashboard';
 import { useCountryPack } from '../context/CountryContext';
-import { formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { credentialById, credentialShortLabel, credentialsForTrades, formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { profileMeetsCredentials } from '../utils/cv';
 
 interface JobsTabProps {
   currentUser: UserProfile;
@@ -53,31 +54,7 @@ interface JobsTabProps {
   }) => void;
 }
 
-const TRADE_LIST: TradeType[] = [
-  'Electrician',
-  'Plumber',
-  'Carpentry & Joinery',
-  'Brick & Stonelaying',
-  'Plastering & Drylining',
-  'Painting & Decorating',
-  'Roofing & Cladding',
-  'Refrigeration & Air Conditioning',
-  'Electrical Instrumentation',
-  'Instrumentation',
-  'Electronic Security Systems',
-  'Mechanical Automation and Maintenance Fitting (MAMF)',
-  'Metal Fabrication & Welding',
-  'Toolmaking',
-  'Pipefitting',
-  'Motor Mechanics',
-  'Heavy Vehicle Mechanics',
-  'Construction Plant Fitting',
-  'Scaffolding',
-  'Civil Engineering',
-  'Logistics Associate',
-  'Network Engineer',
-  'General Contractor',
-];
+const TRADE_LIST: TradeType[] = GENERATION_APPRENTICESHIP_SECTORS.flatMap((s) => s.trades);
 
 export const JobsTab: React.FC<JobsTabProps> = ({
   currentUser,
@@ -124,7 +101,8 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   const [formRateType, setFormRateType] = useState<JobListing['rateType']>('hourly');
   const [formCompany, setFormCompany] = useState(currentUser.name + ' Contracting');
   const [formTown, setFormTown] = useState(currentLocation.town);
-  const [formSafePassRequired, setFormSafePassRequired] = useState(true);
+  const [formRequiredCredentials, setFormRequiredCredentials] = useState<string[]>(['site_safety']);
+  const formSafePassRequired = formRequiredCredentials.includes('site_safety');
   const [selectedTier, setSelectedTier] = useState<JobListing['tier']>('basic');
 
   const refreshJobs = () => {
@@ -197,6 +175,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
         employerTrade: currentUser.trade,
         employerCompany: formCompany.trim() || `${currentUser.name} Contracting Ltd`,
         hasSafePassRequired: formSafePassRequired,
+        requiredCredentialIds: formRequiredCredentials,
         title: formTitle.trim(),
         jobType: formType,
         trade: formTrade,
@@ -485,10 +464,15 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                       Apprentice: {job.targetApprenticePhase}
                     </span>
                   )}
-                  {job.hasSafePassRequired && (
-                    <span className="text-[10px] bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold flex items-center space-x-1">
+                  {(job.requiredCredentialIds?.length ? job.requiredCredentialIds : job.hasSafePassRequired ? ['site_safety'] : []).map((cid) => (
+                    <span key={cid} className="text-[10px] bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold flex items-center space-x-1">
                       <ShieldCheck className="w-3 h-3" />
-                      <span>{pack.credentials.site_safety.shortLabel} Required</span>
+                      <span>{credentialShortLabel(pack, cid)} Required</span>
+                    </span>
+                  ))}
+                  {(job.requiredCredentialIds?.length ?? 0) > 0 && !isEmployer && (
+                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${profileMeetsCredentials(currentUser, job.requiredCredentialIds ?? [], pack) ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30' : 'bg-amber-500/10 text-amber-500 border-amber-500/30'}`}>
+                      {profileMeetsCredentials(currentUser, job.requiredCredentialIds ?? [], pack) ? 'Your CV matches' : 'Check your tickets'}
                     </span>
                   )}
                   <span className={`flex items-center space-x-1 text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
@@ -572,7 +556,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. Apprentice Electrician (Phase 2-4) – Commercial 1st Fix"
+                  placeholder="e.g. Apprentice Plumber (Phase 2-4) – Domestic Heating"
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
                   className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
@@ -722,7 +706,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="Specify containment, tools required, PPE, parking, induction times..."
+                  placeholder="Specify scope, tools required, PPE, parking, induction times..."
                   value={formDesc}
                   onChange={(e) => setFormDesc(e.target.value)}
                   className={`w-full border rounded-xl p-3 text-xs focus:outline-none focus:border-amber-500 leading-relaxed ${
@@ -732,18 +716,35 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 />
               </div>
 
-              <div className="flex items-center space-x-2">
-                <input
-                  type="checkbox"
-                  id="safe-pass-req"
-                  checked={formSafePassRequired}
-                  onChange={(e) => setFormSafePassRequired(e.target.checked)}
-                  className="rounded text-amber-500 focus:ring-amber-400"
-                />
-                <label htmlFor="safe-pass-req" className="text-xs cursor-pointer font-medium">
-                  Mandatory Valid {pack.credentials.site_safety.shortLabel} required for site access
-                </label>
-              </div>
+              <fieldset className={`p-3 rounded-2xl border space-y-2 ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+                <legend className="text-xs font-bold px-1">Required qualifications & tickets</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {credentialsForTrades(pack, [formTrade]).map((cred) => {
+                    const selected = formRequiredCredentials.includes(cred.id);
+                    return (
+                      <button
+                        key={cred.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() =>
+                          setFormRequiredCredentials((prev) =>
+                            selected ? prev.filter((c) => c !== cred.id) : [...prev, cred.id],
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
+                          selected
+                            ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                            : isDark
+                              ? 'bg-slate-900 border-slate-700 text-slate-300 hover:border-emerald-500/50'
+                              : 'bg-white border-slate-300 text-slate-700 hover:border-emerald-400'
+                        }`}
+                      >
+                        {cred.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
 
               {/* 3-Tier Job Posting Selector Starting at {formatMoney(pack, 0.99)} */}
               <div>

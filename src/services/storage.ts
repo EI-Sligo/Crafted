@@ -9,7 +9,6 @@ import {
   GeoLocation,
   JobListing,
   CustomUserGroup,
-  SolasLogEntry,
   CourseListing,
 } from '../types';
 import { IRISH_LOCATIONS } from '../data/locations';
@@ -69,62 +68,18 @@ const STORAGE_KEYS = {
   LIVE_CUSTOM_GROUPS: 'crafted_live_custom_groups_v2',
   LIVE_CONVERSATIONS: 'crafted_live_conversations_v2',
   LIVE_MESSAGES: 'crafted_live_messages_v2',
-  LIVE_LOGBOOK: 'crafted_live_logbook_v2',
   LIVE_COMMENTS: 'crafted_live_comments_v2',
-  SOLAS_LOGBOOK: 'crafted_solas_logbook_v2',
-  SOLAS_COMPETENCIES: 'crafted_solas_competencies_v2',
   COURSES: 'crafted_courses_v3',
   LIVE_COURSES: 'crafted_live_courses_v2',
 };
 
-export const INITIAL_SOLAS_LOG_ENTRIES: SolasLogEntry[] = [
-  {
-    id: 'solas_log_1',
-    userId: 'u_sean_electrician',
-    phase: 6,
-    date: '2025-05-12',
-    hours: 38,
-    craftspersonName: 'Declan Byrne (National Craft Cert #4912)',
-    moduleTitle: 'Distribution Board Commissioning & Megger Testing',
-    notes: 'Completed insulation resistance and polarity verification on sub-distribution boards at Dublin Airport cargo hub. Calibrated test instruments verified.',
-    employerSigned: true,
-    signoffDate: '2025-05-14',
-    signoffCode: 'APP-MTR-8821',
-  },
-  {
-    id: 'solas_log_2',
-    userId: 'u_sean_electrician',
-    phase: 6,
-    date: '2025-05-05',
-    hours: 40,
-    craftspersonName: 'Declan Byrne (National Craft Cert #4912)',
-    moduleTitle: '3-Phase Motor Control Wiring & Star-Delta Starters',
-    notes: 'Installed emergency stop interlocking circuits and thermal overload protection relays for industrial ventilation fans. Verified fault disconnection times.',
-    employerSigned: true,
-    signoffDate: '2025-05-07',
-    signoffCode: 'APP-MTR-8819',
-  },
-  {
-    id: 'solas_log_3',
-    userId: 'u_sean_electrician',
-    phase: 6,
-    date: '2025-04-28',
-    hours: 39,
-    craftspersonName: 'Declan Byrne (National Craft Cert #4912)',
-    moduleTitle: 'Cable Tray, Basket & Heavy Steel Conduit Containment',
-    notes: 'Fabricated 90-degree gusset bends and offsets in 50mm steel conduit. Pulled 16mm² SWA power feed cables in pharmaceutical plant cleanroom corridor.',
-    employerSigned: true,
-    signoffDate: '2025-04-30',
-    signoffCode: 'APP-MTR-8802',
-  },
-];
 
 
 export const BLANK_LIVE_USER: UserProfile = {
   id: 'live_user_unregistered',
   name: 'New Tradesperson',
   handle: '@new_tradesperson',
-  trade: 'Electrician',
+  trade: 'General Contractor',
   accountType: 'personal',
   hasSafePass: false,
   hasCifBadge: false,
@@ -1276,76 +1231,6 @@ export const storageService = {
   async syncWithSupabase(): Promise<{ success: boolean; syncedAt: string; message: string }> {
     const { supabaseService } = await import('./supabaseService');
     return supabaseService.syncAllWithSupabase();
-  },
-
-  getSolasLogEntries(userId?: string): SolasLogEntry[] {
-    const isLive = this.getAppMode() === 'live';
-    const key = isLive ? STORAGE_KEYS.LIVE_LOGBOOK : STORAGE_KEYS.SOLAS_LOGBOOK;
-    try {
-      const raw = localStorage.getItem(key);
-      const entries: SolasLogEntry[] = raw ? JSON.parse(raw) : (!isLive && APP_CONFIG.IS_DEMO ? INITIAL_SOLAS_LOG_ENTRIES : []);
-      if (userId) {
-        return entries.filter((e) => e.userId === userId);
-      }
-      return entries;
-    } catch (e) {
-      console.error(e);
-      return !isLive && APP_CONFIG.IS_DEMO ? INITIAL_SOLAS_LOG_ENTRIES : [];
-    }
-  },
-
-  addSolasLogEntry(entry: Omit<SolasLogEntry, 'id'>): SolasLogEntry {
-    const isLive = this.getAppMode() === 'live';
-    const key = isLive ? STORAGE_KEYS.LIVE_LOGBOOK : STORAGE_KEYS.SOLAS_LOGBOOK;
-    const entries = this.getSolasLogEntries();
-    const newEntry: SolasLogEntry = {
-      ...entry,
-      id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-    };
-    const updated = [newEntry, ...entries];
-    localStorage.setItem(key, JSON.stringify(updated));
-    notifyStoreChange();
-    return newEntry;
-  },
-
-  deleteSolasLogEntry(id: string): void {
-    const isLive = this.getAppMode() === 'live';
-    const key = isLive ? STORAGE_KEYS.LIVE_LOGBOOK : STORAGE_KEYS.SOLAS_LOGBOOK;
-    const entries = this.getSolasLogEntries().filter((e) => e.id !== id);
-    localStorage.setItem(key, JSON.stringify(entries));
-    notifyStoreChange();
-  },
-
-  getSolasCheckedCompetencies(userId?: string): string[] {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEYS.SOLAS_COMPETENCIES);
-      if (raw) return JSON.parse(raw);
-    } catch (e) {
-      console.error(e);
-    }
-    return [
-      'p1_safepass',
-      'p1_tools',
-      'p1_manual',
-      'p2_firstfix',
-      'p2_cables',
-      'p2_regs',
-      'p3_theory',
-      'p3_math',
-      'p4_3phase',
-      'p4_containment',
-      'p5_automation',
-      'p6_is10101',
-    ];
-  },
-
-  toggleSolasCompetency(userId: string, competencyId: string): string[] {
-    const checked = this.getSolasCheckedCompetencies(userId);
-    const exists = checked.includes(competencyId);
-    const updated = exists ? checked.filter((id) => id !== competencyId) : [...checked, competencyId];
-    localStorage.setItem(STORAGE_KEYS.SOLAS_COMPETENCIES, JSON.stringify(updated));
-    notifyStoreChange();
-    return updated;
   },
 
   advanceApprenticePhase(userId: string, nextPhase: number): UserProfile {
