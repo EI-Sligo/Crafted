@@ -1001,14 +1001,8 @@ export const storageService = {
     const convsKey = this.getAppMode() === 'live' ? STORAGE_KEYS.LIVE_CONVERSATIONS : STORAGE_KEYS.CONVERSATIONS;
     localStorage.setItem(convsKey, JSON.stringify(convs));
 
-    this.sendMessage(
-      convId,
-      currentUser.id,
-      context
-        ? `Hi ${targetUser.name}, I am reaching out regarding ${context.tag}.`
-        : `Hi ${targetUser.name}, connected with you on TradeNet.`
-    );
-
+    // Opening a conversation sends nothing: the first message is the
+    // user's own words, typed and sent by them.
     return convId;
   },
 
@@ -1025,14 +1019,6 @@ export const storageService = {
       tag: job.title,
       type: 'job',
     });
-
-    this.sendMessage(
-      convId,
-      user.id,
-      `Hi ${job.employerName}, I would like to apply for the "${job.title}" role. I hold a valid Safe Pass and have relevant on-site experience.`,
-      undefined,
-      { id: job.id, title: job.title }
-    );
 
     this.applyForJob(job.id);
     return convId;
@@ -1052,12 +1038,6 @@ export const storageService = {
       type: 'marketplace',
     });
 
-    this.sendMessage(
-      convId,
-      user.id,
-      `Hi ${item.sellerName}, is this "${item.title}" still available? I am interested in collecting it.`,
-      { id: item.id, title: item.title }
-    );
     return convId;
   },
 
@@ -1099,12 +1079,6 @@ export const storageService = {
     convs.unshift(newConv);
     const convsKey = this.getAppMode() === 'live' ? STORAGE_KEYS.LIVE_CONVERSATIONS : STORAGE_KEYS.CONVERSATIONS;
     localStorage.setItem(convsKey, JSON.stringify(convs));
-
-    this.sendMessage(
-      convId,
-      user.id,
-      `Welcome crew to ${group.name} coordination chat! Use this thread for shift coordination, tools, and site updates.`
-    );
 
     return convId;
   },

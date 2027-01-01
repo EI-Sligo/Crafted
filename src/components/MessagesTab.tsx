@@ -427,11 +427,10 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                   'Is this still available?',
                   'Can I inspect it tomorrow?',
                   'What is your bottom price cash?',
-                  `Send on your ${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} number`,
                 ].map((preset) => (
                   <button
                     key={preset}
-                    onClick={() => handleSendMessage(preset)}
+                    onClick={() => setInputText(preset)}
                     className={`shrink-0 ${isDark ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300' : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'} border min-h-[44px] px-3.5 py-2 rounded-full text-xs transition cursor-pointer`}
                   >
                     {preset}
