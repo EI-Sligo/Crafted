@@ -86,6 +86,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   currentUser,
   onOpenDirectMessage,
 }) => {
+  useEffect(() => { if (isOpen && user?.id && user.id !== currentUser.id) fetch('/api/profile-view',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({profileId:user.id})}).catch(()=>{}); }, [isOpen, user?.id]);
+
   const pack = useCountryPack();
   const { theme } = useTheme();
   const isDark = theme === 'dark';

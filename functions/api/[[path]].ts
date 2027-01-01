@@ -43,13 +43,13 @@ const CREDIT_GRANTS: Record<string, { type: string; amount: number }> = {
   bus_tier_3: { type: 'ad_standard', amount: 1 },
   master_contractor: { type: 'class_boost', amount: 2 },
 };
-const CREDIT_PRODUCTS: Record<string, string> = { job_tier_1: 'job_basic', ad_tier_1: 'ad_standard', class_tier_2: 'class_boost' };
+const CREDIT_PRODUCTS: Record<string, string> = { job_tier_1: 'job_basic', job_tier_2: 'job_priority', ad_tier_1: 'ad_standard', ad_tier_2: 'ad_featured', class_tier_2: 'class_boost', stolen_tier_2: 'stolen_regional' };
 async function rpc(env: Env, fn: string, args: any): Promise<any> {
   const r = await sb(env, `rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) });
   if (!r.ok) return null;
   return r.json().catch(() => null);
 }
-export const BENEFIT_TYPES = ['job_basic','ad_standard','class_boost','course_unlimited','badge','none'];
+export const BENEFIT_TYPES = ['job_basic','ad_standard','class_boost','course_unlimited','badge','none','stolen_regional','job_priority','ad_featured','search_priority','extra_photos','profile_views','verified_badge'];
 export function validateTrackedBenefits(input: any): { ok: true; rows: any[] } | { ok: false; error: string } {
   if (input === undefined) return { ok: true, rows: [] };
   if (!Array.isArray(input) || input.length > 6) return { ok: false, error: 'tracked_benefits must be an array of up to 6 rules' };
@@ -76,7 +76,7 @@ async function grantSubscriptionCredits(env: Env, userId: string, productId: str
   const expires = periodEnd ? new Date(periodEnd * 1000) : new Date(Date.now() + 32 * 86400000);
   const period = expires.toISOString().slice(0, 10);
   // Benefit packages: every active package applying to this plan grants; amounts sum per credit type.
-  const pkgs = (await fetchBenefitPackages(env)).filter(x => x.active && Array.isArray(x.applies_to) && x.applies_to.includes(productId) && ['job_basic','ad_standard','class_boost'].includes(x.credit_type) && x.quantity > 0);
+  const pkgs = (await fetchBenefitPackages(env)).filter(x => x.active && Array.isArray(x.applies_to) && x.applies_to.includes(productId) && ['job_basic','ad_standard','class_boost','stolen_regional','job_priority','ad_featured','search_priority'].includes(x.credit_type) && x.quantity > 0);
   if (pkgs.length) {
     const sums: Record<string, number> = {};
     for (const x of pkgs) {
@@ -86,7 +86,10 @@ async function grantSubscriptionCredits(env: Env, userId: string, productId: str
       }
       sums[x.credit_type] = (sums[x.credit_type] || 0) + x.quantity;
     }
-    for (const [type, amount] of Object.entries(sums)) await rpc(env, 'grant_credits', { p_user: userId, p_type: type, p_amount: amount, p_period: period, p_expires: expires.toISOString(), p_source: 'subscription' });
+    for (const [type, amount] of Object.entries(sums)) {
+      if (type === 'search_priority') { await sb(env, `profiles?id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ search_priority_until: new Date(Date.now() + amount * 86400000).toISOString() }) }); continue; }
+      await rpc(env, 'grant_credits', { p_user: userId, p_type: type, p_amount: amount, p_period: period, p_expires: expires.toISOString(), p_source: 'subscription' });
+    }
     return;
   }
   let rules = (await fetchPlanBenefits(env)).filter(r => r.product_id === productId && ['job_basic','ad_standard','class_boost'].includes(r.benefit_type) && r.quantity > 0);
@@ -374,7 +377,7 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
     const users = await adminUserRows(env, `${filter}&order=created_at.desc&limit=200`);
     const creditRows = (await sbRows(env, `user_credits?select=user_id,credit_type,remaining,expires_at&remaining=gt.0&limit=1000`)) || [];
     for (const u of users) {
-      u.credits = { job_basic: 0, ad_standard: 0, class_boost: 0 };
+      u.credits = { job_basic: 0, ad_standard: 0, class_boost: 0, stolen_regional: 0, job_priority: 0, ad_featured: 0 };
       for (const c of creditRows) if (c.user_id === u.id && (!c.expires_at || Date.parse(c.expires_at) > Date.now())) u.credits[c.credit_type] = (u.credits[c.credit_type] || 0) + (c.remaining || 0);
     }
     return json({ users, plan_benefits: await fetchPlanBenefits(env) });
@@ -408,7 +411,7 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
       if (target.is_admin) return json({ error: `Admin accounts cannot be ${action === 'delete' ? 'deleted' : 'suspended'}` }, 403);
     }
     if (action === 'adjust_credits') {
-      const type = ['job_basic','ad_standard','class_boost'].includes(body.credit_type) ? body.credit_type : null;
+      const type = ['job_basic','ad_standard','class_boost','stolen_regional','job_priority','ad_featured'].includes(body.credit_type) ? body.credit_type : null;
       const delta = Math.max(-50, Math.min(50, Math.trunc(Number(body.delta) || 0)));
       if (!type || !delta) return json({ error: 'credit_type and non-zero delta required' }, 400);
       const left = await rpc(env, 'adjust_credits', { p_user: targetId, p_type: type, p_delta: delta, p_reason: 'admin' });
@@ -778,6 +781,19 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       let pricing = cataloguePricingRows();
       try { if (env.SUPABASE_SERVICE_ROLE_KEY) pricing = await fetchPricing(env); } catch { /* catalogue */ }
       return json({ pricing: pricing.filter(p => p.active !== false).map(p => ({ product_id: p.product_id, label: p.label, amount_cents: p.amount_cents, currency: p.currency, interval: p.interval, tagline: p.tagline || '', duration_text: p.duration_text || '', benefits: p.benefits || [] })) });
+    }
+    if (path === 'profile-view' && req.method === 'POST') {
+      const viewer = await authUser(env, req); const body = await readJson(req).catch(() => ({}));
+      const profileId = String(body.profileId || '');
+      if (!/^[0-9a-f-]{36}$/i.test(profileId)) return json({ error: 'profileId required' }, 400);
+      if (viewer?.id !== profileId) await sb(env, 'profile_views', { method: 'POST', body: JSON.stringify({ profile_id: profileId, viewer_id: viewer?.id || null }) });
+      return json({ success: true });
+    }
+    if (path === 'my-profile-views' && req.method === 'GET') {
+      const viewer = await authUser(env, req); if (!viewer) return json({ error: 'Sign in required' }, 401);
+      const rows = await sbRows(env, `profile_views?select=id,created_at&profile_id=eq.${viewer.id}&order=created_at.desc&limit=1000`);
+      const since = Date.now() - 30 * 86400000;
+      return json({ total: rows?.length || 0, last30d: (rows || []).filter((r: any) => Date.parse(r.created_at) > since).length });
     }
     if (path === 'stripe/config' && req.method === 'GET') return json({ configured: Boolean(env.STRIPE_SECRET_KEY), publishableKey: env.VITE_STRIPE_PUBLISHABLE_KEY || '', currency: 'eur' });
     // Public app settings (registration gate + maintenance banner). No auth:

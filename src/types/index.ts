@@ -242,6 +242,7 @@ export interface UserProfile {
   countryCode?: 'IE' | 'GB';
   businessCategory?: 'contractor_employer' | 'tool_manufacturer' | 'material_supplier';
   businessTier?: 'standard' | 'employer_pro' | 'manufacturer_showcase';
+  searchPriorityUntil?: string;
   trainingProviderCategory?: 'government_nonprofit' | 'etb' | 'technological_university' | 'private_provider';
   /** Training-provider subscription, set only by the Stripe webhook. */
   providerPlan?: 'none' | 'provider_public' | 'provider_private';
