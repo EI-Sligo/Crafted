@@ -391,6 +391,8 @@ export interface MarketplaceItem {
   boostExpiresAt?: string;
   createdAt: string;
   isSold?: boolean;
+  /** draft = created, awaiting Stripe payment; active = paid & public. */
+  status?: 'draft' | 'active';
 }
 
 export type JobType =
@@ -433,6 +435,8 @@ export interface JobListing {
   isFeatured: boolean;
   createdAt: string;
   applicationsCount: number;
+  /** draft = created, awaiting Stripe payment; active = paid & public. */
+  status?: 'draft' | 'active';
 }
 
 export interface CustomUserGroup {

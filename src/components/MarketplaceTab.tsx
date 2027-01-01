@@ -162,6 +162,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   };
 
   const filteredItems = items.filter((item) => {
+    if (item.status === 'draft' && item.sellerId !== currentUser.id) return false;
     if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
     if (maxPrice !== '' && item.price > Number(maxPrice)) return false;
     if (searchQuery.trim()) {
@@ -413,6 +414,11 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                     <h3 className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'} text-sm line-clamp-1 mb-1`}>
                       {item.title}
                     </h3>
+                    {item.status === 'draft' && (
+                      <span className="inline-block text-[10px] bg-red-500/15 text-red-500 border border-red-500/40 px-2 py-0.5 rounded-full font-black uppercase mb-1.5">
+                        Draft — payment pending, not public
+                      </span>
+                    )}
                     <p className={`text-xs ${isDark ? 'text-slate-300' : 'text-slate-600'} line-clamp-2 leading-relaxed mb-2.5`}>
                       {item.description}
                     </p>
@@ -441,7 +447,21 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                     <div className="flex items-center space-x-2 pt-1">
                       {isMyItem ? (
                         <>
-                          {!item.isBoosted && (
+                          {item.status === 'draft' && (
+                            <button
+                              onClick={() => onTriggerStripeCheckout({
+                                title: `Standard Classified for "${item.title}"`,
+                                priceEuros: 0.99,
+                                type: 'boost',
+                                itemId: item.id,
+                                productId: 'class_tier_1',
+                              })}
+                              className="flex-1 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black py-1.5 rounded-xl transition cursor-pointer"
+                            >
+                              Complete payment to publish
+                            </button>
+                          )}
+                          {item.status !== 'draft' && !item.isBoosted && (
                             <button
                               onClick={() => {
                                 onTriggerStripeCheckout({

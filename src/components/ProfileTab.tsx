@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { UserProfile, PortfolioProject, WorkHistoryItem, GeoLocation, CustomUserGroup } from '../types';
 import { storageService } from '../services/storage';
+import { APP_CONFIG } from '../config/appConfig';
 import { uploadImageFile } from '../services/mediaUpload';
 import { supabaseService } from '../services/supabaseService';
 import { authService } from '../services/authService';
@@ -1374,15 +1375,17 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               </div>
             )}
 
-            <button
-              onClick={() => {
-                storageService.resetToDefaultSeed();
-                window.location.reload();
-              }}
-              className="text-xs text-slate-500 hover:text-slate-400 underline cursor-pointer"
-            >
-              Reset Database to Initial Seed
-            </button>
+            {APP_CONFIG.IS_DEMO && (
+              <button
+                onClick={() => {
+                  storageService.resetToDefaultSeed();
+                  window.location.reload();
+                }}
+                className="text-xs text-slate-500 hover:text-slate-400 underline cursor-pointer"
+              >
+                Reset Database to Initial Seed
+              </button>
+            )}
           </div>
         </div>
       )}

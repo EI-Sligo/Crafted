@@ -228,23 +228,25 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
               </button>
 
               {/* Quick Guest / Preview exploration for testing on device */}
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const guest = authService.loginAsGuest();
-                    onLoginSuccess(guest);
-                  }}
-                  className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer border flex items-center justify-center space-x-1.5 ${
-                    isDark
-                      ? 'bg-slate-800/60 hover:bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
-                      : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700 hover:text-slate-900'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Explore App in Preview / Guest Mode</span>
-                </button>
-              </div>
+              {APP_CONFIG.IS_DEMO && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const guest = authService.loginAsGuest();
+                      onLoginSuccess(guest);
+                    }}
+                    className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer border flex items-center justify-center space-x-1.5 ${
+                      isDark
+                        ? 'bg-slate-800/60 hover:bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
+                        : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700 hover:text-slate-900'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Explore App in Preview / Guest Mode</span>
+                  </button>
+                </div>
+              )}
 
               {/* Demo Persona Login - Only rendered when running the dedicated Demo build */}
               {APP_CONFIG.IS_DEMO && (
@@ -482,23 +484,25 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 <ArrowRight className="w-4 h-4" />
               </button>
 
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const guest = authService.loginAsGuest();
-                    onLoginSuccess(guest);
-                  }}
-                  className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer border flex items-center justify-center space-x-1.5 ${
-                    isDark
-                      ? 'bg-slate-800/60 hover:bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
-                      : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700 hover:text-slate-900'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Explore App in Preview / Guest Mode</span>
-                </button>
-              </div>
+              {APP_CONFIG.IS_DEMO && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const guest = authService.loginAsGuest();
+                      onLoginSuccess(guest);
+                    }}
+                    className={`w-full py-2.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer border flex items-center justify-center space-x-1.5 ${
+                      isDark
+                        ? 'bg-slate-800/60 hover:bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
+                        : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700 hover:text-slate-900'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Explore App in Preview / Guest Mode</span>
+                  </button>
+                </div>
+              )}
             </form>
           )}
         </div>

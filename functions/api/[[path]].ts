@@ -57,12 +57,15 @@ async function applyEntitlement(env: Env, metadata: Record<string,string>, statu
     const pr = await sb(env, `profiles?id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify(update) });
     if (!pr.ok) throw new Error('Profile entitlement update failed');
   }
+  // Draft-until-paid: jobs/classifieds are created as drafts and only
+  // become public here, when the verified webhook confirms payment.
   if (active && product.type === 'boost' && itemId) {
     const expires = new Date(Date.now() + (product.boostDays || 7) * 86400000).toISOString();
-    await sb(env, `marketplace_items?id=eq.${encodeURIComponent(itemId)}&seller_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ is_boosted: true, tier: product.boostTier || 'boosted', boost_expires_at: expires }) });
+    const isStandard = productId === 'class_tier_1';
+    await sb(env, `marketplace_items?id=eq.${encodeURIComponent(itemId)}&seller_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_boosted: !isStandard, tier: isStandard ? 'standard' : (product.boostTier || 'boosted'), boost_expires_at: isStandard ? null : expires }) });
   }
   if (active && product.type === 'job' && itemId && productId.startsWith('job_')) {
-    await sb(env, `jobs?id=eq.${encodeURIComponent(itemId)}&employer_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ is_featured: productId !== 'job_tier_1' }) });
+    await sb(env, `jobs?id=eq.${encodeURIComponent(itemId)}&employer_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_featured: productId !== 'job_tier_1' }) });
   }
 }
 
