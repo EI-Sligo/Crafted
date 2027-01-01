@@ -9,25 +9,50 @@ import {
   GeoLocation,
   JobListing,
   CustomUserGroup,
-  SolasLogEntry,
   CourseListing,
 } from '../types';
-import {
-  INITIAL_CURRENT_USER,
-  INITIAL_USERS,
-  INITIAL_POSTS,
-  INITIAL_COMMENTS,
-  INITIAL_MARKETPLACE,
-  INITIAL_STOLEN_ALERTS,
-  INITIAL_CONVERSATIONS,
-  INITIAL_MESSAGES,
-  INITIAL_JOBS,
-  INITIAL_CUSTOM_GROUPS,
-  INITIAL_COURSES,
-  IRISH_LOCATIONS,
-} from '../data/seedData';
+import { IRISH_LOCATIONS } from '../data/locations';
+
+export interface DemoSeedData {
+  INITIAL_CURRENT_USER: UserProfile;
+  INITIAL_USERS: UserProfile[];
+  INITIAL_POSTS: Post[];
+  INITIAL_COMMENTS: PostComment[];
+  INITIAL_MARKETPLACE: MarketplaceItem[];
+  INITIAL_STOLEN_ALERTS: StolenGearAlert[];
+  INITIAL_CONVERSATIONS: Conversation[];
+  INITIAL_MESSAGES: { [conversationId: string]: ChatMessage[] };
+  INITIAL_JOBS: JobListing[];
+  INITIAL_CUSTOM_GROUPS: CustomUserGroup[];
+  INITIAL_COURSES: CourseListing[];
+}
+
+let demoSeed: DemoSeedData | null = null;
+
+/**
+ * Demo seed data is injected by main.tsx only in demo builds. Live builds
+ * never import seedData.ts, so fictional people/listings are not shipped in
+ * the live JavaScript bundle and can never be mistaken for real content.
+ */
+export function setDemoSeedData(seed: DemoSeedData): void {
+  demoSeed = seed;
+  notifyStoreChange();
+}
+
+function demoData(): DemoSeedData | null {
+  return APP_CONFIG.IS_DEMO ? demoSeed : null;
+}
 import { isWithin50KmRadius, calculateHaversineDistanceKm } from '../utils/calculations';
 import { APP_CONFIG } from '../config/appConfig';
+import { uploadImageFile, uploadVideoFile } from './mediaUpload';
+import {
+  PageParams,
+  DEFAULT_PAGE_SIZE,
+  MESSAGES_PAGE_SIZE,
+  slicePage,
+  sliceLatestPage,
+} from '../utils/pagination';
+import { normalizeTradeStatus } from '../utils/tradeStatus';
 
 const STORAGE_KEYS = {
   CURRENT_USER: 'crafted_current_user_v3',
@@ -52,62 +77,20 @@ const STORAGE_KEYS = {
   LIVE_CUSTOM_GROUPS: 'crafted_live_custom_groups_v2',
   LIVE_CONVERSATIONS: 'crafted_live_conversations_v2',
   LIVE_MESSAGES: 'crafted_live_messages_v2',
-  LIVE_LOGBOOK: 'crafted_live_logbook_v2',
   LIVE_COMMENTS: 'crafted_live_comments_v2',
-  SOLAS_LOGBOOK: 'crafted_solas_logbook_v2',
-  SOLAS_COMPETENCIES: 'crafted_solas_competencies_v2',
   COURSES: 'crafted_courses_v3',
   LIVE_COURSES: 'crafted_live_courses_v2',
 };
 
-export const INITIAL_SOLAS_LOG_ENTRIES: SolasLogEntry[] = [
-  {
-    id: 'solas_log_1',
-    userId: 'u_sean_electrician',
-    phase: 6,
-    date: '2025-05-12',
-    hours: 38,
-    craftspersonName: 'Declan Byrne (National Craft Cert #4912)',
-    moduleTitle: 'Distribution Board Commissioning & Megger Testing',
-    notes: 'Completed insulation resistance and polarity verification on sub-distribution boards at Dublin Airport cargo hub. Calibrated test instruments verified.',
-    employerSigned: true,
-    signoffDate: '2025-05-14',
-    signoffCode: 'APP-MTR-8821',
-  },
-  {
-    id: 'solas_log_2',
-    userId: 'u_sean_electrician',
-    phase: 6,
-    date: '2025-05-05',
-    hours: 40,
-    craftspersonName: 'Declan Byrne (National Craft Cert #4912)',
-    moduleTitle: '3-Phase Motor Control Wiring & Star-Delta Starters',
-    notes: 'Installed emergency stop interlocking circuits and thermal overload protection relays for industrial ventilation fans. Verified fault disconnection times.',
-    employerSigned: true,
-    signoffDate: '2025-05-07',
-    signoffCode: 'APP-MTR-8819',
-  },
-  {
-    id: 'solas_log_3',
-    userId: 'u_sean_electrician',
-    phase: 6,
-    date: '2025-04-28',
-    hours: 39,
-    craftspersonName: 'Declan Byrne (National Craft Cert #4912)',
-    moduleTitle: 'Cable Tray, Basket & Heavy Steel Conduit Containment',
-    notes: 'Fabricated 90-degree gusset bends and offsets in 50mm steel conduit. Pulled 16mm² SWA power feed cables in pharmaceutical plant cleanroom corridor.',
-    employerSigned: true,
-    signoffDate: '2025-04-30',
-    signoffCode: 'APP-MTR-8802',
-  },
-];
 
 
 export const BLANK_LIVE_USER: UserProfile = {
   id: 'live_user_unregistered',
   name: 'New Tradesperson',
   handle: '@new_tradesperson',
-  trade: 'Electrician',
+  trade: 'General Contractor',
+  tradeStatus: 'experienced_tradesperson',
+  testimonials: [],
   accountType: 'personal',
   hasSafePass: false,
   hasCifBadge: false,
@@ -145,111 +128,46 @@ function notifyStoreChange(): void {
   });
 }
 
-// Client-side image compression handler
-export async function compressImageFile(file: File, maxDimension = 1200, quality = 0.75): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = reject;
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onerror = reject;
-      img.onload = () => {
-        let width = img.width;
-        let height = img.height;
-
-        if (width > maxDimension || height > maxDimension) {
-          if (width > height) {
-            height = Math.round((height * maxDimension) / width);
-            width = maxDimension;
-          } else {
-            width = Math.round((width * maxDimension) / height);
-            height = maxDimension;
-          }
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(reader.result as string);
-          return;
-        }
-
-        ctx.drawImage(img, 0, 0, width, height);
-        const compressedBase64 = canvas.toDataURL('image/jpeg', quality);
-        resolve(compressedBase64);
-      };
-      img.src = e.target?.result as string;
-    };
-    reader.readAsDataURL(file);
-  });
+/**
+ * @deprecated Use `uploadImageFile` from `./mediaUpload` directly — it
+ * returns `{ url, thumbnailUrl }`. Kept for compatibility: compresses and
+ * uploads the image, returning the stored URL (a local data URL only in
+ * the offline demo edition; never base64 in live).
+ */
+export async function compressImageFile(file: File, maxDimension = 1600, quality = 0.8): Promise<string> {
+  const { url } = await uploadImageFile(file, { maxDimension, quality });
+  return url;
 }
 
-// Client-side video validation & 30-second limit check handler
+/**
+ * @deprecated Use `uploadVideoFile` from `./mediaUpload` directly.
+ * Validates (<=15MB, <=30s) and uploads the video; `dataUrl` is kept as
+ * the field name for compatibility but holds the stored URL in live
+ * (a local data URL only in the offline demo edition).
+ */
 export async function validateAndProcessVideoFile(
   file: File,
   maxDurationSeconds = 30
 ): Promise<{ isValid: boolean; dataUrl: string; durationSeconds: number; error?: string }> {
-  return new Promise((resolve) => {
-    // Check file size (e.g. limit to 25MB before conversion)
-    if (file.size > 25 * 1024 * 1024) {
-      resolve({
+  try {
+    const { url, durationSeconds } = await uploadVideoFile(file);
+    if (durationSeconds !== undefined && durationSeconds > maxDurationSeconds) {
+      return {
         isValid: false,
         dataUrl: '',
-        durationSeconds: 0,
-        error: 'Video file size exceeds 25MB. Please choose a shorter or compressed clip.',
-      });
-      return;
+        durationSeconds,
+        error: `Video duration is ${Math.round(durationSeconds)}s. On-site work videos must be ${maxDurationSeconds} seconds or less.`,
+      };
     }
-
-    const videoEl = document.createElement('video');
-    videoEl.preload = 'metadata';
-    const blobUrl = URL.createObjectURL(file);
-    videoEl.src = blobUrl;
-
-    videoEl.onloadedmetadata = () => {
-      URL.revokeObjectURL(blobUrl);
-      const duration = Math.round(videoEl.duration);
-
-      if (duration > maxDurationSeconds) {
-        resolve({
-          isValid: false,
-          dataUrl: '',
-          durationSeconds: duration,
-          error: `Video duration is ${duration}s. On-site work videos must be 30 seconds or less to optimize storage.`,
-        });
-      } else {
-        const reader = new FileReader();
-        reader.onload = () => {
-          resolve({
-            isValid: true,
-            dataUrl: reader.result as string,
-            durationSeconds: duration,
-          });
-        };
-        reader.onerror = () => {
-          resolve({
-            isValid: false,
-            dataUrl: '',
-            durationSeconds: duration,
-            error: 'Failed to read video file.',
-          });
-        };
-        reader.readAsDataURL(file);
-      }
+    return { isValid: true, dataUrl: url, durationSeconds: durationSeconds ?? 0 };
+  } catch (err: any) {
+    return {
+      isValid: false,
+      dataUrl: '',
+      durationSeconds: 0,
+      error: err?.message || 'Failed to process video file.',
     };
-
-    videoEl.onerror = () => {
-      URL.revokeObjectURL(blobUrl);
-      resolve({
-        isValid: false,
-        dataUrl: '',
-        durationSeconds: 0,
-        error: 'Unsupported video format. Please upload MP4 or WebM.',
-      });
-    };
-  });
+  }
 }
 
 // Storage helpers
@@ -292,13 +210,13 @@ export const storageService = {
             localStorage.setItem(key, JSON.stringify(user));
           }
         }
-        return user;
+        return normalizeTradeStatus(user);
       }
       if (isLive) return BLANK_LIVE_USER;
     } catch (e) {
       console.error(e);
     }
-    return INITIAL_CURRENT_USER;
+    return normalizeTradeStatus(demoData()?.INITIAL_CURRENT_USER ?? BLANK_LIVE_USER);
   },
 
   hasLiveProfile(): boolean {
@@ -310,7 +228,8 @@ export const storageService = {
     }
   },
 
-  updateCurrentUser(user: UserProfile): void {
+  updateCurrentUser(input: UserProfile): void {
+    const user = normalizeTradeStatus(input);
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_CURRENT_USER : STORAGE_KEYS.CURRENT_USER;
     const usersKey = isLive ? STORAGE_KEYS.LIVE_USERS : STORAGE_KEYS.USERS;
@@ -333,16 +252,20 @@ export const storageService = {
     notifyStoreChange();
   },
 
-  getUsers(): UserProfile[] {
+  getUsers(page?: PageParams): UserProfile[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_USERS : STORAGE_KEYS.USERS;
+    let all: UserProfile[] | null = null;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
+      if (raw) all = JSON.parse(raw);
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_USERS;
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_USERS ?? []);
+    const normalized = all.map(normalizeTradeStatus);
+    // No page params = full local list (internal callers); with params, one page.
+    return page ? slicePage(normalized, page).items : normalized;
   },
 
   getUserById(userId: string): UserProfile | undefined {
@@ -482,7 +405,7 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_CUSTOM_GROUPS;
+    return isLive ? [] : (demoData()?.INITIAL_CUSTOM_GROUPS ?? []);
   },
 
   createCustomGroup(name: string, description?: string, initialMemberIds: string[] = []): CustomUserGroup {
@@ -537,16 +460,19 @@ export const storageService = {
   },
 
   // Posts logic
-  getPosts(): Post[] {
+  getPosts(page?: PageParams): Post[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_POSTS : STORAGE_KEYS.POSTS;
+    let all: Post[] | null = null;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
+      if (raw) all = JSON.parse(raw);
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_POSTS;
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_POSTS ?? []);
+    // No page params = full local list (internal callers); with params, one page.
+    return page ? slicePage(all, page).items : all;
   },
 
   createPost(newPostData: Omit<Post, 'id' | 'createdAt' | 'likes' | 'commentsCount'>): Post {
@@ -635,7 +561,7 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_COMMENTS;
+    return isLive ? [] : (demoData()?.INITIAL_COMMENTS ?? []);
   },
 
   getCommentsForPost(postId: string): PostComment[] {
@@ -706,16 +632,19 @@ export const storageService = {
   },
 
   // Jobs logic
-  getJobs(): JobListing[] {
+  getJobs(page?: PageParams): JobListing[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_JOBS : STORAGE_KEYS.JOBS;
+    let all: JobListing[] | null = null;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
+      if (raw) all = JSON.parse(raw);
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_JOBS;
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_JOBS ?? []);
+    // No page params = full local list (internal callers); with params, one page.
+    return page ? slicePage(all, page).items : all;
   },
 
   createJob(jobData: Omit<JobListing, 'id' | 'createdAt' | 'applicationsCount'>): JobListing {
@@ -763,16 +692,19 @@ export const storageService = {
     return undefined;
   },
 
-  getCourses(): CourseListing[] {
+  getCourses(page?: PageParams): CourseListing[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_COURSES : STORAGE_KEYS.COURSES;
+    let all: CourseListing[] | null = null;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
+      if (raw) all = JSON.parse(raw);
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_COURSES;
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_COURSES ?? []);
+    // No page params = full local list (internal callers); with params, one page.
+    return page ? slicePage(all, page).items : all;
   },
 
   createCourse(courseData: Omit<CourseListing, 'id' | 'createdAt'>): CourseListing {
@@ -811,16 +743,19 @@ export const storageService = {
   },
 
   // Marketplace logic
-  getMarketplaceItems(): MarketplaceItem[] {
+  getMarketplaceItems(page?: PageParams): MarketplaceItem[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_MARKETPLACE : STORAGE_KEYS.MARKETPLACE;
+    let all: MarketplaceItem[] | null = null;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
+      if (raw) all = JSON.parse(raw);
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_MARKETPLACE;
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_MARKETPLACE ?? []);
+    // No page params = full local list (internal callers); with params, one page.
+    return page ? slicePage(all, page).items : all;
   },
 
   createMarketplaceItem(itemData: Omit<MarketplaceItem, 'id' | 'createdAt'>): MarketplaceItem {
@@ -885,16 +820,19 @@ export const storageService = {
   },
 
   // Stolen Gear Alerts
-  getStolenAlerts(): StolenGearAlert[] {
+  getStolenAlerts(page?: PageParams): StolenGearAlert[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_STOLEN_ALERTS : STORAGE_KEYS.STOLEN_ALERTS;
+    let all: StolenGearAlert[] | null = null;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
+      if (raw) all = JSON.parse(raw);
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_STOLEN_ALERTS;
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_STOLEN_ALERTS ?? []);
+    // No page params = full local list (internal callers); with params, one page.
+    return page ? slicePage(all, page).items : all;
   },
 
   createStolenAlert(data: Omit<StolenGearAlert, 'id' | 'status' | 'sightingsCount'>): StolenGearAlert {
@@ -951,22 +889,25 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_CONVERSATIONS;
+    return isLive ? [] : (demoData()?.INITIAL_CONVERSATIONS ?? []);
   },
 
-  getMessages(conversationId: string): ChatMessage[] {
+  getMessages(conversationId: string, page?: PageParams): ChatMessage[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_MESSAGES : STORAGE_KEYS.MESSAGES;
+    let all: ChatMessage[] | null = null;
     try {
       const raw = localStorage.getItem(key);
       if (raw) {
         const map = JSON.parse(raw);
-        return map[conversationId] || [];
+        all = map[conversationId] || [];
       }
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : (INITIAL_MESSAGES[conversationId] || []);
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_MESSAGES[conversationId] || []);
+    // With page params: latest page (offset counts back from newest).
+    return page ? sliceLatestPage(all, page, MESSAGES_PAGE_SIZE).items : all;
   },
 
   sendMessage(
@@ -985,7 +926,7 @@ export const storageService = {
         const raw = localStorage.getItem(msgsKey);
         if (raw) return JSON.parse(raw);
       } catch {}
-      return isLive ? {} : { ...INITIAL_MESSAGES };
+      return isLive ? {} : { ...(demoData()?.INITIAL_MESSAGES ?? {}) };
     })();
 
     const list = allMsgsMap[conversationId] || [];
@@ -1194,16 +1135,18 @@ export const storageService = {
   },
 
   resetToDefaultSeed(): void {
-    localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(INITIAL_CURRENT_USER));
-    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(INITIAL_USERS));
-    localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(INITIAL_POSTS));
-    localStorage.setItem(STORAGE_KEYS.COMMENTS, JSON.stringify(INITIAL_COMMENTS));
-    localStorage.setItem(STORAGE_KEYS.MARKETPLACE, JSON.stringify(INITIAL_MARKETPLACE));
-    localStorage.setItem(STORAGE_KEYS.STOLEN_ALERTS, JSON.stringify(INITIAL_STOLEN_ALERTS));
-    localStorage.setItem(STORAGE_KEYS.CONVERSATIONS, JSON.stringify(INITIAL_CONVERSATIONS));
-    localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(INITIAL_MESSAGES));
-    localStorage.setItem(STORAGE_KEYS.JOBS, JSON.stringify(INITIAL_JOBS));
-    localStorage.setItem(STORAGE_KEYS.CUSTOM_GROUPS, JSON.stringify(INITIAL_CUSTOM_GROUPS));
+    const seed = demoData();
+    if (!seed) return; // live builds have no seed data to reset to
+    localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(seed.INITIAL_CURRENT_USER));
+    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(seed.INITIAL_USERS));
+    localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(seed.INITIAL_POSTS));
+    localStorage.setItem(STORAGE_KEYS.COMMENTS, JSON.stringify(seed.INITIAL_COMMENTS));
+    localStorage.setItem(STORAGE_KEYS.MARKETPLACE, JSON.stringify(seed.INITIAL_MARKETPLACE));
+    localStorage.setItem(STORAGE_KEYS.STOLEN_ALERTS, JSON.stringify(seed.INITIAL_STOLEN_ALERTS));
+    localStorage.setItem(STORAGE_KEYS.CONVERSATIONS, JSON.stringify(seed.INITIAL_CONVERSATIONS));
+    localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(seed.INITIAL_MESSAGES));
+    localStorage.setItem(STORAGE_KEYS.JOBS, JSON.stringify(seed.INITIAL_JOBS));
+    localStorage.setItem(STORAGE_KEYS.CUSTOM_GROUPS, JSON.stringify(seed.INITIAL_CUSTOM_GROUPS));
     localStorage.setItem('crafted_last_sync_timestamp', 'Just now (Fresh Seed)');
     notifyStoreChange();
   },
@@ -1248,85 +1191,16 @@ export const storageService = {
   },
 
   setLiveCache(posts?: Post[], jobs?: JobListing[], items?: MarketplaceItem[]): void {
-    if (posts) localStorage.setItem(STORAGE_KEYS.LIVE_POSTS, JSON.stringify(posts));
-    if (jobs) localStorage.setItem(STORAGE_KEYS.LIVE_JOBS, JSON.stringify(jobs));
-    if (items) localStorage.setItem(STORAGE_KEYS.LIVE_MARKETPLACE, JSON.stringify(items));
+    // Cache only the first page — later pages are fetched on demand.
+    if (posts) localStorage.setItem(STORAGE_KEYS.LIVE_POSTS, JSON.stringify(posts.slice(0, DEFAULT_PAGE_SIZE)));
+    if (jobs) localStorage.setItem(STORAGE_KEYS.LIVE_JOBS, JSON.stringify(jobs.slice(0, DEFAULT_PAGE_SIZE)));
+    if (items) localStorage.setItem(STORAGE_KEYS.LIVE_MARKETPLACE, JSON.stringify(items.slice(0, DEFAULT_PAGE_SIZE)));
     notifyStoreChange();
   },
 
   async syncWithSupabase(): Promise<{ success: boolean; syncedAt: string; message: string }> {
     const { supabaseService } = await import('./supabaseService');
     return supabaseService.syncAllWithSupabase();
-  },
-
-  getSolasLogEntries(userId?: string): SolasLogEntry[] {
-    const isLive = this.getAppMode() === 'live';
-    const key = isLive ? STORAGE_KEYS.LIVE_LOGBOOK : STORAGE_KEYS.SOLAS_LOGBOOK;
-    try {
-      const raw = localStorage.getItem(key);
-      const entries: SolasLogEntry[] = raw ? JSON.parse(raw) : (isLive ? [] : INITIAL_SOLAS_LOG_ENTRIES);
-      if (userId) {
-        return entries.filter((e) => e.userId === userId);
-      }
-      return entries;
-    } catch (e) {
-      console.error(e);
-      return isLive ? [] : INITIAL_SOLAS_LOG_ENTRIES;
-    }
-  },
-
-  addSolasLogEntry(entry: Omit<SolasLogEntry, 'id'>): SolasLogEntry {
-    const isLive = this.getAppMode() === 'live';
-    const key = isLive ? STORAGE_KEYS.LIVE_LOGBOOK : STORAGE_KEYS.SOLAS_LOGBOOK;
-    const entries = this.getSolasLogEntries();
-    const newEntry: SolasLogEntry = {
-      ...entry,
-      id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-    };
-    const updated = [newEntry, ...entries];
-    localStorage.setItem(key, JSON.stringify(updated));
-    notifyStoreChange();
-    return newEntry;
-  },
-
-  deleteSolasLogEntry(id: string): void {
-    const isLive = this.getAppMode() === 'live';
-    const key = isLive ? STORAGE_KEYS.LIVE_LOGBOOK : STORAGE_KEYS.SOLAS_LOGBOOK;
-    const entries = this.getSolasLogEntries().filter((e) => e.id !== id);
-    localStorage.setItem(key, JSON.stringify(entries));
-    notifyStoreChange();
-  },
-
-  getSolasCheckedCompetencies(userId?: string): string[] {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEYS.SOLAS_COMPETENCIES);
-      if (raw) return JSON.parse(raw);
-    } catch (e) {
-      console.error(e);
-    }
-    return [
-      'p1_safepass',
-      'p1_tools',
-      'p1_manual',
-      'p2_firstfix',
-      'p2_cables',
-      'p2_regs',
-      'p3_theory',
-      'p3_math',
-      'p4_3phase',
-      'p4_containment',
-      'p5_automation',
-      'p6_is10101',
-    ];
-  },
-
-  toggleSolasCompetency(userId: string, competencyId: string): string[] {
-    const checked = this.getSolasCheckedCompetencies(userId);
-    const exists = checked.includes(competencyId);
-    const updated = exists ? checked.filter((id) => id !== competencyId) : [...checked, competencyId];
-    localStorage.setItem(STORAGE_KEYS.SOLAS_COMPETENCIES, JSON.stringify(updated));
-    notifyStoreChange();
-    return updated;
   },
 
   advanceApprenticePhase(userId: string, nextPhase: number): UserProfile {

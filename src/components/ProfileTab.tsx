@@ -34,7 +34,8 @@ import {
   ThumbsUp,
 } from 'lucide-react';
 import { UserProfile, PortfolioProject, WorkHistoryItem, GeoLocation, CustomUserGroup } from '../types';
-import { storageService, compressImageFile } from '../services/storage';
+import { storageService } from '../services/storage';
+import { uploadImageFile } from '../services/mediaUpload';
 import { supabaseService } from '../services/supabaseService';
 import { authService } from '../services/authService';
 import { auditDatabaseIntegrity } from '../utils/calculations';
@@ -43,7 +44,11 @@ import { EditGeneralProfileModal } from './EditGeneralProfileModal';
 import { EditDigitalCvModal } from './EditDigitalCvModal';
 import { ManageCertificationsModal } from './ManageCertificationsModal';
 import { AdCreatorModal } from './AdCreatorModal';
-import { SolasLogbookModal } from './SolasLogbookModal';
+import { CvPortfolioSection } from './CvPortfolioSection';
+import { AccountDeletionCard } from './AccountDeletionCard';
+import { useCountryPack } from '../context/CountryContext';
+import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatusLabel } from '../config/countries';
+import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
 
 interface ProfileTabProps {
   currentUser: UserProfile;
@@ -70,6 +75,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   locationMethodDesc = '',
   onLogout,
 }) => {
+  const pack = useCountryPack();
   const { isDark, theme, toggleTheme, setTheme } = useTheme();
   const [user, setUser] = useState<UserProfile>(currentUser);
 
@@ -85,7 +91,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     });
     return () => unsubscribe();
   }, []);
-  const [activeSubTab, setActiveSubTab] = useState<'portfolio' | 'cv' | 'credentials' | 'groups' | 'settings'>('portfolio');
+  const [activeSubTab, setActiveSubTab] = useState<'portfolio' | 'cv' | 'credentials' | 'groups' | 'settings'>('cv');
   const [showAddProjectModal, setShowAddProjectModal] = useState(false);
   const [showNewGroupModal, setShowNewGroupModal] = useState(false);
   const [customGroups, setCustomGroups] = useState<CustomUserGroup[]>(storageService.getCustomGroups());
@@ -94,7 +100,6 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const [showEditGeneralModal, setShowEditGeneralModal] = useState(false);
   const [showEditCvModal, setShowEditCvModal] = useState(false);
   const [showManageCertsModal, setShowManageCertsModal] = useState(false);
-  const [showSolasLogbookModal, setShowSolasLogbookModal] = useState(false);
 
   // Business Ad state
   const [showAdModal, setShowAdModal] = useState(false);
@@ -118,22 +123,23 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const [businessTier, setBusinessTier] = useState<'standard' | 'employer_pro' | 'manufacturer_showcase'>(user.businessTier || 'standard');
   const [trainingProviderCategory, setTrainingProviderCategory] = useState<'government_nonprofit' | 'etb' | 'technological_university' | 'private_provider'>(user.trainingProviderCategory || 'etb');
 
-  const isCompanyOrBusiness = user.accountType === 'business' || user.accountType === 'training_provider' || Boolean(user.businessCategory);
-  const isApprentice = !isCompanyOrBusiness && (
-    user.isApprentice === true ||
-    user.trade.includes('Apprentice') ||
-    (user.isApprentice !== false && user.apprenticePhase !== undefined && user.apprenticePhase > 0)
-  );
-  const isLogbookTrackingEnabled = isApprentice && user.trackSolasLogbook !== false;
+  const tradeStatus = tradeStatusOf(user);
+  const isCompanyOrBusiness = tradeStatus === 'employer_business' || user.accountType === 'training_provider';
+  const isApprentice = tradeStatus === 'apprentice';
 
   const handleSaveAccountType = () => {
-    const updated = {
+    const nextStatus = accountType === 'business' || accountType === 'training_provider'
+      ? 'employer_business'
+      : tradeStatus === 'employer_business'
+        ? 'experienced_tradesperson'
+        : tradeStatus;
+    const updated = applyTradeStatus({
       ...user,
       accountType,
       businessCategory: accountType === 'business' ? businessCategory : undefined,
       businessTier: accountType === 'business' ? businessTier : 'standard',
       trainingProviderCategory: accountType === 'training_provider' ? trainingProviderCategory : undefined,
-    };
+    }, nextStatus);
     setUser(updated);
     storageService.updateCurrentUser(updated);
     alert('Account type and profile persona successfully saved!');
@@ -151,12 +157,14 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     if (!files || files.length === 0) return;
 
     try {
-      const compressedDataUrl = await compressImageFile(files[0], 600, 0.8);
-      const updatedUser = { ...user, avatar: compressedDataUrl };
+      const uploaded = await uploadImageFile(files[0], { maxDimension: 600, quality: 0.8 });
+      const updatedUser = { ...user, avatar: uploaded.url };
       setUser(updatedUser);
       storageService.updateCurrentUser(updatedUser);
-    } catch (err) {
+      await supabaseService.upsertProfile(updatedUser);
+    } catch (err: any) {
       console.error('Avatar upload failed', err);
+      alert(err?.message || 'Avatar upload failed. Please try again.');
     }
   };
 
@@ -166,10 +174,11 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
     setIsCompressingProjectImg(true);
     try {
-      const compressedDataUrl = await compressImageFile(files[0], 1200, 0.75);
-      setProjectImages([compressedDataUrl]);
-    } catch (err) {
+      const uploaded = await uploadImageFile(files[0]);
+      setProjectImages([uploaded.url]);
+    } catch (err: any) {
       console.error(err);
+      alert(err?.message || 'Photo upload failed. Please try again.');
     } finally {
       setIsCompressingProjectImg(false);
     }
@@ -196,6 +205,10 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     const updatedUser = { ...user, portfolio: updatedPortfolio };
     setUser(updatedUser);
     storageService.updateCurrentUser(updatedUser);
+    void supabaseService.upsertProfile(updatedUser).catch((err) => {
+      console.error('Portfolio sync failed', err);
+      alert('Project saved on this device, but syncing it failed. Please check your connection.');
+    });
 
     setProjectTitle('');
     setProjectDesc('');
@@ -235,7 +248,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   return (
     <div className="pb-16 max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-4">
       {/* Top Banner */}
-      <div className={`rounded-3xl p-6 sm:p-8 border relative overflow-hidden shadow-xl ${
+      <div className={`rounded-3xl p-4 sm:p-8 border relative overflow-hidden shadow-xl ${
         isDark ? 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/40 border-slate-800' : 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-900 text-white border-slate-800'
       }`}>
         <div className="absolute right-4 top-1/2 -translate-y-1/2 opacity-10 hidden sm:block">
@@ -244,13 +257,13 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         <div className="relative z-10 space-y-3 max-w-2xl">
           <div className="inline-flex items-center space-x-2 bg-amber-500/20 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider">
             <Award className="w-3.5 h-3.5" />
-            <span>Irish Trade Credentials & Digital CV</span>
+            <span>{pack.adjective} Trade Credentials & Digital CV</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
             Tradesperson Profile
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Manage your verified Safe Pass, Solas logbook, trade qualifications, and portfolio projects.
+            Build your CV and portfolio: qualifications, tickets, experience and work photos for every trade.
           </p>
 
           <div className="pt-1">
@@ -332,7 +345,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               <span>•</span>
               <span className="flex items-center space-x-1">
                 <MapPin className="w-3 h-3 text-slate-400" />
-                <span>{user.location.town}, Co. {user.location.county}</span>
+                <span>{formatLocation(pack, user.location)}</span>
               </span>
               <span>•</span>
               <span>{user.yearsExperience} yrs on site</span>
@@ -342,10 +355,13 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
             {/* Badges bar */}
             <div className="flex items-center space-x-2 mt-2 flex-wrap gap-y-1.5">
+              <span className="inline-flex items-center space-x-1 bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
+                {tradeStatusLabel(pack, tradeStatus)}
+              </span>
               {user.hasSafePass && (
                 <span className="inline-flex items-center space-x-1 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                   <ShieldCheck className="w-3 h-3" />
-                  <span>Safe Pass Valid (Expires: {user.safePassExpiry})</span>
+                  <span>{(credentialById(pack, 'site_safety')?.shortLabel ?? '')} Valid (Expires: {user.safePassExpiry})</span>
                 </span>
               )}
 
@@ -358,7 +374,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               {user.hasCifBadge && (
                 <span className="inline-flex items-center space-x-1 bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                   <Award className="w-3 h-3" />
-                  <span>CIF Registered</span>
+                  <span>{(credentialById(pack, 'industry_body')?.description ?? '')}</span>
                 </span>
               )}
             </div>
@@ -428,7 +444,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             }`}
           >
             <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-            <span className="truncate">{user.location.town}, Co. {user.location.county}</span>
+            <span className="truncate">{formatLocation(pack, user.location)}</span>
           </div>
         </div>
       </div>
@@ -443,7 +459,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         >
           <button
             onClick={() => setActiveSubTab('portfolio')}
-            className={`flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
+            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
               activeSubTab === 'portfolio'
                 ? 'bg-amber-500 text-slate-950 shadow-sm'
                 : isDark
@@ -457,7 +473,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
           <button
             onClick={() => setActiveSubTab('cv')}
-            className={`flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
+            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
               activeSubTab === 'cv'
                 ? 'bg-amber-500 text-slate-950 shadow-sm'
                 : isDark
@@ -466,12 +482,12 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             }`}
           >
             <FileText className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Digital CV</span>
+            <span className="truncate">CV & Portfolio</span>
           </button>
 
           <button
             onClick={() => setActiveSubTab('credentials')}
-            className={`flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
+            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
               activeSubTab === 'credentials'
                 ? 'bg-amber-500 text-slate-950 shadow-sm'
                 : isDark
@@ -480,12 +496,12 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Certifications</span>
+            <span className="truncate">Status & Tickets</span>
           </button>
 
           <button
             onClick={() => setActiveSubTab('groups')}
-            className={`flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
+            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
               activeSubTab === 'groups'
                 ? 'bg-amber-500 text-slate-950 shadow-sm'
                 : isDark
@@ -499,7 +515,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
           <button
             onClick={() => setActiveSubTab('settings')}
-            className={`flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
+            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
               activeSubTab === 'settings'
                 ? 'bg-amber-500 text-slate-950 shadow-sm'
                 : isDark
@@ -563,45 +579,14 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         </div>
       )}
 
-      {/* SUBTAB 2: DIGITAL CV */}
+      {/* SUBTAB 2: CV & PORTFOLIO */}
       {activeSubTab === 'cv' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-              Verified On-Site Work History & Apprenticeship Log
-            </h3>
-            <button
-              onClick={() => setShowEditCvModal(true)}
-              className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer shadow-sm"
-            >
-              Edit Digital CV & History
-            </button>
-          </div>
-
-          <div
-            className={`rounded-2xl p-4 sm:p-5 border shadow-sm space-y-6 ${
-              isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
-            }`}
-          >
-            {user.workHistory.map((item, idx) => (
-              <div key={item.id} className="relative pl-6 pb-6 last:pb-0 border-l-2 border-amber-500/40">
-                <div className="absolute -left-2 top-0 w-3.5 h-3.5 rounded-full bg-amber-500 ring-4 ring-slate-900" />
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between text-xs">
-                  <h4 className={`font-bold text-sm ${isDark ? 'text-white' : 'text-slate-900'}`}>{item.role}</h4>
-                  <span className="text-amber-500 font-semibold">{item.period}</span>
-                </div>
-                <div className={`text-xs font-medium mt-0.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                  {item.company} • <span className={isDark ? 'text-slate-400' : 'text-slate-500'}>{item.location}</span>
-                </div>
-                <p className={`text-xs leading-relaxed mt-2 p-2.5 rounded-xl border ${
-                  isDark ? 'bg-slate-800/40 border-slate-800 text-slate-300' : 'bg-slate-50 border-slate-200 text-slate-600'
-                }`}>
-                  {item.summary}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
+        <CvPortfolioSection
+          profile={user}
+          isOwner
+          onEditCv={() => setShowEditCvModal(true)}
+          onAddProject={() => { setActiveSubTab('portfolio'); setShowAddProjectModal(true); }}
+        />
       )}
 
       {/* SUBTAB 3: CERTIFICATIONS */}
@@ -609,13 +594,13 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-              Irish Trade Cards & Site Safety Credentials
+              Trade Status, Cards & Site Safety Tickets
             </h3>
             <button
               onClick={() => setShowManageCertsModal(true)}
               className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer shadow-sm"
             >
-              Manage Certifications
+              Manage Status & Tickets
             </button>
           </div>
 
@@ -633,17 +618,17 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>Safe Pass Card (Site Safety)</h4>
+                  <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>{(credentialById(pack, 'site_safety')?.label ?? '')} Card (Site Safety)</h4>
                   <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
                     user.hasSafePass
                       ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
                       : 'bg-slate-800 text-slate-400 border border-slate-700'
                   }`}>
-                    {user.hasSafePass ? 'Valid' : 'Not Certified / Unselected'}
+                    {user.hasSafePass ? 'Listed' : 'Not listed (optional)'}
                   </span>
                 </div>
                 <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                  {user.hasSafePass ? `Verified Safe Pass (Expires: ${user.safePassExpiry || '2028-09-15'})` : 'Toggle on to display Safe Pass verified status on your posts & profile.'}
+                  {user.hasSafePass ? `Self-declared ${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} (expires: ${user.safePassExpiry || 'date not set'})` : `Optional — add ${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} if you hold it and want it on your profile.`}
                 </p>
               </div>
             </div>
@@ -652,10 +637,14 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               type="button"
               onClick={() => {
                 const nextHasSafePass = !user.hasSafePass;
+                const records = (user.credentialRecords ?? []).filter((r) => r.credentialId !== 'site_safety');
                 const updated: UserProfile = {
                   ...user,
                   hasSafePass: nextHasSafePass,
                   safePassExpiry: nextHasSafePass ? (user.safePassExpiry || '2028-09-15') : '',
+                  credentialRecords: nextHasSafePass
+                    ? [...records, { credentialId: 'site_safety', expiryDate: user.safePassExpiry || '2028-09-15' }]
+                    : records,
                 };
                 setUser(updated);
                 storageService.updateCurrentUser(updated);
@@ -668,118 +657,31 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               }`}
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>{user.hasSafePass ? 'Safe Pass Enabled ✓' : 'Enable Safe Pass'}</span>
+              <span>{user.hasSafePass ? `${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} Listed ✓` : `Add ${(credentialById(pack, 'site_safety')?.shortLabel ?? '')}`}</span>
             </button>
           </div>
 
-          {/* Trade Qualification & SOLAS Card */}
-          {isCompanyOrBusiness ? (
-            /* Companies / Employers: No apprentice logbook */
-            <div className={`p-4 rounded-2xl border flex items-center justify-between flex-wrap gap-3 ${isDark ? 'bg-slate-900 border-purple-500/30' : 'bg-purple-50 border-purple-200 shadow-sm'}`}>
-              <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center shrink-0">
-                  <Briefcase className="w-6 h-6" />
+          {/* Inclusive trade status card */}
+          <div className={`p-4 rounded-2xl border flex items-center justify-between flex-wrap gap-3 ${isDark ? 'bg-slate-900 border-amber-500/30' : 'bg-amber-50 border-amber-200 shadow-sm'}`}>
+            <div className="flex items-center space-x-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-500 flex items-center justify-center shrink-0">
+                <Award className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>{tradeStatusLabel(pack, tradeStatus)}</h4>
+                  <span className="bg-amber-500/20 text-amber-500 text-[10px] font-bold px-1.5 py-0.2 rounded border border-amber-500/30">Self-declared</span>
+                  {isApprentice && <span className="bg-sky-500/20 text-sky-500 text-[10px] font-bold px-1.5 py-0.2 rounded border border-sky-500/30">Phase {user.apprenticePhase || 1} · {user.trade}</span>}
                 </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>Registered Enterprise / Contractor Entity</h4>
-                    <span className="bg-purple-500/20 text-purple-400 text-[10px] font-bold px-1.5 py-0.2 rounded border border-purple-500/30">
-                      Company Account
-                    </span>
-                  </div>
-                  <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                    Active hiring contractor / subcontractor firm registered in Ireland.
-                  </p>
-                </div>
+                <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  {user.trade}{user.yearsExperience ? ` • ${user.yearsExperience} years experience` : ''}{user.trainedVia ? ` • Trained via ${user.trainedVia}` : ''}. Experience, skills, photos and references sit alongside any tickets on your CV.
+                </p>
               </div>
             </div>
-          ) : isApprentice ? (
-            /* Apprentice Profile: Apprentice Logbook Tracking is OPTIONAL */
-            <div className={`p-4 rounded-2xl border flex items-center justify-between flex-wrap gap-3 ${
-              isLogbookTrackingEnabled
-                ? isDark ? 'bg-slate-900 border-sky-500/50' : 'bg-sky-50 border-sky-300 shadow-sm'
-                : isDark ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200'
-            }`}>
-              <div className="flex items-center space-x-3">
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  isLogbookTrackingEnabled ? 'bg-sky-500/20 text-sky-400' : 'bg-slate-800 text-slate-400'
-                }`}>
-                  <BookOpen className="w-6 h-6" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>Apprentice Logbook Tracking</h4>
-                    <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
-                      isLogbookTrackingEnabled
-                        ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                        : isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-200 text-slate-600'
-                    }`}>
-                      {isLogbookTrackingEnabled ? 'Tracking Active (Phase ' + (user.apprenticePhase || 1) + ')' : 'Optional / Paused'}
-                    </span>
-                  </div>
-                  <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                    {isLogbookTrackingEnabled
-                      ? 'Record on-site hours, off-the-job training blocks & mentor sign-offs.'
-                      : 'Logbook tracking is optional for apprentices. Turn on if logging on-site hours for trade certification.'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const updated: UserProfile = {
-                      ...user,
-                      trackSolasLogbook: !isLogbookTrackingEnabled,
-                      apprenticePhase: user.apprenticePhase || 1,
-                    };
-                    setUser(updated);
-                    storageService.updateCurrentUser(updated);
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer border ${
-                    isLogbookTrackingEnabled
-                      ? isDark
-                        ? 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-                        : 'bg-slate-200 text-slate-700 border-slate-300 hover:bg-slate-300'
-                      : 'bg-emerald-600 text-white border-emerald-500 hover:bg-emerald-500 shadow-sm'
-                  }`}
-                >
-                  {isLogbookTrackingEnabled ? 'Disable (Optional)' : 'Enable Logbook'}
-                </button>
-
-                {isLogbookTrackingEnabled && (
-                  <button
-                    onClick={() => setShowSolasLogbookModal(true)}
-                    className="bg-sky-600 hover:bg-sky-500 text-white font-bold px-3.5 py-1.5 rounded-xl text-xs transition cursor-pointer shadow-sm flex items-center space-x-1.5"
-                  >
-                    <BookOpen className="w-3.5 h-3.5" />
-                    <span>Open Logbook</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : (
-            /* Qualified Tradesperson: No apprentice logbook */
-            <div className={`p-4 rounded-2xl border flex items-center justify-between flex-wrap gap-3 ${isDark ? 'bg-slate-900 border-amber-500/30' : 'bg-amber-50 border-amber-200 shadow-sm'}`}>
-              <div className="flex items-center space-x-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-500 flex items-center justify-center shrink-0">
-                  <Award className="w-6 h-6" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>Qualified Tradesperson Status</h4>
-                    <span className="bg-amber-500/20 text-amber-400 text-[10px] font-bold px-1.5 py-0.2 rounded border border-amber-500/30">
-                      National Craft Standards
-                    </span>
-                  </div>
-                  <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                    Fully Qualified {user.trade} • {user.yearsExperience} years on-site experience across Ireland.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
+            <button type="button" onClick={() => setActiveSubTab('cv')} className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3.5 py-1.5 rounded-xl text-xs transition cursor-pointer shadow-sm">
+              Open CV & Portfolio
+            </button>
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {user.hasSafePass && (
@@ -793,19 +695,19 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center space-x-2">
-                    <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>Safe Pass Card</h4>
+                    <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>{(credentialById(pack, 'site_safety')?.label ?? '')} Card</h4>
                     <span className="bg-emerald-500/20 text-emerald-500 text-[10px] font-bold px-1.5 py-0.2 rounded">
                       VALID
                     </span>
                   </div>
                   <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    Mandatory on-site health & safety awareness. Expires: <strong>{user.safePassExpiry || '2028-09-15'}</strong>
+                    Site safety awareness card, listed by you. Expires: <strong>{user.safePassExpiry || '2028-09-15'}</strong>
                   </p>
                 </div>
               </div>
             )}
 
-            {user.solasId && isApprentice && isLogbookTrackingEnabled && (
+            {user.solasId && isApprentice && (
               <div
                 className={`p-4 rounded-2xl border flex items-start space-x-3.5 ${
                   isDark ? 'bg-slate-900 border-sky-500/40' : 'bg-white border-sky-500/40 shadow-sm'
@@ -816,13 +718,13 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center space-x-2">
-                    <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>Trade Apprenticeship Log</h4>
+                    <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>Registered Apprentice</h4>
                     <span className="bg-sky-500/20 text-sky-500 text-[10px] font-bold px-1.5 py-0.2 rounded">
                       Phase {user.apprenticePhase || 1}
                     </span>
                   </div>
                   <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    Registered under National Apprenticeship Registry. ID: <strong>{user.solasId}</strong>
+                    Apprentice registration ID (private): <strong>{user.solasId}</strong>
                   </p>
                 </div>
               </div>
@@ -1058,12 +960,15 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               <button
                 type="button"
                 onClick={onLogout}
-                className="bg-red-600 hover:bg-red-500 text-white font-bold px-4 py-2 rounded-xl text-xs transition cursor-pointer shadow-sm shrink-0"
+                className="bg-red-600 hover:bg-red-500 text-white font-bold px-4 py-2 rounded-xl text-xs transition cursor-pointer shadow-sm shrink-0 min-h-[44px]"
               >
                 Sign Out / Switch Account
               </button>
             </div>
           )}
+
+          {/* PRIVACY / TERMS / ACCOUNT DELETION (store requirement) */}
+          <AccountDeletionCard isDark={isDark} onDeleted={() => onLogout?.()} />
 
           {/* THEME & APPEARANCE SELECTOR: Fulfilling user request for Light Theme */}
           <div
@@ -1137,7 +1042,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   <span>Automatic GPS Geolocation & Radius</span>
                 </h3>
                 <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Current town: <strong>{currentLocation.town}, Co. {currentLocation.county}</strong> •{' '}
+                  Current town: <strong>{formatLocation(pack, currentLocation)}</strong> •{' '}
                   <span className={`font-semibold ${isGpsAuto ? 'text-emerald-400' : 'text-amber-500'}`}>
                     {isGpsAuto ? 'Auto-Detected (Active)' : 'Manually Set'}
                   </span>
@@ -1183,7 +1088,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 <span>Account Persona & Business Profile Type</span>
               </h3>
               <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Choose between a Personal trade profile (Apprentice / Qualified) or a Business profile (Contractor / Employer or Tool & Material Manufacturer).
+                Choose a personal trade profile — apprentice, qualified, experienced, self-taught, labourer, retired — or a business profile.
               </p>
             </div>
 
@@ -1202,7 +1107,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 >
                   <span className="font-bold text-xs">Personal Profile</span>
                   <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    Apprentice, Qualified Tradesperson, or Sole Trader
+                    Apprentice, qualified, experienced, self-taught, labourer or retired
                   </span>
                 </button>
 
@@ -1236,7 +1141,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 >
                   <span className="font-bold text-xs">Training Provider</span>
                   <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    ETB, Technological University, SOLAS, or Private Provider
+                    {(credentialById(pack, 'apprenticeship_authority')?.shortLabel ?? '')}, college, university, or private provider
                   </span>
                 </button>
               </div>
@@ -1268,8 +1173,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                       }`}
                     >
                       <option value="standard">Standard Business Profile (Free)</option>
-                      <option value="employer_pro">Employer Pro Subscription (€19.99/mo)</option>
-                      <option value="manufacturer_showcase">Tool & Material Manufacturer Showcase (€49.99/mo)</option>
+                      <option value="employer_pro">Employer Pro Subscription ({formatMoney(pack, 19.99)}/mo)</option>
+                      <option value="manufacturer_showcase">Tool & Material Manufacturer Showcase ({formatMoney(pack, 49.99)}/mo)</option>
                     </select>
                   </div>
                 </div>
@@ -1286,10 +1191,10 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                         isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
                       }`}
                     >
-                      <option value="government_nonprofit">Government Non-Profit Agency (SOLAS - Free)</option>
+                      <option value="government_nonprofit">Government Non-Profit Agency ({(credentialById(pack, 'apprenticeship_authority')?.shortLabel ?? '')} - Free)</option>
                       <option value="etb">ETB / Education and Training Board (Free)</option>
                       <option value="technological_university">Technological University / College (Free)</option>
-                      <option value="private_provider">Private Certified Training Provider (Paid Monthly)</option>
+                      <option value="private_provider">Private Training Provider (Paid Monthly)</option>
                     </select>
                   </div>
                   <div className="text-[11px] text-amber-400/90 bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-xl">
@@ -1321,7 +1226,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   <span>Business Feed Advertisements Manager</span>
                 </h3>
                 <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  As a registered business profile, you can purchase and instantly broadcast sponsored advertisements, special tool offers, or recruitment drives directly to the All-Ireland Trade Feed.
+                  As a registered business profile, you can purchase and instantly broadcast sponsored advertisements, special tool offers, or recruitment drives directly to the {pack.copy.allCountry} Trade Feed.
                 </p>
               </div>
 
@@ -1331,7 +1236,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 className="bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md flex items-center space-x-2"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>Create & Purchase Sponsored Feed Ad (€49)</span>
+                <span>Create & Purchase Sponsored Feed Ad ({formatMoney(pack, 49)})</span>
               </button>
             </div>
           )}
@@ -1361,11 +1266,11 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 <div>
                   <div className="text-xs font-bold text-amber-500">Apprentice Sponsor</div>
                   <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                    €29 <span className="text-xs font-normal text-slate-400">/ month</span>
+                    {formatMoney(pack, 29)} <span className="text-xs font-normal text-slate-400">/ month</span>
                   </div>
                   <ul className={`text-[11px] space-y-1 mt-2.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                     <li>• Direct apprentice applicant reviews</li>
-                    <li>• Verified Employer Gold Checkmark</li>
+                    <li>• Employer Pro badge</li>
                     <li>• 3 featured job slots per month</li>
                   </ul>
                 </div>
@@ -1380,7 +1285,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   }
                   className="mt-4 w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2 rounded-xl text-xs transition cursor-pointer shadow-sm"
                 >
-                  Upgrade via Stripe (€29/mo)
+                  Upgrade via Stripe ({formatMoney(pack, 29)}/mo)
                 </button>
               </div>
 
@@ -1397,12 +1302,12 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                     </span>
                   </div>
                   <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                    €79 <span className="text-xs font-normal text-slate-400">/ month</span>
+                    {formatMoney(pack, 79)} <span className="text-xs font-normal text-slate-400">/ month</span>
                   </div>
                   <ul className={`text-[11px] space-y-1 mt-2.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                     <li>• Priority placement on Classifieds & Feed</li>
                     <li>• Subcontractor dispatch & team accounts</li>
-                    <li>• Instant 50km Stolen Gear radar broadcasts</li>
+                    <li>• Instant {formatDistance(pack, 50)} Stolen Gear radar broadcasts</li>
                   </ul>
                 </div>
                 <button
@@ -1416,7 +1321,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   }
                   className="mt-4 w-full bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-bold py-2 rounded-xl text-xs transition cursor-pointer shadow-md"
                 >
-                  Upgrade via Stripe (€79/mo)
+                  Upgrade via Stripe ({formatMoney(pack, 79)}/mo)
                 </button>
               </div>
             </div>
@@ -1484,7 +1389,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
       {/* Modal: Create Custom Site Crew Group */}
       {showNewGroupModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             className={`border rounded-3xl max-w-md w-full p-5 shadow-2xl relative ${
               isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -1558,7 +1463,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
       {/* Modal: Add Portfolio Project */}
       {showAddProjectModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             className={`border rounded-2xl max-w-lg w-full p-5 shadow-2xl relative ${
               isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -1593,7 +1498,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold mb-1">
-                  Location (Irish Town / County)
+                  Location ({pack.adjective} Town / {pack.regionLabel})
                 </label>
                 <input
                   type="text"
@@ -1613,7 +1518,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="Describe containment, equipment, test results, certifications, or materials used..."
+                  placeholder="Describe the work, materials used, and finish..."
                   value={projectDesc}
                   onChange={(e) => setProjectDesc(e.target.value)}
                   className={`w-full border rounded-xl p-3 text-xs focus:outline-none focus:border-amber-500 leading-relaxed ${
@@ -1716,12 +1621,6 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         }}
       />
 
-      <SolasLogbookModal
-        isOpen={showSolasLogbookModal}
-        onClose={() => setShowSolasLogbookModal(false)}
-        user={user}
-        onUserUpdate={(updated) => setUser(updated)}
-      />
     </div>
   );
 };

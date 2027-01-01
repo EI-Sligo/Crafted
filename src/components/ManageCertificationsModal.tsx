@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
 import { X, Award, Plus, Trash2, ShieldCheck } from 'lucide-react';
-import { UserProfile } from '../types';
+import { TradeStatus, UserProfile } from '../types';
 import { storageService } from '../services/storage';
 import { useTheme } from '../context/ThemeContext';
+import { useCountryPack } from '../context/CountryContext';
+import { credentialById, tradeStatusLabel, tradeStatusOptions } from '../config/countries';
+import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
+import { supabaseService } from '../services/supabaseService';
 
 interface ManageCertificationsModalProps {
   isOpen: boolean;
@@ -17,24 +21,18 @@ export const ManageCertificationsModal: React.FC<ManageCertificationsModalProps>
   user,
   onSave,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
   const [hasSafePass, setHasSafePass] = useState(user.hasSafePass);
   const [safePassExpiry, setSafePassExpiry] = useState(user.safePassExpiry || '2028-09-15');
   const [solasId, setSolasId] = useState(user.solasId || '');
   const [apprenticePhase, setApprenticePhase] = useState(user.apprenticePhase || 1);
-  const isCompany = user.accountType === 'business' || Boolean(user.businessCategory);
-  const [isApprentice, setIsApprentice] = useState(
-    !isCompany && (
-      user.isApprentice === true ||
-      user.trade.includes('Apprentice') ||
-      (user.isApprentice !== false && user.apprenticePhase !== undefined && user.apprenticePhase > 0)
-    )
-  );
-  const [trackSolasLogbook, setTrackSolasLogbook] = useState(
-    user.trackSolasLogbook !== false
-  );
+  const [tradeStatus, setTradeStatus] = useState<TradeStatus>(tradeStatusOf(user));
+  const [yearsExperience, setYearsExperience] = useState<number>(user.yearsExperience || 0);
+  const [trainedVia, setTrainedVia] = useState(user.trainedVia || '');
+  const isApprentice = tradeStatus === 'apprentice';
   const [certifications, setCertifications] = useState<string[]>(
-    user.certifications || ['Safe Pass', 'Manual Handling', 'Abrasive Wheels', 'MEWP IPAF']
+    user.certifications || []
   );
   const [newCert, setNewCert] = useState('');
 
@@ -54,29 +52,44 @@ export const ManageCertificationsModal: React.FC<ManageCertificationsModalProps>
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const updated: UserProfile = {
+    const keptRecords = (user.credentialRecords ?? []).filter(
+      (r) => r.credentialId !== 'site_safety' && r.credentialId !== 'custom',
+    );
+    const updated: UserProfile = applyTradeStatus({
       ...user,
+      yearsExperience: Math.max(0, Number(yearsExperience) || 0),
+      trainedVia: trainedVia.trim() || undefined,
       hasSafePass,
       safePassExpiry,
-      isApprentice: isCompany ? false : isApprentice,
-      apprenticePhase: !isCompany && isApprentice ? apprenticePhase : undefined,
-      trackSolasLogbook: !isCompany && isApprentice ? trackSolasLogbook : false,
-      solasId: !isCompany && isApprentice ? solasId.trim() : undefined,
+      credentialRecords: [
+        ...keptRecords,
+        ...(hasSafePass ? [{ credentialId: 'site_safety', expiryDate: safePassExpiry }] : []),
+        ...certifications
+          .filter((c) => c.toLowerCase() !== (credentialById(pack, 'site_safety')?.label ?? '').toLowerCase())
+          .map((c) => {
+            const match = pack.credentials.find(
+              (cred) => cred.label.toLowerCase() === c.toLowerCase() || (cred.legacyValue ?? '').toLowerCase() === c.toLowerCase(),
+            );
+            return match ? { credentialId: match.id } : { credentialId: 'custom', label: c };
+          }),
+      ],
+      apprenticePhase: isApprentice ? apprenticePhase : user.apprenticePhase,
+      solasId: isApprentice ? solasId.trim() || undefined : user.solasId,
       certifications,
-    };
+    }, tradeStatus);
     storageService.updateCurrentUser(updated);
+    supabaseService.upsertProfile(updated).catch(() => undefined);
     onSave(updated);
     onClose();
-    alert('Certifications & Trade Cards successfully updated!');
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className={`border rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[92vh] flex flex-col ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
         <div className="flex items-center justify-between pb-3 border-b border-slate-700/40 mb-3">
           <h3 className="text-base font-black flex items-center space-x-2">
             <Award className="w-5 h-5 text-amber-500" />
-            <span>Manage Certifications & Trade Tickets</span>
+            <span>Trade Status, Certifications & Tickets</span>
           </h3>
           <button onClick={onClose} className="text-slate-400 hover:text-white p-1 cursor-pointer rounded-lg">
             <X className="w-5 h-5" />
@@ -95,12 +108,12 @@ export const ManageCertificationsModal: React.FC<ManageCertificationsModalProps>
                 className="w-4 h-4 rounded border-slate-700 text-amber-500 focus:ring-amber-500"
               />
               <label htmlFor="modal-safepass" className="font-bold text-xs cursor-pointer">
-                Safe Pass Card Valid
+                {(credentialById(pack, 'site_safety')?.label ?? '')} card (optional to list)
               </label>
             </div>
             {hasSafePass && (
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Safe Pass Expiry Date</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{(credentialById(pack, 'site_safety')?.shortLabel ?? '')} Expiry Date</label>
                 <input
                   type="date"
                   value={safePassExpiry}
@@ -111,106 +124,56 @@ export const ManageCertificationsModal: React.FC<ManageCertificationsModalProps>
             )}
           </div>
 
-          {/* Trade Status: Qualified Craftsperson vs Trade Apprentice (hidden for companies) */}
-          {!isCompany && (
-            <div className={`p-3.5 rounded-2xl border space-y-3 ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
-              <div className="flex items-center justify-between">
-                <label className="font-bold text-xs">Trade Qualification & Status</label>
-                <span className="text-[10px] text-amber-500 font-semibold">
-                  {isApprentice ? 'Apprentice Profile' : 'Qualified Tradesperson'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setIsApprentice(false)}
-                  className={`p-2.5 rounded-xl border font-bold text-center cursor-pointer transition ${
-                    !isApprentice
-                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
-                      : isDark
-                      ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
-                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  Qualified Craftsperson
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsApprentice(true)}
-                  className={`p-2.5 rounded-xl border font-bold text-center cursor-pointer transition ${
-                    isApprentice
-                      ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
-                      : isDark
-                      ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
-                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  Trade Apprentice
-                </button>
-              </div>
-
-              {isApprentice && (
-                <div className="pt-2 border-t border-slate-700/30 space-y-3">
-                  {/* Optional Logbook Tracking Toggle */}
-                  <div className={`flex items-center justify-between p-2.5 rounded-xl border ${
-                    isDark ? 'bg-slate-900/60 border-slate-700/60' : 'bg-white border-slate-200'
-                  }`}>
-                    <div>
-                      <div className="font-bold text-xs">Track Apprentice Logbook</div>
-                      <div className="text-[10px] text-slate-400">Optional for apprentices. Turn off if not logging hours.</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setTrackSolasLogbook(!trackSolasLogbook)}
-                      className={`px-3 py-1 rounded-xl text-xs font-bold cursor-pointer transition ${
-                        trackSolasLogbook
-                          ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                          : isDark ? 'bg-slate-700 text-slate-300' : 'bg-slate-200 text-slate-700'
-                      }`}
-                    >
-                      {trackSolasLogbook ? 'Tracking On' : 'Tracking Off (Optional)'}
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">Current Apprentice Phase</label>
-                      <select
-                        value={apprenticePhase}
-                        onChange={(e) => setApprenticePhase(Number(e.target.value))}
-                        className={`w-full border rounded-xl px-3 py-1.5 text-xs ${
-                          isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
-                        }`}
-                      >
-                        {[1, 2, 3, 4, 5, 6, 7].map((num) => (
-                          <option key={num} value={num}>Phase {num}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-slate-400 mb-1">Apprentice Registration ID</label>
-                      <input
-                        type="text"
-                        placeholder="APP-IE-XXXXXX"
-                        value={solasId}
-                        onChange={(e) => setSolasId(e.target.value)}
-                        className={`w-full border rounded-xl px-3 py-1.5 text-xs font-mono ${
-                          isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
-                        }`}
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
+          {/* Inclusive trade status: certification is optional, experience counts */}
+          <div className={`p-3.5 rounded-2xl border space-y-3 ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <label className="font-bold text-xs" htmlFor="trade-status">Trade status</label>
+              <span className="text-[10px] text-amber-500 font-semibold">{tradeStatusLabel(pack, tradeStatus)} · self-declared</span>
             </div>
-          )}
+            <select
+              id="trade-status"
+              value={tradeStatus}
+              onChange={(e) => setTradeStatus(e.target.value as TradeStatus)}
+              className={`min-h-[44px] w-full border rounded-xl px-3 py-2 text-xs ${isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'}`}
+            >
+              {tradeStatusOptions(pack).map((status) => (
+                <option key={status.id} value={status.id}>{status.label}</option>
+              ))}
+            </select>
+            <p className="text-[11px] text-slate-400">
+              {tradeStatusOptions(pack).find((status) => status.id === tradeStatus)?.description}. Every status gets full access to posts, jobs, marketplace, CV and stolen-gear alerts.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1" htmlFor="status-years">Years of experience</label>
+                <input id="status-years" type="number" min="0" max="70" value={yearsExperience} onChange={(e) => setYearsExperience(Math.max(0, Number(e.target.value) || 0))} className={`min-h-[44px] w-full border rounded-xl px-3 py-2 text-xs ${isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'}`} />
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1" htmlFor="status-trained-via">Trained via (optional)</label>
+                <input id="status-trained-via" type="text" placeholder={pack.trainedViaPlaceholder} value={trainedVia} onChange={(e) => setTrainedVia(e.target.value)} className={`min-h-[44px] w-full border rounded-xl px-3 py-2 text-xs ${isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'}`} />
+              </div>
+            </div>
+            {isApprentice && (
+              <div className="pt-2 border-t border-slate-700/30 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">{pack.apprenticeStageLabel}</label>
+                  <select value={apprenticePhase} onChange={(e) => setApprenticePhase(Number(e.target.value))} className={`min-h-[44px] w-full border rounded-xl px-3 py-2 text-xs ${isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'}`}>
+                    {pack.apprenticeStages.map((stage) => <option key={stage.value} value={stage.value}>{stage.label}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">Apprentice registration ID (optional, private)</label>
+                  <input type="text" placeholder="Registration ID" value={solasId} onChange={(e) => setSolasId(e.target.value)} className={`min-h-[44px] w-full border rounded-xl px-3 py-2 text-xs font-mono ${isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'}`} />
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Custom Certifications Manager */}
           <div className={`p-3.5 rounded-2xl border space-y-2.5 ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
             <label className="block text-xs font-bold flex items-center space-x-1.5">
               <Award className="w-4 h-4 text-amber-500" />
-              <span>Additional Site Tickets & Qualifications (Manual Handling, IPAF, RECI, etc.)</span>
+              <span>Optional site tickets & qualifications</span>
             </label>
 
             <div className="flex items-center space-x-2">
@@ -261,7 +224,7 @@ export const ManageCertificationsModal: React.FC<ManageCertificationsModalProps>
               Cancel
             </button>
             <button type="submit" className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-5 py-2 rounded-xl text-xs transition cursor-pointer shadow-md">
-              Save Certifications
+              Save status & tickets
             </button>
           </div>
         </form>

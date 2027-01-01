@@ -8,8 +8,6 @@ import {
   ShieldCheck,
   Send,
   MapPin,
-  ChevronLeft,
-  ChevronRight,
   Sparkles,
   Clock,
   AlertCircle,
@@ -29,12 +27,21 @@ import {
   Building2,
   UserPlus,
 } from 'lucide-react';
-import { Post, PostComment, TradeType, UserProfile, GeoLocation, GENERATION_APPRENTICESHIP_SECTORS } from '../types';
-import { storageService, compressImageFile, validateAndProcessVideoFile } from '../services/storage';
+import { Post, PostComment, TradeStatus, TradeType, UserProfile, GeoLocation, GENERATION_APPRENTICESHIP_SECTORS } from '../types';
+import { storageService } from '../services/storage';
+import { uploadImageFile, uploadVideoFile } from '../services/mediaUpload';
+import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
+import { LoadMoreButton } from './LoadMoreButton';
 import { supabaseService } from '../services/supabaseService';
 import { calculateHaversineDistanceKm, matchesTradeFilter } from '../utils/calculations';
 import { useTheme } from '../context/ThemeContext';
-import { IRISH_LOCATIONS } from '../data/seedData';
+import { EmptyState } from './EmptyState';
+import { IRISH_LOCATIONS } from '../data/locations';
+import { useCountryPack } from '../context/CountryContext';
+import { credentialById, credentialShortLabel, formatMoney, formatDistance, formatLocation, tradeStatusLabel, tradeStatusOptions, tradeStatusShortLabel } from '../config/countries';
+import { matchesTradeStatusFilter, tradeStatusOf } from '../utils/tradeStatus';
+import { AVAILABILITY_LABELS, migrateLegacyCredentials } from '../utils/cv';
+import { PickerSheet, PickerField, SelectedChips, tradePickerGroups, flatPickerGroup } from './PickerSheet';
 
 interface FeedTabProps {
   currentUser: UserProfile;
@@ -43,52 +50,13 @@ interface FeedTabProps {
   onOpenConversation?: (conversationId: string) => void;
 }
 
-const TRADE_FILTERS: Array<'All' | TradeType> = [
-  'All',
-  'Electrician',
-  'Plumber',
-  'Carpentry & Joinery',
-  'Brick & Stonelaying',
-  'Plastering & Drylining',
-  'Painting & Decorating',
-  'Roofing & Cladding',
-  'Refrigeration & Air Conditioning',
-  'Electrical Instrumentation',
-  'Instrumentation',
-  'Electronic Security Systems',
-  'Mechanical Automation and Maintenance Fitting (MAMF)',
-  'Metal Fabrication & Welding',
-  'Toolmaking',
-  'Pipefitting',
-  'Engineering Services Maintenance',
-  'OEM Engineering',
-  'Manufacturing Engineering',
-  'Polymer Processing',
-  'Motor Mechanics',
-  'Heavy Vehicle Mechanics',
-  'Vehicle Body Repairs',
-  'Agricultural Mechanics',
-  'Construction Plant Fitting',
-  'Scaffolding',
-  'Wood Manufacturing & Finishing',
-  'Civil Engineering',
-  'Geo-drilling',
-  'Logistics Associate',
-  'Network Engineer',
-  'Cybersecurity',
-  'Telecommunications Field Technician',
-  'Arboriculture',
-  'Apprentice (Phase 1-3)',
-  'Apprentice (Phase 4-7)',
-  'General Contractor',
-];
-
 export const FeedTab: React.FC<FeedTabProps> = ({
   currentUser,
   currentLocation,
   onOpenUserProfile,
   onOpenConversation,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
   const [activeMainTab, setActiveMainTab] = useState<'feed' | 'people'>('feed');
 
@@ -96,9 +64,14 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   const [peopleSearchQuery, setPeopleSearchQuery] = useState('');
   const [peopleSelectedTrade, setPeopleSelectedTrade] = useState('All');
   const [peopleSelectedCounty, setPeopleSelectedCounty] = useState('All');
-  const [peopleSelectedRole, setPeopleSelectedRole] = useState<'all' | 'apprentice' | 'qualified' | 'business'>('all');
+  const [peopleSelectedRole, setPeopleSelectedRole] = useState<'all' | TradeStatus>('all');
+  const [peopleMinExperience, setPeopleMinExperience] = useState<number>(0);
+  const [peopleSelectedCredential, setPeopleSelectedCredential] = useState('All');
+  const [peopleSelectedAvailability, setPeopleSelectedAvailability] = useState('All');
   const [peopleList, setPeopleList] = useState<UserProfile[]>([]);
   const [isLoadingPeople, setIsLoadingPeople] = useState(false);
+  const [hasMorePeople, setHasMorePeople] = useState(false);
+  const [isLoadingMorePeople, setIsLoadingMorePeople] = useState(false);
   const [followingMap, setFollowingMap] = useState<Record<string, boolean>>(() => {
     const map: Record<string, boolean> = {};
     if (Array.isArray(currentUser.followingUserIds)) {
@@ -110,13 +83,32 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   const fetchPeople = async (query = peopleSearchQuery) => {
     setIsLoadingPeople(true);
     try {
-      const results = await supabaseService.searchProfiles(query);
-      setPeopleList(results);
+      const page = await supabaseService.searchProfilesPage(query, { limit: DEFAULT_PAGE_SIZE, offset: 0 });
+      setPeopleList(page.items);
+      setHasMorePeople(page.hasMore);
     } catch (e) {
       console.error('Failed to search people:', e);
-      setPeopleList(storageService.getUsers());
+      setPeopleList(storageService.getUsers({ limit: DEFAULT_PAGE_SIZE, offset: 0 }));
+      setHasMorePeople(false);
     } finally {
       setIsLoadingPeople(false);
+    }
+  };
+
+  const loadMorePeople = async () => {
+    if (isLoadingMorePeople || !hasMorePeople) return;
+    setIsLoadingMorePeople(true);
+    try {
+      const page = await supabaseService.searchProfilesPage(peopleSearchQuery, {
+        limit: DEFAULT_PAGE_SIZE,
+        offset: peopleList.length,
+      });
+      setPeopleList((prev) => appendPage(prev, page.items));
+      setHasMorePeople(page.hasMore);
+    } catch (e) {
+      console.error('Failed to load more people:', e);
+    } finally {
+      setIsLoadingMorePeople(false);
     }
   };
 
@@ -143,19 +135,24 @@ export const FeedTab: React.FC<FeedTabProps> = ({
 
   const filteredPeople = peopleList.filter((p) => {
     if (p.id === currentUser.id) return false;
-    if (peopleSelectedTrade !== 'All' && !matchesTradeFilter(peopleSelectedTrade, p.trade)) return false;
+    if (
+      peopleSelectedTrade !== 'All' &&
+      !matchesTradeFilter(peopleSelectedTrade, p.trade) &&
+      !(p.secondaryTrades ?? []).some((t) => matchesTradeFilter(peopleSelectedTrade, t))
+    ) return false;
+    if (
+      peopleSelectedCredential !== 'All' &&
+      !migrateLegacyCredentials(p, pack).some((r) => r.credentialId === peopleSelectedCredential)
+    ) return false;
+    if (peopleSelectedAvailability !== 'All' && (p.availability ?? 'not_specified') !== peopleSelectedAvailability) return false;
     if (peopleSelectedCounty !== 'All' && p.location?.county !== peopleSelectedCounty) return false;
-    if (peopleSelectedRole === 'apprentice') {
-      if (p.accountType === 'business' || !p.isApprentice) return false;
-    } else if (peopleSelectedRole === 'qualified') {
-      if (p.accountType === 'business' || p.isApprentice) return false;
-    } else if (peopleSelectedRole === 'business') {
-      if (p.accountType !== 'business') return false;
-    }
+    if (!matchesTradeStatusFilter(p, peopleSelectedRole, peopleMinExperience)) return false;
     return true;
   });
 
-  const [posts, setPosts] = useState<Post[]>(storageService.getPosts());
+  const [posts, setPosts] = useState<Post[]>(storageService.getPosts({ limit: DEFAULT_PAGE_SIZE, offset: 0 }));
+  const [hasMorePosts, setHasMorePosts] = useState(false);
+  const [isLoadingMorePosts, setIsLoadingMorePosts] = useState(false);
   const [offlineStatus, setOfflineStatus] = useState(storageService.getCachedPostsWithStatus());
   const [selectedTrades, setSelectedTrades] = useState<string[]>(['All']);
   const [feedMode, setFeedMode] = useState<'all' | 'following'>('all');
@@ -164,16 +161,8 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   const [expandedCommentsPostId, setExpandedCommentsPostId] = useState<string | null>(null);
   const [commentInputs, setCommentInputs] = useState<{ [postId: string]: string }>({});
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [showFiltersExpanded, setShowFiltersExpanded] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-
-  const [showAllTradesModal, setShowAllTradesModal] = useState(false);
-  const [tradeSearchQuery, setTradeSearchQuery] = useState('');
-  const [isDragging, setIsDragging] = useState(false);
-  const dragStartX = useRef(0);
-  const dragScrollLeft = useRef(0);
-
-  const tradeScrollRef = useRef<HTMLDivElement>(null);
+  const [picker, setPicker] = useState<null | 'feedTrades' | 'peopleTrade' | 'peopleCounty' | 'peopleCredential' | 'postTrade'>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
@@ -181,9 +170,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newContent, setNewContent] = useState('');
   const [newTradeTag, setNewTradeTag] = useState<TradeType>(currentUser.trade);
-  const [newUserLevel, setNewUserLevel] = useState<string>(
-    currentUser.accountType === 'business' ? 'Employer / Contractor' : 'Qualified Tradesperson'
-  );
+  const [newUserLevel, setNewUserLevel] = useState<string>(tradeStatusLabel(pack, tradeStatusOf(currentUser)));
   const [selectedMediaType, setSelectedMediaType] = useState<'image' | 'video' | 'none'>('none');
   const [mediaUrls, setMediaUrls] = useState<string[]>([]);
   const [videoDuration, setVideoDuration] = useState<number | undefined>(undefined);
@@ -212,7 +199,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   };
 
   const handleDeleteComment = async (commentId: string) => {
-    await (supabaseService as any).deleteComment(commentId);
+    await supabaseService.deleteComment(commentId);
     refreshPosts();
   };
 
@@ -231,17 +218,35 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   const refreshPosts = () => {
     storageService.updateSyncTimestamp();
     const status = storageService.getCachedPostsWithStatus();
-    setPosts(status.posts);
+    // Cache holds the first page only; Load more re-fetches from there.
+    const firstPage = status.posts.slice(0, DEFAULT_PAGE_SIZE);
+    setPosts(firstPage);
+    setHasMorePosts(firstPage.length >= DEFAULT_PAGE_SIZE);
     setOfflineStatus(status);
+  };
+
+  const loadMorePosts = async () => {
+    if (isLoadingMorePosts || !hasMorePosts) return;
+    setIsLoadingMorePosts(true);
+    try {
+      const page = await supabaseService.getPostsPage({ limit: DEFAULT_PAGE_SIZE, offset: posts.length });
+      setPosts((prev) => appendPage(prev, page.items));
+      setHasMorePosts(page.hasMore);
+    } catch (e) {
+      console.error('Failed to load more posts:', e);
+    } finally {
+      setIsLoadingMorePosts(false);
+    }
   };
 
   useEffect(() => {
     let isMounted = true;
     supabaseService
-      .getPosts()
-      .then((remotePosts) => {
-        if (isMounted && remotePosts) {
-          setPosts(remotePosts);
+      .getPostsPage({ limit: DEFAULT_PAGE_SIZE, offset: 0 })
+      .then((page) => {
+        if (isMounted && page) {
+          setPosts(page.items);
+          setHasMorePosts(page.hasMore);
           setOfflineStatus(storageService.getCachedPostsWithStatus());
         }
       })
@@ -292,53 +297,6 @@ export const FeedTab: React.FC<FeedTabProps> = ({
     setTouchStartY(0);
   };
 
-  const scrollTrades = (direction: 'left' | 'right') => {
-    if (!tradeScrollRef.current) return;
-    const amount = direction === 'left' ? -240 : 240;
-    tradeScrollRef.current.scrollBy({ left: amount, behavior: 'smooth' });
-  };
-
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (!tradeScrollRef.current) return;
-    setIsDragging(true);
-    dragStartX.current = e.pageX - tradeScrollRef.current.offsetLeft;
-    dragScrollLeft.current = tradeScrollRef.current.scrollLeft;
-  };
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDragging || !tradeScrollRef.current) return;
-    e.preventDefault();
-    const x = e.pageX - tradeScrollRef.current.offsetLeft;
-    const walk = (x - dragStartX.current) * 1.5;
-    tradeScrollRef.current.scrollLeft = dragScrollLeft.current - walk;
-  };
-
-  const handleMouseUpOrLeave = () => {
-    setIsDragging(false);
-  };
-
-  const handleWheel = (e: React.WheelEvent) => {
-    if (!tradeScrollRef.current) return;
-    if (e.deltaY !== 0) {
-      tradeScrollRef.current.scrollLeft += e.deltaY;
-    }
-  };
-
-  const handleToggleTrade = (trade: string) => {
-    if (trade === 'All') {
-      setSelectedTrades(['All']);
-      return;
-    }
-    setSelectedTrades((prev) => {
-      const withoutAll = prev.filter((t) => t !== 'All');
-      if (withoutAll.includes(trade)) {
-        const next = withoutAll.filter((t) => t !== trade);
-        return next.length === 0 ? ['All'] : next;
-      } else {
-        return [...withoutAll, trade];
-      }
-    });
-  };
 
   const filteredPosts = posts.filter((post) => {
     if (feedMode === 'following') {
@@ -402,28 +360,24 @@ export const FeedTab: React.FC<FeedTabProps> = ({
       const isVideo = file.type.startsWith('video');
 
       if (isVideo) {
-        const result = await validateAndProcessVideoFile(file);
-        if (!result.isValid) {
-          setMediaError(result.error || 'Video duration exceeds 30-second limit.');
-          return;
-        }
+        setMediaStatusMsg('Uploading video\u2026');
+        const result = await uploadVideoFile(file);
         setSelectedMediaType('video');
-        setMediaUrls([result.dataUrl]);
+        setMediaUrls([result.url]);
         setVideoDuration(result.durationSeconds);
-        setMediaStatusMsg(`Video verified: ${result.durationSeconds?.toFixed(1)}s`);
+        setMediaStatusMsg(`Video uploaded: ${result.durationSeconds?.toFixed(1)}s`);
       } else {
-        const originalSizeKb = Math.round(file.size / 1024);
-        const compressedDataUrl = await compressImageFile(file, 1200, 0.75);
-        const compressedSizeKb = Math.round((compressedDataUrl.length * 3) / 4 / 1024);
-
+        setMediaStatusMsg('Uploading photo\u2026');
+        const result = await uploadImageFile(file);
         setSelectedMediaType('image');
-        setMediaUrls([compressedDataUrl]);
+        setMediaUrls([result.url]);
         setVideoDuration(undefined);
-        setMediaStatusMsg(`Photo loaded: ${originalSizeKb}KB → ${compressedSizeKb}KB`);
+        setMediaStatusMsg('Photo uploaded and ready to post.');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      setMediaError('Failed to process media file.');
+      setMediaStatusMsg(null);
+      setMediaError(err?.message || 'Failed to upload media file. Please try again.');
     } finally {
       setIsProcessingMedia(false);
     }
@@ -520,7 +474,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             </div>
           )}
       {/* Top Banner */}
-      <div className={`rounded-3xl p-6 sm:p-8 border relative overflow-hidden shadow-xl ${
+      <div className={`rounded-3xl p-4 sm:p-8 border relative overflow-hidden shadow-xl ${
         isDark ? 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/40 border-slate-800' : 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-900 text-white border-slate-800'
       }`}>
         <div className="absolute right-4 top-1/2 -translate-y-1/2 opacity-10 hidden sm:block">
@@ -529,13 +483,13 @@ export const FeedTab: React.FC<FeedTabProps> = ({
         <div className="relative z-10 space-y-3 max-w-2xl">
           <div className="inline-flex items-center space-x-2 bg-amber-500/20 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Irish Trades Community & Site Feed</span>
+            <span>{pack.copy.community}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
             Site Feed & Updates
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Real-time updates, photos, and site notes from qualified tradespeople across Ireland.
+            Real-time updates, photos, and site notes from tradespeople {pack.copy.acrossCountry}.
           </p>
 
           <div className="pt-1">
@@ -607,8 +561,8 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             </button>
 
             <button
-              onClick={() => setShowFiltersExpanded(!showFiltersExpanded)}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition flex items-center space-x-1 cursor-pointer ${
+              onClick={() => setPicker('feedTrades')}
+              className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-bold transition flex items-center space-x-1 cursor-pointer ${
                 !selectedTrades.includes('All')
                   ? 'bg-amber-500 text-slate-950 border-amber-500'
                   : isDark ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-200 text-slate-700'
@@ -629,233 +583,55 @@ export const FeedTab: React.FC<FeedTabProps> = ({
           </div>
         </div>
 
-        {/* Expandable Trade Filter Multi-Select Pill Bar */}
-        {showFiltersExpanded && (
-          <div className={`pt-2 border-t space-y-2 animate-fadeIn ${isDark ? 'border-slate-800/80' : 'border-slate-100'}`}>
-            <div className="flex items-center justify-between text-[11px]">
-              <span className={`font-bold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                Select multiple trades to filter simultaneously:
-              </span>
-              <button
-                onClick={() => setSelectedTrades(['All'])}
-                className="text-amber-500 font-semibold hover:underline cursor-pointer"
-              >
-                Reset Trades
-              </button>
-            </div>
-
-            <div className="relative flex items-center">
-              <button
-                type="button"
-                onClick={() => scrollTrades('left')}
-                className={`p-1 rounded-xl border transition shrink-0 z-10 cursor-pointer mr-1 ${
-                  isDark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-700 border-slate-200'
-                }`}
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-
-              <div
-                ref={tradeScrollRef}
-                onWheel={handleWheel}
-                onMouseDown={handleMouseDown}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUpOrLeave}
-                onMouseLeave={handleMouseUpOrLeave}
-                className={`flex-1 flex items-center space-x-1.5 overflow-x-auto py-1 scroll-smooth select-none no-scrollbar scrollbar-none touch-pan-x overscroll-x-contain ${
-                  isDragging ? 'cursor-grabbing' : 'cursor-grab'
-                }`}
-              >
-                {TRADE_FILTERS.map((trade) => {
-                  const isChosen = selectedTrades.includes(trade) || (trade === 'All' && selectedTrades.includes('All'));
-                  return (
-                    <button
-                      key={trade}
-                      onClick={() => handleToggleTrade(trade)}
-                      className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold transition cursor-pointer whitespace-nowrap flex items-center space-x-1 ${
-                        isChosen
-                          ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                          : isDark
-                          ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700/60'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-                      }`}
-                    >
-                      <span>{trade}</span>
-                      {isChosen && trade !== 'All' && <Check className="w-3 h-3 stroke-[3]" />}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => scrollTrades('right')}
-                className={`p-1 rounded-xl border transition shrink-0 z-10 cursor-pointer ml-1 ${
-                  isDark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-700 border-slate-200'
-                }`}
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-
         {!selectedTrades.includes('All') && (
-          <div className={`flex items-center justify-between pt-2 border-t ${isDark ? 'border-slate-800/80' : 'border-slate-100'} text-xs`}>
-            <span className={`flex items-center space-x-1.5 flex-wrap ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-              <span>Active multi-trade filter:</span>
-              <strong className="text-amber-500 font-bold bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/30">
-                {selectedTrades.join(', ')}
-              </strong>
-            </span>
+          <div className={`flex items-start justify-between gap-2 pt-2 border-t ${isDark ? 'border-slate-800/80' : 'border-slate-100'} text-xs`}>
+            <SelectedChips
+              values={selectedTrades}
+              onRemove={(t) => {
+                const next = selectedTrades.filter((x) => x !== t);
+                setSelectedTrades(next.length ? next : ['All']);
+              }}
+            />
             <button
               onClick={() => setSelectedTrades(['All'])}
-              className="text-slate-400 hover:text-amber-500 font-semibold cursor-pointer flex items-center space-x-1 shrink-0"
+              className="min-h-[44px] text-slate-400 hover:text-amber-500 font-semibold cursor-pointer flex items-center space-x-1 shrink-0 px-1"
             >
               <X className="w-3.5 h-3.5" />
-              <span>Clear Filter</span>
+              <span>Clear</span>
             </button>
           </div>
         )}
       </div>
 
-      {/* MODAL: SEE ALL TRADES ORGANIZED BY SOLAS SECTORS */}
-      {showAllTradesModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
-          <div
-            className={`border rounded-3xl max-w-xl w-full p-5 shadow-2xl relative max-h-[90vh] flex flex-col overflow-hidden ${
-              isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
-            }`}
-          >
-            <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
-              <div>
-                <h3 className={`text-base font-black ${isDark ? 'text-white' : 'text-slate-900'} flex items-center space-x-2`}>
-                  <span>Generation Apprenticeship Trades (Multi-Select)</span>
-                  <span className="text-[10px] bg-amber-500/20 text-amber-500 font-bold px-2 py-0.5 rounded">
-                    National Framework
-                  </span>
-                </h3>
-                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Select multiple trades to filter site activity and questions simultaneously
-                </p>
-              </div>
-              <button
-                onClick={() => setShowAllTradesModal(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="pt-3">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="Search Electrician, Plumber, Carpentry, Welding..."
-                  value={tradeSearchQuery}
-                  onChange={(e) => setTradeSearchQuery(e.target.value)}
-                  className={`w-full border rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
-                    isDark ? 'bg-slate-800 border-slate-700 text-white placeholder-slate-400' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
-                  }`}
-                />
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto py-3 space-y-4 pr-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedTrades(['All']);
-                  setShowAllTradesModal(false);
-                }}
-                className={`w-full text-left p-3 rounded-xl border text-xs font-bold transition cursor-pointer flex items-center justify-between ${
-                  selectedTrades.includes('All')
-                    ? 'bg-amber-500 text-slate-950 font-black'
-                    : isDark ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white' : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-900'
-                }`}
-              >
-                <span>All Trades (Show Everything)</span>
-                {selectedTrades.includes('All') && <Check className="w-4 h-4" />}
-              </button>
-
-              {GENERATION_APPRENTICESHIP_SECTORS.map((sector) => {
-                const matchingTrades = sector.trades.filter((t) =>
-                  tradeSearchQuery.trim()
-                    ? t.toLowerCase().includes(tradeSearchQuery.toLowerCase())
-                    : true
-                );
-
-                if (matchingTrades.length === 0) return null;
-
-                return (
-                  <div key={sector.sector} className="space-y-1.5">
-                    <h4 className="text-xs font-bold text-amber-500 uppercase tracking-wider">
-                      {sector.sector}
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {matchingTrades.map((t) => {
-                        const isChosen = selectedTrades.includes(t);
-                        return (
-                          <button
-                            key={t}
-                            type="button"
-                            onClick={() => handleToggleTrade(t)}
-                            className={`text-left p-2.5 rounded-xl border text-xs transition cursor-pointer flex items-center justify-between ${
-                              isChosen
-                                ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                                : isDark
-                                ? 'bg-slate-800/70 hover:bg-slate-800 border-slate-700 text-slate-200'
-                                : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
-                            }`}
-                          >
-                            <span className="truncate">{t}</span>
-                            {isChosen && <Check className="w-3.5 h-3.5 shrink-0 ml-1 font-bold" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <div className={`pt-3 border-t flex justify-end ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
-              <button
-                onClick={() => setShowAllTradesModal(false)}
-                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs cursor-pointer"
-              >
-                Apply Filters ({selectedTrades.includes('All') ? 'All' : selectedTrades.length} selected)
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
+      <PickerSheet
+        open={picker === 'feedTrades'}
+        onClose={() => setPicker(null)}
+        title="Filter by trade"
+        subtitle="Pick one or more trades. Nothing selected shows everything."
+        groups={tradePickerGroups()}
+        selected={selectedTrades.filter((t) => t !== 'All')}
+        multi
+        searchPlaceholder="Search trades…"
+        clearLabel="Show all"
+        onApply={(values) => setSelectedTrades(values.length ? values : ['All'])}
+      />
 
       {/* Post List */}
       <div className="space-y-4">
         {filteredPosts.length === 0 ? (
-          <div
-            className={`rounded-2xl p-8 text-center space-y-2 border ${
-              isDark ? 'bg-slate-900 border-slate-800 text-slate-400' : 'bg-white border-slate-200 text-slate-600'
-            }`}
-          >
-            <p className="text-sm">
-              {feedMode === 'following'
-                ? "No posts from tradespeople you follow in this trade or radius."
-                : "No site updates found for selected trades."}
-            </p>
-            <button
-              onClick={() => {
-                setSelectedTrades(['All']);
-                setFeedMode('all');
-                setSelectedRadiusKm('all');
-              }}
-              className="text-amber-500 text-xs font-semibold hover:underline cursor-pointer"
-            >
-              Reset all filters
-            </button>
-          </div>
+          <EmptyState
+            title={posts.length === 0 ? 'No site updates yet' : 'Nothing matches those filters'}
+            description={posts.length === 0
+              ? `Crafted is just getting going around ${currentLocation.town}. Post the first site update, or invite your crew so the feed fills with people you know.`
+              : feedMode === 'following'
+                ? 'No posts from tradespeople you follow in this trade or radius. Widen the filters or find people near you.'
+                : 'No site updates found for the selected trades and radius.'}
+            actionLabel="Post the first update"
+            onAction={() => setShowCreateModal(true)}
+            secondaryLabel="Reset filters"
+            onSecondary={() => { setSelectedTrades(['All']); setFeedMode('all'); setSelectedRadiusKm('all'); setFeedKeywordSearch(''); }}
+            inviteUser={currentUser}
+          />
         ) : (
           filteredPosts.map((post) => {
             const distanceKm = calculateHaversineDistanceKm(
@@ -931,10 +707,10 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                         {post.hasSafePass && (
                           <span
                             className="inline-flex items-center space-x-0.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-1.5 py-0.2 rounded"
-                            title="Safe Pass Certified & Validated"
+                            title={`${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} listed by author`}
                           >
                             <ShieldCheck className="w-3 h-3" />
-                            <span>Safe Pass</span>
+                            <span>{(credentialById(pack, 'site_safety')?.shortLabel ?? '')}</span>
                           </span>
                         )}
                         {post.userPhase && (
@@ -956,7 +732,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                         <span className="flex items-center space-x-1">
                           <MapPin className="w-3 h-3 text-slate-400" />
                           <span>
-                            {post.location.town} ({distanceKm} km away)
+                            {post.location.town} ({formatDistance(pack, distanceKm)} away)
                           </span>
                         </span>
                       </div>
@@ -1231,6 +1007,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
           })
         )}
       </div>
+          <LoadMoreButton hasMore={hasMorePosts} loading={isLoadingMorePosts} onClick={loadMorePosts} label="Load more posts" />
         </>
       ) : (
         /* FIND TRADESPEOPLE DIRECTORY */
@@ -1246,7 +1023,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                 <Search className="w-4 h-4 text-amber-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="Search by trade, name, handle (@...), or Irish town..."
+                  placeholder="Search by trade, skill, ticket, name, or town..."
                   value={peopleSearchQuery}
                   onChange={(e) => setPeopleSearchQuery(e.target.value)}
                   onKeyDown={(e) => {
@@ -1293,84 +1070,119 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                 <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                   Trade Discipline
                 </label>
-                <select
-                  value={peopleSelectedTrade}
-                  onChange={(e) => setPeopleSelectedTrade(e.target.value)}
-                  className={`w-full text-xs py-1.5 px-2.5 rounded-xl border focus:outline-none focus:border-amber-500 cursor-pointer ${
-                    isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                  }`}
-                >
-                  <option value="All">All Trades & Disciplines</option>
-                  <option value="Electrical">Electrical / Electrician</option>
-                  <option value="Plumbing">Plumbing & Heating</option>
-                  <option value="Carpentry">Carpentry & Joinery</option>
-                  <option value="Bricklaying">Bricklaying / Masonry</option>
-                  <option value="Plastering">Plastering & Drylining</option>
-                  <option value="Painting">Painting & Decorating</option>
-                  <option value="Roofing">Roofing & Cladding</option>
-                  <option value="Mechanical">Mechanical Automation</option>
-                  <option value="Refrigeration">Refrigeration & AC</option>
-                  <option value="Scaffolding">Scaffolding</option>
-                  <option value="General Operative">General Operative</option>
-                </select>
+                <PickerField
+                  ariaLabel="Trade discipline"
+                  valueLabel={peopleSelectedTrade === 'All' ? 'All trades' : peopleSelectedTrade}
+                  onClick={() => setPicker('peopleTrade')}
+                />
               </div>
 
               <div>
                 <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                   Irish County
                 </label>
+                <PickerField
+                  ariaLabel="County"
+                  valueLabel={peopleSelectedCounty === 'All' ? pack.allRegionsLabel : peopleSelectedCounty}
+                  onClick={() => setPicker('peopleCounty')}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  Qualification / Ticket
+                </label>
+                <PickerField
+                  ariaLabel="Qualification or ticket"
+                  valueLabel={peopleSelectedCredential === 'All' ? 'Any ticket' : (credentialById(pack, peopleSelectedCredential)?.label ?? peopleSelectedCredential)}
+                  onClick={() => setPicker('peopleCredential')}
+                />
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  Availability
+                </label>
                 <select
-                  value={peopleSelectedCounty}
-                  onChange={(e) => setPeopleSelectedCounty(e.target.value)}
+                  value={peopleSelectedAvailability}
+                  onChange={(e) => setPeopleSelectedAvailability(e.target.value)}
                   className={`w-full text-xs py-1.5 px-2.5 rounded-xl border focus:outline-none focus:border-amber-500 cursor-pointer ${
                     isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                   }`}
                 >
-                  <option value="All">All 32 Irish Counties</option>
-                  {['Dublin', 'Cork', 'Galway', 'Limerick', 'Waterford', 'Kildare', 'Meath', 'Wicklow', 'Louth', 'Wexford', 'Kilkenny', 'Carlow', 'Laois', 'Offaly', 'Westmeath', 'Longford', 'Tipperary', 'Clare', 'Kerry', 'Mayo', 'Roscommon', 'Sligo', 'Leitrim', 'Donegal', 'Cavan', 'Monaghan'].map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
+                  <option value="All">Any availability</option>
+                  <option value="looking_for_work">{AVAILABILITY_LABELS.looking_for_work}</option>
+                  <option value="available_for_nixers">{AVAILABILITY_LABELS.available_for_nixers}</option>
+                  <option value="not_available">{AVAILABILITY_LABELS.not_available}</option>
                 </select>
               </div>
             </div>
 
-            {/* Role Filter Buttons */}
-            <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar pt-1">
-              {[
-                { id: 'all', label: 'All Roles' },
-                { id: 'apprentice', label: 'Apprentices' },
-                { id: 'qualified', label: 'Qualified' },
-                { id: 'business', label: 'Contractors / Co.' },
-              ].map((r) => (
-                <button
-                  key={r.id}
-                  onClick={() => setPeopleSelectedRole(r.id as any)}
-                  className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                    peopleSelectedRole === r.id
-                      ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                      : isDark
-                      ? 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'
-                  }`}
-                >
-                  {r.label}
-                </button>
-              ))}
+            {/* Status + experience filters (optional; default shows everyone) */}
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Trade status</label>
+                <select value={peopleSelectedRole} onChange={(e) => setPeopleSelectedRole(e.target.value as 'all' | TradeStatus)} className={`min-h-[44px] w-full text-xs py-2 px-2.5 rounded-xl border focus:outline-none focus:border-amber-500 cursor-pointer ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>
+                  <option value="all">All statuses</option>
+                  {tradeStatusOptions(pack).map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Experience</label>
+                <select value={peopleMinExperience} onChange={(e) => setPeopleMinExperience(Number(e.target.value))} className={`min-h-[44px] w-full text-xs py-2 px-2.5 rounded-xl border focus:outline-none focus:border-amber-500 cursor-pointer ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>
+                  <option value={0}>Any experience</option>
+                  <option value={2}>2+ years</option>
+                  <option value={5}>5+ years</option>
+                  <option value={10}>10+ years</option>
+                  <option value={20}>20+ years</option>
+                </select>
+              </div>
             </div>
           </div>
+
+          <PickerSheet
+            open={picker === 'peopleTrade'}
+            onClose={() => setPicker(null)}
+            title="Trade discipline"
+            groups={[{ options: [{ value: 'All', label: 'All trades & disciplines' }] }, ...tradePickerGroups()]}
+            selected={[peopleSelectedTrade]}
+            searchPlaceholder="Search trades…"
+            onApply={(v) => setPeopleSelectedTrade(v[0] ?? 'All')}
+          />
+          <PickerSheet
+            open={picker === 'peopleCounty'}
+            onClose={() => setPicker(null)}
+            title={pack.regionLabel}
+            groups={[{ options: [{ value: 'All', label: pack.allRegionsLabel }] }, ...flatPickerGroup([...new Set(pack.locations.map((l) => l.county))].sort())]}
+            selected={[peopleSelectedCounty]}
+            searchPlaceholder={`Search ${pack.regionLabel.toLowerCase()}s…`}
+            onApply={(v) => setPeopleSelectedCounty(v[0] ?? 'All')}
+          />
+          <PickerSheet
+            open={picker === 'peopleCredential'}
+            onClose={() => setPicker(null)}
+            title="Qualification / ticket"
+            groups={[{ options: [{ value: 'All', label: 'Any ticket' }, ...pack.credentials.map((c) => ({ value: c.id, label: c.label }))] }]}
+            selected={[peopleSelectedCredential]}
+            searchPlaceholder="Search tickets…"
+            onApply={(v) => setPeopleSelectedCredential(v[0] ?? 'All')}
+          />
 
           {/* Results Header */}
           <div className="flex items-center justify-between px-1">
             <span className={`text-xs font-bold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
               {filteredPeople.length} {filteredPeople.length === 1 ? 'Tradesperson' : 'Tradespeople'} Found
             </span>
-            {(peopleSelectedTrade !== 'All' || peopleSelectedCounty !== 'All' || peopleSelectedRole !== 'all' || peopleSearchQuery) && (
+            {(peopleSelectedTrade !== 'All' || peopleSelectedCounty !== 'All' || peopleSelectedRole !== 'all' || peopleMinExperience > 0 || peopleSelectedCredential !== 'All' || peopleSelectedAvailability !== 'All' || peopleSearchQuery) && (
               <button
                 onClick={() => {
                   setPeopleSearchQuery('');
                   setPeopleSelectedTrade('All');
                   setPeopleSelectedCounty('All');
-                  setPeopleSelectedRole('all');
+                  setPeopleSelectedRole('all'); setPeopleMinExperience(0);
+                  setPeopleSelectedCredential('All');
+                  setPeopleSelectedAvailability('All');
                   fetchPeople('');
                 }}
                 className="text-xs text-amber-500 hover:underline cursor-pointer font-semibold"
@@ -1385,21 +1197,18 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             <div className={`p-8 text-center rounded-2xl border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
               <div className="animate-spin text-2xl text-amber-500 mb-2">⚡</div>
               <p className={`text-xs font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Searching verified tradespeople across Ireland...
+                Searching tradespeople {pack.copy.acrossCountry}...
               </p>
             </div>
           ) : filteredPeople.length === 0 ? (
-            <div className={`p-8 text-center rounded-2xl border space-y-2 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-              <Users className="w-10 h-10 text-slate-500 mx-auto" />
-              <h4 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                No Tradespeople Found
-              </h4>
-              <p className={`text-xs max-w-sm mx-auto ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                {storageService.getAppMode() === 'live'
-                  ? 'No members matching this search are registered yet. Invite site colleagues to sign up and join your network!'
-                  : 'Try expanding your trade or county filters to view more profiles.'}
-              </p>
-            </div>
+            <EmptyState
+              title="No tradespeople found near you yet"
+              description="Try your county or trade filters — or be the reason the next person joins: invite site colleagues and your local network starts with your crew."
+              secondaryLabel="Show everyone"
+              onSecondary={() => { setPeopleSearchQuery(''); setPeopleSelectedTrade('All'); setPeopleSelectedCounty('All'); setPeopleSelectedRole('all'); setPeopleMinExperience(0); setPeopleSelectedCredential('All'); setPeopleSelectedAvailability('All'); }}
+              inviteUser={currentUser}
+              inviteContext={`Join me on Crafted — I'm building our ${currentLocation.county} trade network for jobs, tools and stolen-gear alerts.`}
+            />
           ) : (
             <div className="space-y-2.5">
               {filteredPeople.map((person) => {
@@ -1443,17 +1252,36 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                             </span>
                             {person.hasSafePass && (
                               <span
-                                title="Safe Pass Verified"
+                                title={`${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} listed`}
                                 className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 shrink-0"
                               >
                                 <ShieldCheck className="w-3 h-3 mr-0.5" />
-                                Safe Pass
+                                {(credentialById(pack, 'site_safety')?.shortLabel ?? '')}
                               </span>
                             )}
                           </div>
 
                           <div className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'} truncate`}>
                             @{person.handle} • <span className="font-semibold text-amber-500">{person.trade}</span>
+                            {(person.secondaryTrades ?? []).length > 0 && <span> + {(person.secondaryTrades ?? []).join(', ')}</span>}
+                          </div>
+                          {person.headline && (
+                            <div className={`text-xs truncate ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{person.headline}</div>
+                          )}
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                              {tradeStatusShortLabel(pack, tradeStatusOf(person))}
+                            </span>
+                            {person.availability && person.availability !== 'not_specified' && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                                {AVAILABILITY_LABELS[person.availability]}
+                              </span>
+                            )}
+                            {migrateLegacyCredentials(person, pack).slice(0, 4).map((r) => (
+                              <span key={r.credentialId + (r.label ?? '')} className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold border ${isDark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-700 border-slate-200'}`}>
+                                {r.credentialId === 'custom' ? r.label : credentialShortLabel(pack, r.credentialId)}
+                              </span>
+                            ))}
                           </div>
 
                           <div className="flex items-center space-x-2 mt-1 text-[11px] text-slate-400 flex-wrap gap-y-1">
@@ -1466,10 +1294,10 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                             <span>•</span>
                             <span>
                               {person.yearsExperience > 0
-                                ? `${person.yearsExperience} yrs on site`
-                                : person.isApprentice
+                                ? `${person.yearsExperience} yrs experience`
+                                : tradeStatusOf(person) === 'apprentice'
                                 ? `Apprentice (${person.apprenticePhase || 'Phase 1'})`
-                                : 'New to trade'}
+                                : tradeStatusLabel(pack, tradeStatusOf(person))}
                             </span>
                           </div>
                         </div>
@@ -1519,12 +1347,13 @@ export const FeedTab: React.FC<FeedTabProps> = ({
               })}
             </div>
           )}
+          <LoadMoreButton hasMore={hasMorePeople} loading={isLoadingMorePeople} onClick={loadMorePeople} label="Load more tradespeople" />
         </div>
       )}
 
       {/* Modal: Create Post */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             className={`border rounded-3xl max-w-lg w-full p-5 shadow-2xl relative max-h-[90vh] flex flex-col ${
               isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -1546,30 +1375,27 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             <form onSubmit={handleCreatePost} className="flex-1 overflow-y-auto py-3 space-y-3.5 pr-1 text-xs">
               <div>
                 <label className="block text-xs font-semibold mb-1">
-                  Tag Generation Apprenticeship Discipline
+                  Tag a trade
                 </label>
-                <select
-                  value={newTradeTag}
-                  onChange={(e) => setNewTradeTag(e.target.value as TradeType)}
-                  className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
-                    isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
-                  }`}
-                >
-                  {GENERATION_APPRENTICESHIP_SECTORS.map((sector) => (
-                    <optgroup key={sector.sector} label={sector.sector}>
-                      {sector.trades.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
+                <PickerField
+                  ariaLabel="Tag trade discipline"
+                  valueLabel={newTradeTag}
+                  onClick={() => setPicker('postTrade')}
+                />
+                <PickerSheet
+                  open={picker === 'postTrade'}
+                  onClose={() => setPicker(null)}
+                  title="Tag a trade"
+                  groups={tradePickerGroups()}
+                  selected={[newTradeTag]}
+                  searchPlaceholder="Search trades…"
+                  onApply={(v) => { if (v[0]) setNewTradeTag(v[0] as TradeType); }}
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold mb-1">
-                  User Level / Persona
+                  Your trade status
                 </label>
                 <select
                   value={newUserLevel}
@@ -1578,10 +1404,9 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                     isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
                   }`}
                 >
-                  <option value="Apprentice">Apprentice</option>
-                  <option value="Qualified Tradesperson">Qualified Tradesperson</option>
-                  <option value="Employer / Contractor">Employer / Contractor</option>
-                  <option value="Tool / Material Supplier">Tool / Material Supplier</option>
+                  {tradeStatusOptions(pack).map((status) => (
+                    <option key={status.id} value={status.label}>{status.label}</option>
+                  ))}
                 </select>
               </div>
 

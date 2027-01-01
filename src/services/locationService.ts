@@ -1,7 +1,8 @@
 import { GeoLocation } from '../types';
-import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/seedData';
+import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/locations';
 import { findClosestIrishLocation, LatLon } from '../utils/calculations';
 import { storageService } from './storage';
+import { Capacitor } from '@capacitor/core';
 
 export interface LocationDetectionResult {
   location: GeoLocation;
@@ -235,8 +236,10 @@ export async function autoDetectLocation(options?: {
 }): Promise<LocationDetectionResult> {
   const timeoutMs = options?.gpsTimeoutMs ?? 4500;
 
-  // 1. Try Hardware / Browser GPS if supported
-  if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+  // 1. Try hardware GPS: Capacitor plugin on native (proper OS permission
+  // flow), browser geolocation on web. Only reached after user opt-in or
+  // an explicit "detect my location" tap — see App.tsx.
+  if (Capacitor.isNativePlatform() || (typeof navigator !== 'undefined' && 'geolocation' in navigator)) {
     try {
       const position = await queryBrowserGeolocation(timeoutMs);
       const coords: LatLon = {
@@ -322,7 +325,27 @@ export async function autoDetectLocation(options?: {
  * Queries navigator.geolocation with two-pass attempt:
  * First attempts with low accuracy (fastest & works on desktop/Wi-Fi), then falls back if needed.
  */
+async function queryNativeGeolocation(timeoutMs: number): Promise<GeolocationPosition> {
+  const { Geolocation } = await import('@capacitor/geolocation');
+  let permission = await Geolocation.checkPermissions();
+  if (permission.location === 'prompt' || permission.location === 'prompt-with-rationale') {
+    permission = await Geolocation.requestPermissions();
+  }
+  if (permission.location !== 'granted' && permission.coarseLocation !== 'granted') {
+    throw new Error('Location permission denied');
+  }
+  const position = await Geolocation.getCurrentPosition({
+    enableHighAccuracy: true,
+    timeout: timeoutMs,
+    maximumAge: 120000,
+  });
+  return position as unknown as GeolocationPosition;
+}
+
 function queryBrowserGeolocation(timeoutMs: number): Promise<GeolocationPosition> {
+  if (Capacitor.isNativePlatform()) {
+    return queryNativeGeolocation(timeoutMs);
+  }
   return new Promise((resolve, reject) => {
     let resolved = false;
 

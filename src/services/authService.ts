@@ -1,9 +1,11 @@
-import { UserProfile } from '../types';
+import { GeoLocation, TradeStatus, TradeType, UserProfile } from '../types';
+import { applyTradeStatus, deriveTradeStatus, isTradeStatus } from '../utils/tradeStatus';
 import { storageService } from './storage';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import { supabaseService } from './supabaseService';
-import { IRISH_LOCATIONS } from '../data/seedData';
+import { IRISH_LOCATIONS } from '../data/locations';
 import { APP_CONFIG } from '../config/appConfig';
+import { getReferralSource, markOnboardingPending } from './onboarding';
 
 const STORAGE_KEY_AUTH_DEMO = 'crafted_auth_session_demo_v2';
 const STORAGE_KEY_AUTH_LIVE = 'crafted_auth_session_live_v2';
@@ -118,7 +120,7 @@ export const authService = {
               id: userId,
               name: userName,
               handle: `@${userName.toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
-              trade: data.user.user_metadata?.trade || 'Electrician',
+              trade: (data.user.user_metadata?.trade as TradeType) || 'General Contractor',
               accountType: data.user.user_metadata?.accountType === 'business' ? 'business' : 'personal',
               hasSafePass: Boolean(data.user.user_metadata?.hasSafePass ?? false),
               safePassExpiry: '',
@@ -126,20 +128,27 @@ export const authService = {
               avatar: data.user.user_metadata?.avatar || '',
               phone: data.user.user_metadata?.phone || '',
               email: data.user.email || email,
-              location: data.user.user_metadata?.location || IRISH_LOCATIONS[0],
+              location: (data.user.user_metadata?.location as GeoLocation) || IRISH_LOCATIONS[0],
               followingUserIds: [],
               followersCount: 0,
-              bio: data.user.user_metadata?.bio || 'Qualified Irish tradesperson active on site.',
+              bio: data.user.user_metadata?.bio || 'Tradesperson active on site.',
               yearsExperience: Number(data.user.user_metadata?.yearsExperience || 0),
               certifications: [],
               portfolio: [],
               workHistory: [],
               skills: [],
+              tradeStatus: isTradeStatus(data.user.user_metadata?.tradeStatus) ? data.user.user_metadata.tradeStatus : undefined,
+              trainedVia: data.user.user_metadata?.trainedVia || undefined,
               isApprentice: Boolean(data.user.user_metadata?.isApprentice),
               apprenticePhase: data.user.user_metadata?.apprenticePhase,
-              trackSolasLogbook: Boolean(data.user.user_metadata?.trackLogbook ?? true),
               solasId: data.user.user_metadata?.solasId,
+              userType: data.user.user_metadata?.userType,
+              countryCode: (data.user.user_metadata?.countryCode as UserProfile['countryCode']) || 'IE',
             };
+            profile = applyTradeStatus(profile, deriveTradeStatus(profile));
+            // Profile created from registration metadata (e.g. after email
+            // confirmation): first-run onboarding still applies.
+            if (data.user.user_metadata?.onboardingPending) markOnboardingPending(userId);
             await supabaseService.upsertProfile(profile);
           } else {
             // Sanitize any stale demo IDs from existing profiles
@@ -159,8 +168,8 @@ export const authService = {
 
           return { success: true, user: profile };
         }
-      } catch (err: any) {
-        return { success: false, error: err.message || 'Failed to authenticate with Supabase' };
+      } catch (err) {
+        return { success: false, error: err instanceof Error ? err.message : 'Failed to authenticate with Supabase' };
       }
     }
 
@@ -213,52 +222,67 @@ export const authService = {
       name: string;
       email: string;
       password?: string;
-      trade: any;
+      trade: TradeType;
       accountType: 'personal' | 'business';
-      businessCategory?: any;
+      businessCategory?: UserProfile['businessCategory'];
       phone: string;
-      location: any;
+      location: GeoLocation;
+      userType?: UserProfile['userType'];
+      tradeStatus?: TradeStatus;
+      trainedVia?: string;
+      apprenticePhase?: number;
+      yearsExperience?: number;
+      countryCode?: UserProfile['countryCode'];
     },
     mode?: 'demo' | 'live'
   ): Promise<UserProfile> {
     const activeMode = mode || storageService.getAppMode();
     storageService.setAppMode(activeMode);
-    const isApprentice = data.accountType !== 'business' && data.trade.includes('Apprentice');
+    const tradeStatus = deriveTradeStatus({
+      tradeStatus: data.tradeStatus,
+      accountType: data.accountType,
+      userType: data.userType,
+      trade: data.trade,
+      yearsExperience: data.yearsExperience,
+    });
+    const isApprentice = tradeStatus === 'apprentice';
     const userId = `usr_${Date.now()}`;
     const newUser: UserProfile = {
       id: userId,
       name: data.name,
       handle: `@${data.name.toLowerCase().replace(/\s+/g, '_')}`,
       trade: data.trade,
+      tradeStatus,
+      trainedVia: data.trainedVia,
+      testimonials: [],
       isApprentice,
-      apprenticePhase: isApprentice ? 1 : undefined,
-      trackSolasLogbook: isApprentice ? true : false,
+      apprenticePhase: isApprentice ? (data.apprenticePhase || 1) : undefined,
       avatar: '',
-      bio: `${data.name} - Verified ${
-        data.accountType === 'business' ? 'Business Enterprise' : 'Irish Tradesperson'
-      } specializing in ${data.trade}.`,
+      bio: `${data.name} — ${data.trade}.`,
       phone: data.phone || '',
       email: data.email,
       location: data.location,
       yearsExperience:
-        (data as any).yearsExperience !== undefined
-          ? Math.max(0, Number((data as any).yearsExperience))
+        data.yearsExperience !== undefined
+          ? Math.max(0, Number(data.yearsExperience))
           : isApprentice
           ? 1
           : 0,
       hasSafePass: false,
       safePassExpiry: '',
-      solasId: isApprentice ? `APP-IE-${Math.floor(100000 + Math.random() * 900000)}` : undefined,
+      solasId: undefined, // never fabricate an apprentice registration ID
       hasCifBadge: false, // granted only after verification
       portfolio: [],
       workHistory: [],
       certifications: [],
-      accountType: data.accountType,
-      businessCategory: data.businessCategory,
+      accountType: tradeStatus === 'employer_business' ? 'business' : 'personal',
+      businessCategory: tradeStatus === 'employer_business' ? data.businessCategory || 'contractor_employer' : undefined,
       businessTier: 'standard',
       premiumTier: 'none', // paid tiers come from Stripe webhook entitlements only
       followingUserIds: [],
       followersCount: 0,
+      userType: tradeStatus === 'employer_business' ? 'employer' : isApprentice ? 'apprentice' : 'tradesperson',
+      countryCode: data.countryCode || (data.location?.countryCode as UserProfile['countryCode']) || 'IE',
     };
 
     // Live mode: register with Supabase Auth. Errors surface to the caller
@@ -283,6 +307,14 @@ export const authService = {
             county: data.location?.county || 'Dublin',
             location: data.location,
             isApprentice,
+            tradeStatus: newUser.tradeStatus,
+            trainedVia: newUser.trainedVia,
+            yearsExperience: newUser.yearsExperience,
+            userType: newUser.userType,
+            apprenticePhase: newUser.apprenticePhase,
+            countryCode: newUser.countryCode,
+            onboardingPending: true,
+            referredBy: getReferralSource(),
           },
         },
       });
@@ -294,6 +326,7 @@ export const authService = {
         throw new Error('Account created — check your email to confirm your account, then sign in.');
       }
       await supabaseService.upsertProfile(newUser);
+      markOnboardingPending(newUser.id);
       storageService.updateCurrentUser(newUser);
       this.setSession({
         isAuthenticated: true,
@@ -305,6 +338,7 @@ export const authService = {
     }
 
     // Demo mode: local-only profile, no real credentials involved.
+    markOnboardingPending(newUser.id);
     storageService.updateCurrentUser(newUser);
     this.setSession({
       isAuthenticated: true,

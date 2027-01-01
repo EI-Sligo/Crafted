@@ -18,10 +18,13 @@ import {
   CheckCheck,
 } from 'lucide-react';
 import { GeoLocation, UserProfile } from '../types';
-import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/seedData';
+import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
 import { storageService } from '../services/storage';
 import { APP_CONFIG } from '../config/appConfig';
+import { useCountryPack } from '../context/CountryContext';
+import { formatDistance } from '../config/countries';
+import { tradeStatusOf } from '../utils/tradeStatus';
 
 interface NavbarProps {
   currentUser: UserProfile;
@@ -42,7 +45,6 @@ interface NavbarProps {
   onNavigateToProfile: () => void;
   onNavigateToMessages?: () => void;
   onNavigateToJobs?: () => void;
-  onOpenSolasLogbook?: () => void;
   onLogout: () => void;
 }
 
@@ -52,7 +54,7 @@ interface NotificationItem {
   desc: string;
   time: string;
   isRead: boolean;
-  type: 'stolen' | 'logbook' | 'message' | 'job';
+  type: 'stolen' | 'cv' | 'message' | 'job';
   badgeColor: string;
 }
 
@@ -73,21 +75,16 @@ export const Navbar: React.FC<NavbarProps> = ({
   onNavigateToProfile,
   onNavigateToMessages,
   onNavigateToJobs,
-  onOpenSolasLogbook,
   onLogout,
 }) => {
+  const pack = useCountryPack();
   const [showLocationMenu, setShowLocationMenu] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const [searchTown, setSearchTown] = useState('');
   const [selectedRegion, setSelectedRegion] = useState<'ALL' | 'IE' | 'UK' | 'EU' | 'US' | 'AU'>('ALL');
   const { isDark, toggleTheme } = useTheme();
 
-  const isCompany = currentUser.accountType === 'business' || Boolean(currentUser.businessCategory);
-  const isApprentice = !isCompany && (
-    currentUser.isApprentice === true ||
-    currentUser.trade.includes('Apprentice') ||
-    (currentUser.isApprentice !== false && currentUser.apprenticePhase !== undefined && currentUser.apprenticePhase > 0)
-  );
+  const isApprentice = tradeStatusOf(currentUser) === 'apprentice';
 
   // Initialize interactive notifications (only mock in demo mode, empty in live mode)
   const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
@@ -108,11 +105,11 @@ export const Navbar: React.FC<NavbarProps> = ({
         ? [
             {
               id: 'notif_2',
-              title: 'Apprentice Logbook Signed Off',
-              desc: 'Sisk Group approved Phase 4 conduit installation & containment competency.',
+              title: 'Complete Your CV',
+              desc: 'Add your experience, skills, work photos and references so employers can find you.',
               time: '1 hour ago',
               isRead: false,
-              type: 'logbook' as const,
+              type: 'cv' as const,
               badgeColor: 'text-emerald-400',
             },
           ]
@@ -151,12 +148,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     // Route to destination
     if (item.type === 'stolen') {
       onOpenStolenAlerts();
-    } else if (item.type === 'logbook') {
-      if (onOpenSolasLogbook) {
-        onOpenSolasLogbook();
-      } else {
-        onNavigateToProfile();
-      }
+    } else if (item.type === 'cv') {
+      onNavigateToProfile();
     } else if (item.type === 'job') {
       if (onNavigateToJobs) {
         onNavigateToJobs();
@@ -207,7 +200,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header
-      className={`sticky top-0 z-40 select-none transition-colors w-full ${
+      className={`sticky top-0 z-40 select-none transition-colors w-full pt-safe ${
         isDark
           ? 'bg-slate-900 text-white border-b border-slate-800 shadow-md'
           : 'bg-white text-slate-900 border-b border-slate-200 shadow-sm'
@@ -219,7 +212,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="flex items-center space-x-2 truncate">
             <AlertTriangle className="w-4 h-4 shrink-0 text-yellow-300" />
             <span className="truncate">
-              RED ALERT: {nearbyAlertsCount} stolen tool/van incident(s) reported within 50km of {currentLocation.town}!
+              RED ALERT: {nearbyAlertsCount} stolen tool/van incident(s) reported within {formatDistance(pack, 50)} of {currentLocation.town}!
             </span>
           </div>
           <button
@@ -254,16 +247,19 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Center / Location Selector with GPS Auto-detection */}
         <div className="relative shrink">
           <button
+            type="button"
+            aria-label="Change location"
+            aria-expanded={showLocationMenu}
             onClick={() => {
               setShowLocationMenu(!showLocationMenu);
               setShowNotifMenu(false);
             }}
-            className={`flex items-center space-x-1 px-2 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-medium transition cursor-pointer max-w-[140px] sm:max-w-none ${
+            className={`flex min-h-[44px] items-center space-x-1 px-2.5 sm:px-3 py-2 rounded-xl border text-xs font-medium transition cursor-pointer max-w-[150px] sm:max-w-none ${
               isDark
                 ? 'bg-slate-800/80 hover:bg-slate-800 text-slate-200 border-slate-700/60'
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'
             }`}
-            title="Auto-detect or set your Irish town / location"
+            title={`Auto-detect or set your ${pack.adjective} town / location`}
           >
             {isGpsAuto ? (
               <Navigation className="w-3 h-3 text-emerald-500 shrink-0 animate-pulse" />
@@ -321,6 +317,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       onClick={() => setShowLocationMenu(false)}
                       className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition cursor-pointer"
                       title="Close"
+                      aria-label="Close location menu"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -361,7 +358,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       if (onDetectGpsLocation) onDetectGpsLocation();
                     }}
                     disabled={gpsLoading}
-                    className="w-full flex items-center justify-center space-x-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-2 px-3 rounded-xl text-xs transition cursor-pointer shadow-md disabled:opacity-50"
+                    className="flex min-h-[48px] w-full items-center justify-center space-x-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-2.5 px-3 rounded-xl text-sm transition cursor-pointer shadow-md disabled:opacity-50"
                   >
                     {gpsLoading ? (
                       <>
@@ -406,7 +403,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         key={reg.id}
                         type="button"
                         onClick={() => setSelectedRegion(reg.id)}
-                        className={`px-2 py-1 rounded-lg font-bold shrink-0 transition cursor-pointer ${
+                        className={`min-h-[44px] px-3 py-2 rounded-lg font-bold shrink-0 transition cursor-pointer ${
                           selectedRegion === reg.id
                             ? 'bg-amber-500 text-slate-950 shadow-sm'
                             : isDark
@@ -429,7 +426,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   >
                     Quick Major Trade Hubs:
                   </div>
-                  <div className="grid grid-cols-5 gap-1 text-[11px]">
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 text-xs">
                     {(selectedRegion === 'IE'
                       ? [
                           { town: 'Dublin City', county: 'Dublin', country: 'Ireland', lat: 53.3498, lon: -6.2603 },
@@ -491,7 +488,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           });
                           setShowLocationMenu(false);
                         }}
-                        className={`py-1 px-1 rounded-lg font-bold text-center transition cursor-pointer truncate ${
+                        className={`min-h-[44px] py-2 px-1.5 rounded-lg font-bold text-center transition cursor-pointer ${
                           currentLocation.town === hub.town
                             ? 'bg-amber-500 text-slate-950 shadow-sm'
                             : isDark
@@ -527,7 +524,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </div>
 
                 {/* List of towns */}
-                <div className="max-h-44 overflow-y-auto mt-2 space-y-0.5 pr-1">
+                <div className="max-h-[45dvh] overflow-y-auto mt-2 space-y-1 pr-1">
                   {filteredLocations.length === 0 ? (
                     <div className="py-4 text-center text-xs text-slate-400">
                       No locations found matching &quot;{searchTown}&quot;.
@@ -543,7 +540,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                             onLocationChange(loc);
                             setShowLocationMenu(false);
                           }}
-                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition cursor-pointer ${
+                          className={`flex min-h-[48px] w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition cursor-pointer ${
                             isSelected
                               ? 'bg-amber-500/15 text-amber-500 font-bold'
                               : isDark
@@ -573,11 +570,14 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Notification Bell with Dropdown */}
           <div className="relative">
             <button
+              type="button"
+              aria-label="Notifications"
+              aria-expanded={showNotifMenu}
               onClick={() => {
                 setShowNotifMenu(!showNotifMenu);
                 setShowLocationMenu(false);
               }}
-              className={`p-1.5 sm:p-2 rounded-xl border transition cursor-pointer relative ${
+              className={`flex h-11 w-11 items-center justify-center rounded-xl border transition cursor-pointer relative ${
                 isDark
                   ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-amber-400'
                   : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700'
@@ -630,6 +630,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         onClick={() => setShowNotifMenu(false)}
                         className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition cursor-pointer"
                         title="Close Notifications"
+                        aria-label="Close notifications"
                       >
                         <X className="w-4 h-4" />
                       </button>

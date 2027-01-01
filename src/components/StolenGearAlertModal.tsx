@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   AlertTriangle,
   X,
@@ -14,10 +14,20 @@ import {
   Camera,
 } from 'lucide-react';
 import { StolenGearAlert, GeoLocation, UserProfile, STOLEN_GEAR_TIERS } from '../types';
-import { storageService, compressImageFile } from '../services/storage';
+import { storageService } from '../services/storage';
+import { supabaseService } from '../services/supabaseService';
+import { uploadImageFile } from '../services/mediaUpload';
+import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
+import { LoadMoreButton } from './LoadMoreButton';
 import { calculateHaversineDistanceKm } from '../utils/calculations';
-import { IRISH_LOCATIONS } from '../data/seedData';
+import { IRISH_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
+import { EmptyState } from './EmptyState';
+import { shareContent } from '../services/native';
+import { inviteUrlForUser } from '../services/onboarding';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { PickerSheet, PickerField, locationPickerGroups } from './PickerSheet';
 
 interface StolenGearAlertModalProps {
   isOpen: boolean;
@@ -42,10 +52,13 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
   onCloseReportMode,
   onTriggerStripeCheckout,
 }) => {
+  const pack = useCountryPack();
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  const [alerts, setAlerts] = useState<StolenGearAlert[]>(storageService.getStolenAlerts());
+  const [alerts, setAlerts] = useState<StolenGearAlert[]>(storageService.getStolenAlerts({ limit: DEFAULT_PAGE_SIZE, offset: 0 }));
+  const [hasMoreAlerts, setHasMoreAlerts] = useState(false);
+  const [isLoadingMoreAlerts, setIsLoadingMoreAlerts] = useState(false);
   const [showBroadcastForm, setShowBroadcastForm] = useState(isReportingMode);
   const [selectedAlert, setSelectedAlert] = useState<StolenGearAlert | null>(null);
   const [sightingConfirmedId, setSightingConfirmedId] = useState<string | null>(null);
@@ -59,16 +72,50 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
   const [formCategory, setFormCategory] = useState<StolenGearAlert['category']>('Van Break-in');
   const [formSerial, setFormSerial] = useState('');
   const [formMarks, setFormMarks] = useState('');
-  const [formReward, setFormReward] = useState('€500 CASH REWARD');
+  const [formReward, setFormReward] = useState(() => `${formatMoney(pack, 500, { decimals: 0 })} CASH REWARD`);
   const [formTown, setFormTown] = useState(currentLocation.town);
+  const [showTownPicker, setShowTownPicker] = useState(false);
   const [formImages, setFormImages] = useState<string[]>([]);
   const [selectedTier, setSelectedTier] = useState<'local' | 'regional' | 'national'>('local');
   const [isCompressing, setIsCompressing] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    let isMounted = true;
+    supabaseService
+      .getStolenAlertsPage({ limit: DEFAULT_PAGE_SIZE, offset: 0 })
+      .then((page) => {
+        if (isMounted) {
+          setAlerts(page.items);
+          setHasMoreAlerts(page.hasMore);
+        }
+      })
+      .catch((err) => console.warn('Failed to fetch stolen alerts:', err));
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const refreshAlerts = () => {
-    setAlerts(storageService.getStolenAlerts());
+    const firstPage = storageService.getStolenAlerts({ limit: DEFAULT_PAGE_SIZE, offset: 0 });
+    setAlerts(firstPage);
+    setHasMoreAlerts(firstPage.length >= DEFAULT_PAGE_SIZE);
+  };
+
+  const loadMoreAlerts = async () => {
+    if (isLoadingMoreAlerts || !hasMoreAlerts) return;
+    setIsLoadingMoreAlerts(true);
+    try {
+      const page = await supabaseService.getStolenAlertsPage({ limit: DEFAULT_PAGE_SIZE, offset: alerts.length });
+      setAlerts((prev) => appendPage(prev, page.items));
+      setHasMoreAlerts(page.hasMore);
+    } catch (e) {
+      console.error('Failed to load more stolen alerts:', e);
+    } finally {
+      setIsLoadingMoreAlerts(false);
+    }
   };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -76,42 +123,49 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
     if (!files || files.length === 0) return;
     setIsCompressing(true);
     try {
-      const compressed = await compressImageFile(files[0], 1000, 0.75);
-      setFormImages([compressed]);
-    } catch (err) {
+      const uploaded = await uploadImageFile(files[0]);
+      setFormImages([uploaded.url]);
+    } catch (err: any) {
       console.error(err);
+      alert(err?.message || 'Photo upload failed. Please try again.');
     } finally {
       setIsCompressing(false);
     }
   };
 
-  const handleBroadcastAlert = (e: React.FormEvent) => {
+  const handleBroadcastAlert = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim() || !formSerial.trim()) return;
 
     const chosenLoc = IRISH_LOCATIONS.find((l) => l.town === formTown) || currentLocation;
     const tierData = STOLEN_GEAR_TIERS.find((t) => t.id === selectedTier) || STOLEN_GEAR_TIERS[0];
 
-    storageService.createStolenAlert({
-      reporterId: currentUser.id,
-      reporterName: currentUser.name,
-      reporterPhone: currentUser.phone,
-      reporterTrade: currentUser.trade,
-      itemTitle: formTitle.trim(),
-      category: formCategory,
-      serialNumbers: formSerial.trim(),
-      distinguishingMarks: formMarks.trim(),
-      theftLocation: chosenLoc,
-      stolenDate: 'Today',
-      stolenTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      rewardOffered: formReward.trim(),
-      images:
-        formImages.length > 0
-          ? formImages
-          : ['https://images.unsplash.com/photo-1504148455328-c376907d081c?auto=format&fit=crop&w=600&q=80'],
-      urgency: 'CRITICAL',
-      tier: selectedTier,
-    });
+    try {
+      await supabaseService.createStolenAlert({
+        reporterId: currentUser.id,
+        reporterName: currentUser.name,
+        reporterPhone: currentUser.phone,
+        reporterTrade: currentUser.trade,
+        itemTitle: formTitle.trim(),
+        category: formCategory,
+        serialNumbers: formSerial.trim(),
+        distinguishingMarks: formMarks.trim(),
+        theftLocation: chosenLoc,
+        stolenDate: 'Today',
+        stolenTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        rewardOffered: formReward.trim(),
+        images:
+          formImages.length > 0
+            ? formImages
+            : ['https://images.unsplash.com/photo-1504148455328-c376907d081c?auto=format&fit=crop&w=600&q=80'],
+        urgency: 'CRITICAL',
+        tier: selectedTier,
+      });
+    } catch (err: any) {
+      console.error('Failed to broadcast stolen alert:', err);
+      alert(err?.message || 'Could not broadcast the alert. Please check your connection and try again.');
+      return;
+    }
 
     if (onTriggerStripeCheckout) {
       onTriggerStripeCheckout({
@@ -140,8 +194,17 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
     }, 3000);
   };
 
+  const filteredAlerts = alerts.filter((alert) => {
+    if (radiusFilterKm === 'all') return true;
+    const dist = calculateHaversineDistanceKm(
+      { latitude: currentLocation.latitude, longitude: currentLocation.longitude },
+      { latitude: alert.theftLocation.latitude, longitude: alert.theftLocation.longitude }
+    );
+    return dist <= radiusFilterKm;
+  });
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className={`${isDark ? 'bg-slate-900 border-red-600' : 'bg-white border-red-500'} border-2 rounded-3xl max-w-2xl w-full p-5 shadow-2xl relative max-h-[92vh] flex flex-col overflow-hidden`}>
         {/* Header */}
         <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
@@ -160,8 +223,10 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
           </div>
 
           <button
+            type="button"
+            aria-label="Close stolen gear radar"
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg cursor-pointer"
+            className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <X className="w-5 h-5" />
           </button>
@@ -174,7 +239,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
             <div className={`${isDark ? 'bg-red-950/40 border-red-700/60 text-red-200' : 'bg-red-50 border-red-200 text-red-800'} border rounded-2xl p-3.5 flex items-center justify-between flex-wrap gap-2`}>
               <div className="flex items-center space-x-2 text-xs">
                 <Radio className="w-4 h-4 text-red-500 shrink-0 animate-spin" />
-                <span>Have your tools or van been broken into? Sound the alarm starting at €1.99.</span>
+                <span>Have your tools or van been broken into? Sound the alarm starting at {formatMoney(pack, 1.99)}.</span>
               </div>
               <button
                 onClick={() => setShowBroadcastForm(true)}
@@ -205,7 +270,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
               {/* 3-Tier Broadcast Pricing Selector */}
               <div>
                 <label className={`block text-xs font-bold ${isDark ? 'text-white' : 'text-slate-900'} mb-1.5`}>
-                  Choose Broadcast Coverage Tier (Starts at €1.99)
+                  Choose Broadcast Coverage Tier (Starts at {formatMoney(pack, 1.99)})
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {STOLEN_GEAR_TIERS.map((tier) => {
@@ -213,7 +278,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                     return (
                       <div
                         key={tier.id}
-                        onClick={() => setSelectedTier(tier.id as any)}
+                        onClick={() => setSelectedTier(tier.id === 'stolen_tier_3' ? 'national' : tier.id === 'stolen_tier_2' ? 'regional' : 'local')}
                         className={`p-2.5 rounded-xl border text-left cursor-pointer transition relative flex flex-col justify-between ${
                           isSelected
                             ? isDark
@@ -228,7 +293,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                           <div className="flex items-center justify-between">
                             <span className={`text-xs font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>{tier.name}</span>
                             <span className="text-sm font-black text-amber-500 font-mono">
-                              €{tier.priceEuros.toFixed(2)}
+                              {formatMoney(pack, tier.priceEuros)}
                             </span>
                           </div>
                           <div className="text-[10px] text-slate-400 mt-0.5">{tier.durationText}</div>
@@ -268,7 +333,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Theft Category
@@ -290,17 +355,21 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Theft Location (Town/Hub)
                   </label>
-                  <select
-                    value={formTown}
-                    onChange={(e) => setFormTown(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
-                  >
-                    {IRISH_LOCATIONS.map((loc) => (
-                      <option key={loc.town} value={loc.town}>
-                        {loc.town}, Co. {loc.county}
-                      </option>
-                    ))}
-                  </select>
+                  <PickerField
+                    ariaLabel="Theft location"
+                    valueLabel={(() => { const loc = pack.locations.find((l) => l.town === formTown); return loc ? formatLocation(pack, loc) : formTown; })()}
+                    onClick={() => setShowTownPicker(true)}
+                  />
+                  <PickerSheet
+                    open={showTownPicker}
+                    onClose={() => setShowTownPicker(false)}
+                    title="Theft location"
+                    subtitle="Search by town or county."
+                    groups={locationPickerGroups(pack.locations)}
+                    selected={[`${formTown}|${pack.locations.find((l) => l.town === formTown)?.county ?? ''}`]}
+                    searchPlaceholder="Search town or county…"
+                    onApply={(v) => { if (v[0]) setFormTown(v[0].split('|')[0]); }}
+                  />
                 </div>
               </div>
 
@@ -382,7 +451,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                   disabled={!formTitle.trim() || isCompressing}
                   className="bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-black px-5 py-2 rounded-xl text-xs transition cursor-pointer shadow-lg shadow-red-600/30"
                 >
-                  Transmit Red Alert (€
+                  Transmit Red Alert ({pack.currency.symbol}
                   {(STOLEN_GEAR_TIERS.find((t) => t.id === selectedTier) || STOLEN_GEAR_TIERS[0]).priceEuros.toFixed(2)})
                 </button>
               </div>
@@ -417,11 +486,14 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                   }`}
                 >
                   <option value={25}>Within 25 km</option>
-                  <option value={50}>Within 50 km (Jobsite)</option>
+                  <option value={50}>Within {formatDistance(pack, 50)} (Jobsite)</option>
                   <option value={100}>Within 100 km</option>
                   <option value="all">All Ireland (National)</option>
                 </select>
               </div>
+              <p className={`w-full text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                Alerts near you: you see broadcasts within the radius you pick around {currentLocation.town}. The radar gets stronger with every local member — invite your crew so a stolen van alert reaches the whole site in minutes.
+              </p>
 
               <button
                 type="button"
@@ -446,16 +518,20 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
               </span>
             </h3>
 
-            {alerts
-              .filter((alert) => {
-                if (radiusFilterKm === 'all') return true;
-                const dist = calculateHaversineDistanceKm(
-                  { latitude: currentLocation.latitude, longitude: currentLocation.longitude },
-                  { latitude: alert.theftLocation.latitude, longitude: alert.theftLocation.longitude }
-                );
-                return dist <= radiusFilterKm;
-              })
-              .map((alert) => {
+            {filteredAlerts.length === 0 ? (
+              <EmptyState
+                title={alerts.length === 0 ? 'No stolen-gear alerts near you' : 'No alerts inside this radius'}
+                description={alerts.length === 0
+                  ? 'Good news — nothing reported around ' + currentLocation.town + ' right now. If your tools or van are hit, broadcast here and every member in range sees it. Invite your crew now so the radar is already watching when it matters.'
+                  : 'Widen the radius to see regional broadcasts, or invite local trades so alerts near you get spotted faster.'}
+                actionLabel="Report stolen gear"
+                onAction={() => setShowBroadcastForm(true)}
+                secondaryLabel={radiusFilterKm !== 'all' ? 'Show all Ireland' : undefined}
+                onSecondary={radiusFilterKm !== 'all' ? () => setRadiusFilterKm('all') : undefined}
+                inviteUser={currentUser}
+                inviteContext="Join Crafted's stolen-gear radar — if tools are nicked near us, we all get the alert."
+              />
+            ) : filteredAlerts.map((alert) => {
               const distanceKm = calculateHaversineDistanceKm(
                 { latitude: currentLocation.latitude, longitude: currentLocation.longitude },
                 { latitude: alert.theftLocation.latitude, longitude: alert.theftLocation.longitude }
@@ -485,7 +561,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                         {isWithin50 ? '⚠️ WITHIN 50KM RADAR' : 'REGIONAL ALERT'}
                       </span>
                       <span className="text-xs font-bold text-amber-500">
-                        {distanceKm} km away
+                        {formatDistance(pack, distanceKm)} away
                       </span>
                     </div>
 
@@ -504,7 +580,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                     <span>•</span>
                     <span className="flex items-center space-x-1">
                       <MapPin className="w-3 h-3 text-red-500" />
-                      <span>{alert.theftLocation.town}, Co. {alert.theftLocation.county}</span>
+                      <span>{formatLocation(pack, alert.theftLocation)}</span>
                     </span>
                     <span>•</span>
                     <span className="flex items-center space-x-1">
@@ -535,6 +611,14 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
 
                     <div className="flex items-center space-x-2">
                       <button
+                        type="button"
+                        aria-label={`Share alert for ${alert.itemTitle}`}
+                        onClick={() => void shareContent({ title: 'Stolen gear alert — Crafted', text: `🚨 Stolen: ${alert.itemTitle} (${alert.category}) near ${alert.theftLocation.town}, Co. ${alert.theftLocation.county}. Serial: ${alert.serialNumbers}. Spot it? Report a sighting on Crafted.`, url: inviteUrlForUser(currentUser) })}
+                        className={`font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer border ${isDark ? 'border-slate-600 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'}`}
+                      >
+                        Share alert
+                      </button>
+                      <button
                         onClick={() => handleReportSighting(alert.id)}
                         className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer flex items-center space-x-1"
                       >
@@ -553,6 +637,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                 </div>
               );
             })}
+            <LoadMoreButton hasMore={hasMoreAlerts} loading={isLoadingMoreAlerts} onClick={loadMoreAlerts} label="Load more alerts" />
           </div>
         </div>
       </div>

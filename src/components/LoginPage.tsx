@@ -26,11 +26,13 @@ import {
 } from 'lucide-react';
 import { authService } from '../services/authService';
 import { storageService } from '../services/storage';
-import { UserProfile, TradeType, GENERATION_APPRENTICESHIP_SECTORS, GeoLocation } from '../types';
-import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/seedData';
+import { UserProfile, TradeStatus, TradeType, GeoLocation } from '../types';
+import { IRISH_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
 import { autoDetectLocation } from '../services/locationService';
 import { APP_CONFIG } from '../config/appConfig';
+import { getCountryPack, selectableCountryPacks, formatLocation, tradeStatusOptions, type CountryCode } from '../config/countries';
+import { PickerSheet, PickerField, tradePickerGroups, locationPickerGroups } from './PickerSheet';
 
 interface LoginPageProps {
   onLoginSuccess: (user: UserProfile) => void;
@@ -49,10 +51,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regPhone, setRegPhone] = useState('');
-  const [regTrade, setRegTrade] = useState<TradeType>('Electrician');
-  const [regAccountType, setRegAccountType] = useState<'personal' | 'business'>('personal');
+  const [regTrade, setRegTrade] = useState<TradeType | ''>('');
+  const [picker, setPicker] = useState<null | 'trade' | 'location'>(null);
+  const [regTradeStatus, setRegTradeStatus] = useState<TradeStatus>('experienced_tradesperson');
+  const regAccountType: 'personal' | 'business' = regTradeStatus === 'employer_business' ? 'business' : 'personal';
+  const [regPhase, setRegPhase] = useState(1);
   const [regBusinessCategory, setRegBusinessCategory] = useState<'contractor_employer' | 'tool_manufacturer' | 'material_supplier'>('contractor_employer');
-  const [regLocation, setRegLocation] = useState<GeoLocation>(GLOBAL_LOCATIONS[0] || IRISH_LOCATIONS[0]);
+  const [regCountry, setRegCountry] = useState<CountryCode>('IE');
+  const regPack = getCountryPack(regCountry);
+  const [regLocation, setRegLocation] = useState<GeoLocation>(IRISH_LOCATIONS[0]);
   const [regExperience, setRegExperience] = useState<number>(0);
   const [detectingRegGps, setDetectingRegGps] = useState(false);
 
@@ -90,6 +97,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       setErrorMsg('Please enter your name and email address.');
       return;
     }
+    if (!regTrade) {
+      setErrorMsg('Please select your trade.');
+      return;
+    }
 
     if (appMode === 'live' && regPassword.length < 8) {
       setErrorMsg('Please choose a password of at least 8 characters.');
@@ -100,17 +111,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       name: regName.trim(),
       email: regEmail.trim(),
       password: regPassword.trim() || undefined,
-      trade: regTrade,
+      trade: regTrade as TradeType,
       accountType: regAccountType,
       businessCategory: regAccountType === 'business' ? regBusinessCategory : undefined,
       phone: regPhone.trim(),
       location: regLocation,
       yearsExperience: Number(regExperience),
-    } as any, appMode);
+      tradeStatus: regTradeStatus,
+      apprenticePhase: regTradeStatus === 'apprentice' ? regPhase : undefined,
+      countryCode: regCountry,
+    }, appMode);
 
     onLoginSuccess(newUser);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Registration failed. Please try again.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Registration failed. Please try again.');
     }
   };
 
@@ -134,7 +148,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         </div>
 
         {/* Card */}
-        <div className={`rounded-3xl p-6 sm:p-8 border shadow-xl ${
+        <div className={`rounded-3xl p-4 sm:p-8 border shadow-xl ${
           isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
         }`}>
           {/* Tab Switcher */}
@@ -312,34 +326,38 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold mb-1">Account Persona Type</label>
+                  <label className="block text-xs font-semibold mb-1">Trade status</label>
                   <select
-                    value={regAccountType}
-                    onChange={(e) => setRegAccountType(e.target.value as any)}
+                    value={regTradeStatus}
+                    onChange={(e) => setRegTradeStatus(e.target.value as TradeStatus)}
                     className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${
                       isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                     }`}
                   >
-                    <option value="personal">Personal (Apprentice / Qualified / Sole Trader)</option>
-                    <option value="business">Business (Employer / Tool or Material Manufacturer)</option>
+                    {tradeStatusOptions(regPack).map((status) => (
+                      <option key={status.id} value={status.id}>{status.label}</option>
+                    ))}
                   </select>
+                  <p className="mt-1 text-[11px] text-slate-400">Every status gets full access — tickets are optional add-ons.</p>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold mb-1">Trade Discipline</label>
-                  <select
-                    value={regTrade}
-                    onChange={(e) => setRegTrade(e.target.value as TradeType)}
-                    className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${
-                      isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                    }`}
-                  >
-                    {GENERATION_APPRENTICESHIP_SECTORS.flatMap((s) => s.trades).map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
+                  <PickerField
+                    ariaLabel="Trade discipline"
+                    valueLabel={regTrade || 'Select your trade'}
+                    placeholder={!regTrade}
+                    onClick={() => setPicker('trade')}
+                  />
+                  <PickerSheet
+                    open={picker === 'trade'}
+                    onClose={() => setPicker(null)}
+                    title="Your trade"
+                    groups={tradePickerGroups()}
+                    selected={regTrade ? [regTrade] : []}
+                    searchPlaceholder="Search trades…"
+                    onApply={(v) => { if (v[0]) setRegTrade(v[0] as TradeType); }}
+                  />
                 </div>
               </div>
 
@@ -348,7 +366,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   <label className="block text-xs font-semibold mb-1">Business Category</label>
                   <select
                     value={regBusinessCategory}
-                    onChange={(e) => setRegBusinessCategory(e.target.value as any)}
+                    onChange={(e) => setRegBusinessCategory(e.target.value as typeof regBusinessCategory)}
                     className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${
                       isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                     }`}
@@ -360,6 +378,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 </div>
               )}
 
+              {regTradeStatus === 'apprentice' && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Apprentice Phase</label>
+                  <select value={regPhase} onChange={(e) => setRegPhase(Number(e.target.value))} className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>
+                    {regPack.apprenticeStages.map((st) => <option key={st.value} value={st.value}>{st.label}</option>)}
+                  </select>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">Phone Number</label>
@@ -367,7 +394,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                     type="tel"
                     inputMode="tel"
                     pattern="[0-9+ ]*"
-                    placeholder="e.g. 087 123 4567"
+                    placeholder={`e.g. ${regPack.phone.example}`}
                     value={regPhone}
                     onChange={(e) => setRegPhone(e.target.value)}
                     className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 font-mono ${
@@ -407,60 +434,37 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 </div>
 
                 <select
-                  value={`${regLocation.town}|${regLocation.county}`}
-                  onChange={(e) => {
-                    const [town, county] = e.target.value.split('|');
-                    const found = [...GLOBAL_LOCATIONS, ...IRISH_LOCATIONS].find(
-                      (l) => l.town === town && l.county === county
-                    );
-                    if (found) {
-                      setRegLocation(found);
-                    }
-                  }}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${
+                  aria-label="Country"
+                  value={regCountry}
+                  onChange={(e) => { const c = e.target.value as CountryCode; setRegCountry(c); setRegLocation(getCountryPack(c).locations[0]); }}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 mb-2 ${
                     isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                   }`}
                 >
-                  <optgroup label="📍 Republic of Ireland">
-                    {IRISH_LOCATIONS.map((loc) => (
-                      <option key={`ie-${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
-                        {loc.town}, Co. {loc.county} (Ireland)
-                      </option>
-                    ))}
-                  </optgroup>
-
-                  <optgroup label="🇬🇧 Northern Ireland & United Kingdom">
-                    {GLOBAL_LOCATIONS.filter((l) => l.country === 'Northern Ireland' || l.country === 'United Kingdom').map((loc) => (
-                      <option key={`uk-${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
-                        {loc.town}, {loc.county} ({loc.country})
-                      </option>
-                    ))}
-                  </optgroup>
-
-                  <optgroup label="🇪🇺 Europe">
-                    {GLOBAL_LOCATIONS.filter((l) => ['France', 'Germany', 'Netherlands', 'Spain', 'Italy', 'Poland', 'Sweden'].includes(l.country || '')).map((loc) => (
-                      <option key={`eu-${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
-                        {loc.town}, {loc.county} ({loc.country})
-                      </option>
-                    ))}
-                  </optgroup>
-
-                  <optgroup label="🇺🇸 🇨🇦 United States & Canada">
-                    {GLOBAL_LOCATIONS.filter((l) => l.country === 'United States' || l.country === 'Canada').map((loc) => (
-                      <option key={`na-${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
-                        {loc.town}, {loc.county} ({loc.country})
-                      </option>
-                    ))}
-                  </optgroup>
-
-                  <optgroup label="🇦🇺 🇳🇿 Australia & New Zealand">
-                    {GLOBAL_LOCATIONS.filter((l) => l.country === 'Australia' || l.country === 'New Zealand').map((loc) => (
-                      <option key={`anz-${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
-                        {loc.town}, {loc.county} ({loc.country})
-                      </option>
-                    ))}
-                  </optgroup>
+                  {selectableCountryPacks(import.meta.env as any).map((pack) => (
+                    <option key={pack.code} value={pack.code}>{pack.name}</option>
+                  ))}
                 </select>
+                <PickerField
+                  ariaLabel="Location / base of operations"
+                  valueLabel={`${formatLocation(regPack, regLocation)} (${regPack.name})`}
+                  onClick={() => setPicker('location')}
+                />
+                <PickerSheet
+                  open={picker === 'location'}
+                  onClose={() => setPicker(null)}
+                  title="Your area"
+                  subtitle="Search by town or county."
+                  groups={locationPickerGroups(regPack.locations)}
+                  selected={[`${regLocation.town}|${regLocation.county}`]}
+                  searchPlaceholder="Search town or county…"
+                  onApply={(v) => {
+                    if (!v[0]) return;
+                    const [town, county] = v[0].split('|');
+                    const found = regPack.locations.find((l) => l.town === town && l.county === county);
+                    if (found) setRegLocation(found);
+                  }}
+                />
 
                 <div className="flex items-center space-x-1.5 text-[11px] text-slate-400 pt-0.5">
                   <MapPin className="w-3 h-3 text-amber-500 shrink-0" />

@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { Sparkles, X, Camera, ShieldCheck, CheckCircle, ExternalLink, Tag, DollarSign } from 'lucide-react';
-import { UserProfile, PricingTier, AD_TIERS, TradeType, GENERATION_APPRENTICESHIP_SECTORS } from '../types';
+import { UserProfile, PricingTier, AD_TIERS, TradeType } from '../types';
 import { APP_CONFIG } from '../config/appConfig';
-import { compressImageFile } from '../services/storage';
+import { uploadImageFile } from '../services/mediaUpload';
 import { stripeSubscriptionManager } from '../services/stripeSubscriptionManager';
 import { useTheme } from '../context/ThemeContext';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { PickerSheet, PickerField, tradePickerGroups } from './PickerSheet';
 
 interface AdCreatorModalProps {
   isOpen: boolean;
@@ -19,11 +22,13 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
   currentUser,
   onTriggerStripeCheckout,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
   const [selectedTier, setSelectedTier] = useState<PricingTier>(AD_TIERS[0]);
   const [adTitle, setAdTitle] = useState('');
   const [adContent, setAdContent] = useState('');
   const [targetTrade, setTargetTrade] = useState<TradeType>(currentUser.trade);
+  const [showTradePicker, setShowTradePicker] = useState(false);
   const [ctaLabel, setCtaLabel] = useState('Shop Now / Enquire');
   const [ctaUrl, setCtaUrl] = useState('');
   const [imageUrl, setImageUrl] = useState<string>('');
@@ -37,10 +42,11 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
     if (!files || files.length === 0) return;
     setIsCompressing(true);
     try {
-      const compressed = await compressImageFile(files[0], 1200, 0.8);
-      setImageUrl(compressed);
-    } catch (err) {
-      console.error('Image compression failed', err);
+      const uploaded = await uploadImageFile(files[0]);
+      setImageUrl(uploaded.url);
+    } catch (err: any) {
+      console.error('Ad image upload failed', err);
+      alert(err?.message || 'Photo upload failed. Please try again.');
     } finally {
       setIsCompressing(false);
     }
@@ -79,7 +85,7 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
       <div
         className={`border rounded-3xl max-w-2xl w-full p-6 shadow-2xl relative my-8 max-h-[90vh] flex flex-col ${
           isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -124,7 +130,7 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
                   <div className="space-y-1">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-xs">{tier.name}</span>
-                      <span className="font-black text-amber-500 text-sm">€{tier.priceEuros.toFixed(2)}</span>
+                      <span className="font-black text-amber-500 text-sm">{formatMoney(pack, tier.priceEuros)}</span>
                     </div>
                     <div className="text-[10px] text-slate-400 font-semibold">{tier.durationText}</div>
                     <ul className="text-[10px] space-y-0.5 pt-1 text-slate-400">
@@ -151,7 +157,7 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
               <label className="block font-semibold mb-1">Headline / Ad Title</label>
               <input
                 type="text"
-                placeholder="e.g. Special Offer: Makita 18V Brushless Combi Kit €299 + VAT at Chadwicks"
+                placeholder="e.g. Special Offer: Makita 18V Brushless Combi Kit {formatMoney(pack, 299)} + VAT at Chadwicks"
                 value={adTitle}
                 onChange={(e) => setAdTitle(e.target.value)}
                 className={`w-full border rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-amber-500 ${
@@ -178,19 +184,20 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-semibold mb-1">Target Trade / Discipline Tag</label>
-                <select
-                  value={targetTrade}
-                  onChange={(e) => setTargetTrade(e.target.value as TradeType)}
-                  className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
-                    isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
-                  }`}
-                >
-                  {GENERATION_APPRENTICESHIP_SECTORS.flatMap((s) => s.trades).map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
+                <PickerField
+                  ariaLabel="Target trade"
+                  valueLabel={targetTrade}
+                  onClick={() => setShowTradePicker(true)}
+                />
+                <PickerSheet
+                  open={showTradePicker}
+                  onClose={() => setShowTradePicker(false)}
+                  title="Target trade"
+                  groups={tradePickerGroups()}
+                  selected={[targetTrade]}
+                  searchPlaceholder="Search trades…"
+                  onApply={(v) => { if (v[0]) setTargetTrade(v[0] as TradeType); }}
+                />
               </div>
 
               <div>
@@ -260,7 +267,7 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
               className="bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 disabled:opacity-50 text-slate-950 font-black px-6 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md flex items-center space-x-1.5"
             >
               <DollarSign className="w-4 h-4" />
-              <span>Pay €{selectedTier.priceEuros.toFixed(2)} & Publish Ad</span>
+              <span>Pay {formatMoney(pack, selectedTier.priceEuros)} & Publish Ad</span>
             </button>
           </div>
         </form>

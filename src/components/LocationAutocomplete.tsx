@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { MapPin, Search, Check, Globe } from 'lucide-react';
 import { GeoLocation } from '../types';
-import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/seedData';
+import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
 
 interface LocationAutocompleteProps {

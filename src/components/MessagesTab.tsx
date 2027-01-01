@@ -14,7 +14,12 @@ import {
 import { Conversation, ChatMessage, UserProfile } from '../types';
 import { storageService } from '../services/storage';
 import { supabaseService } from '../services/supabaseService';
+import { appendPage, prependPage, DEFAULT_PAGE_SIZE, MESSAGES_PAGE_SIZE } from '../utils/pagination';
+import { LoadMoreButton } from './LoadMoreButton';
 import { useTheme } from '../context/ThemeContext';
+import { EmptyState, InviteButton } from './EmptyState';
+import { useCountryPack } from '../context/CountryContext';
+import { credentialById, formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface MessagesTabProps {
   currentUser: UserProfile;
@@ -52,6 +57,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
   initialConversationId,
   onSelectConversation,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
 
   const [conversations, setConversations] = useState<Conversation[]>(storageService.getConversations());
@@ -67,16 +73,66 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [candidatePeople, setCandidatePeople] = useState<UserProfile[]>([]);
   const [isLoadingCandidates, setIsLoadingCandidates] = useState(false);
+  const [hasMoreCandidates, setHasMoreCandidates] = useState(false);
+  const [isLoadingMoreCandidates, setIsLoadingMoreCandidates] = useState(false);
+  const [candidateOffset, setCandidateOffset] = useState(0);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState(false);
+  const [messagesOffset, setMessagesOffset] = useState(0);
 
   const fetchPeopleForChat = async (query = '') => {
     setIsLoadingCandidates(true);
     try {
-      const results = await supabaseService.searchProfiles(query);
-      setCandidatePeople(results.filter((p) => p.id !== currentUser.id));
+      const page = await supabaseService.searchProfilesPage(query, { limit: DEFAULT_PAGE_SIZE, offset: 0 });
+      setCandidatePeople(page.items.filter((p) => p.id !== currentUser.id));
+      setHasMoreCandidates(page.hasMore);
+      setCandidateOffset(page.nextOffset);
     } catch {
-      setCandidatePeople(storageService.getUsers().filter((p) => p.id !== currentUser.id));
+      setCandidatePeople(
+        storageService.getUsers({ limit: DEFAULT_PAGE_SIZE, offset: 0 }).filter((p) => p.id !== currentUser.id)
+      );
+      setHasMoreCandidates(false);
+      setCandidateOffset(0);
     } finally {
       setIsLoadingCandidates(false);
+    }
+  };
+
+  const loadMoreCandidates = async () => {
+    if (isLoadingMoreCandidates || !hasMoreCandidates) return;
+    setIsLoadingMoreCandidates(true);
+    try {
+      const page = await supabaseService.searchProfilesPage(chatSearchQuery, {
+        limit: DEFAULT_PAGE_SIZE,
+        offset: candidateOffset,
+      });
+      setCandidatePeople((prev) =>
+        appendPage(prev, page.items.filter((p) => p.id !== currentUser.id))
+      );
+      setHasMoreCandidates(page.hasMore);
+      setCandidateOffset(page.nextOffset);
+    } catch (e) {
+      console.error('Failed to load more people:', e);
+    } finally {
+      setIsLoadingMoreCandidates(false);
+    }
+  };
+
+  const loadOlderMessages = async () => {
+    if (!selectedConvId || isLoadingOlderMessages || !hasMoreMessages) return;
+    setIsLoadingOlderMessages(true);
+    try {
+      const page = await supabaseService.getMessagesPage(selectedConvId, {
+        limit: MESSAGES_PAGE_SIZE,
+        offset: messagesOffset,
+      });
+      setMessages((prev) => prependPage(prev, page.items));
+      setHasMoreMessages(page.hasMore);
+      setMessagesOffset(page.nextOffset);
+    } catch (e) {
+      console.error('Failed to load older messages:', e);
+    } finally {
+      setIsLoadingOlderMessages(false);
     }
   };
 
@@ -97,12 +153,30 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
   }, [initialConversationId]);
 
   useEffect(() => {
-    if (selectedConvId) {
-      setMessages(storageService.getMessages(selectedConvId));
-      setTimeout(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      }, 100);
-    }
+    if (!selectedConvId) return;
+    let isMounted = true;
+    // Latest page (50) first; older messages load on demand.
+    supabaseService
+      .getMessagesPage(selectedConvId, { limit: MESSAGES_PAGE_SIZE, offset: 0 })
+      .then((page) => {
+        if (!isMounted) return;
+        setMessages(page.items);
+        setHasMoreMessages(page.hasMore);
+        setMessagesOffset(page.nextOffset);
+        setTimeout(() => {
+          messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        }, 100);
+      })
+      .catch(() => {
+        if (isMounted) {
+          setMessages(storageService.getMessages(selectedConvId, { limit: MESSAGES_PAGE_SIZE, offset: 0 }));
+          setHasMoreMessages(false);
+          setMessagesOffset(0);
+        }
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [selectedConvId]);
 
   const refreshConvList = () => {
@@ -121,9 +195,9 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
     const text = (textToSend || inputText).trim();
     if (!text || !selectedConvId) return;
 
-    storageService.sendMessage(selectedConvId, currentUser.id, text);
+    const sent = storageService.sendMessage(selectedConvId, currentUser.id, text);
     setInputText('');
-    setMessages(storageService.getMessages(selectedConvId));
+    setMessages((prev) => appendPage(prev, [sent]));
     refreshConvList();
 
     setTimeout(() => {
@@ -136,12 +210,12 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
         const peerReplies = [
           'Sound Cian! That suits me grand. Give me a ring when you are on the way.',
           'Perfect, all calibrated and ready to inspect. Let me know what time works best.',
-          'Grand job. Send on your Safe Pass number and I will get you inducted on site for Monday.',
+          `Grand job. Send on your ${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} number and I will get you inducted on site for Monday.`,
           'Thanks for reaching out! Yes, still available and in top nick.',
         ];
         const randomReply = peerReplies[Math.floor(Math.random() * peerReplies.length)];
-        storageService.sendMessage(selectedConvId, otherUserId, randomReply);
-        setMessages(storageService.getMessages(selectedConvId));
+        const reply = storageService.sendMessage(selectedConvId, otherUserId, randomReply);
+        setMessages((prev) => appendPage(prev, [reply]));
         refreshConvList();
         setTimeout(() => {
           messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -168,7 +242,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
             Messages & Inquiries
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Chat securely with employers, tool sellers, and site apprentices across Ireland.
+            Chat securely with employers, tool sellers, and site apprentices {pack.copy.acrossCountry}.
           </p>
         </div>
       </div>
@@ -200,20 +274,15 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
 
           <div className={`flex-1 overflow-y-auto divide-y ${isDark ? 'divide-slate-800/60' : 'divide-slate-100'}`}>
             {conversations.length === 0 ? (
-              <div className="p-6 text-center text-xs space-y-3">
-                <p className={isDark ? 'text-slate-400' : 'text-slate-500'}>
-                  No active conversations yet.
-                </p>
-                <button
-                  onClick={() => {
-                    setShowNewChatModal(true);
-                    fetchPeopleForChat();
-                  }}
-                  className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs inline-flex items-center space-x-1.5 shadow cursor-pointer"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Start New Conversation</span>
-                </button>
+              <div className="p-3">
+                <EmptyState
+                  title="No conversations yet"
+                  description="Message a tradesperson about a job, a tool for sale, or a sighting — or invite your crew so they're one tap away."
+                  actionLabel="Start a conversation"
+                  onAction={() => { setShowNewChatModal(true); fetchPeopleForChat(); }}
+                  inviteUser={currentUser}
+                  className="!p-5"
+                />
               </div>
             ) : (
               conversations.map((conv) => {
@@ -314,6 +383,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                   </div>
                 )}
 
+                <LoadMoreButton hasMore={hasMoreMessages} loading={isLoadingOlderMessages} onClick={loadOlderMessages} label="Load older messages" />
                 {messages.map((msg) => {
                   const isMe = msg.senderId === currentUser.id;
                   return (
@@ -357,12 +427,12 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                   'Is this still available?',
                   'Can I inspect it tomorrow?',
                   'What is your bottom price cash?',
-                  'Send on your Safe Pass number',
+                  `Send on your ${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} number`,
                 ].map((preset) => (
                   <button
                     key={preset}
                     onClick={() => handleSendMessage(preset)}
-                    className={`shrink-0 ${isDark ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300' : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'} border px-2.5 py-1 rounded-full text-[11px] transition cursor-pointer`}
+                    className={`shrink-0 ${isDark ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300' : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'} border min-h-[44px] px-3.5 py-2 rounded-full text-xs transition cursor-pointer`}
                   >
                     {preset}
                   </button>
@@ -400,7 +470,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
 
       {/* New Conversation Modal */}
       {showNewChatModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             className={`border rounded-3xl max-w-md w-full p-5 shadow-2xl relative max-h-[85vh] flex flex-col ${
               isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -457,10 +527,11 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                   <span className="animate-spin mr-1.5">⚡</span> Searching tradespeople...
                 </div>
               ) : candidatePeople.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-400">
-                  {storageService.getAppMode() === 'live'
+                <div className="p-6 text-center text-xs text-slate-400 space-y-3">
+                  <p>{storageService.getAppMode() === 'live'
                     ? 'No other members registered yet. Invite site colleagues to join your live network!'
-                    : 'No tradespeople match this search.'}
+                    : 'No tradespeople match this search.'}</p>
+                  <InviteButton user={currentUser} />
                 </div>
               ) : (
                 candidatePeople.map((person) => (
@@ -481,7 +552,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                           {person.hasSafePass && (
                             <span className="text-[10px] text-emerald-500 font-bold flex items-center shrink-0">
                               <ShieldCheck className="w-3 h-3 mr-0.5" />
-                              Safe Pass
+                              {(credentialById(pack, 'site_safety')?.shortLabel ?? '')}
                             </span>
                           )}
                         </div>
@@ -496,6 +567,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                   </button>
                 ))
               )}
+              <LoadMoreButton hasMore={hasMoreCandidates} loading={isLoadingMoreCandidates} onClick={loadMoreCandidates} label="Load more tradespeople" />
             </div>
           </div>
         </div>

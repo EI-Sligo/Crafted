@@ -19,3 +19,45 @@ html, body {
     scrollbar-width: none;
   }
 }
+/* --- Phone-app polish: safe areas, touch targets, input zoom --- */
+@layer utilities {
+  .pt-safe { padding-top: env(safe-area-inset-top); }
+  .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+  .pl-safe { padding-left: env(safe-area-inset-left); }
+  .pr-safe { padding-right: env(safe-area-inset-right); }
+  .min-touch { min-height: 44px; min-width: 44px; }
+}
+
+/* iOS Safari auto-zooms when a focused input's font-size is under 16px.
+   On touch devices, keep form controls at 16px to prevent that jump. */
+@media (pointer: coarse) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+  button, [role="button"], a {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Visible keyboard focus everywhere (accessibility basics) */
+:focus-visible {
+  outline: 2px solid #f59e0b;
+  outline-offset: 2px;
+}
+
+/* Mobile UX: form controls are always comfortable tap targets */
+input, select, textarea {
+  min-height: 44px;
+}
+input[type="checkbox"], input[type="radio"] {
+  min-height: 20px;
+  min-width: 20px;
+}
+/* Long words / URLs in cards must not force horizontal scroll on phones */
+p, span, h1, h2, h3, h4, li, td {
+  overflow-wrap: break-word;
+}
+img, video {
+  max-width: 100%;
+}

@@ -15,10 +15,17 @@ import {
 } from 'lucide-react';
 import { MarketplaceItem, UserProfile, GeoLocation, CLASSIFIEDS_TIERS } from '../types';
 import { APP_CONFIG } from '../config/appConfig';
-import { storageService, compressImageFile } from '../services/storage';
+import { storageService } from '../services/storage';
+import { uploadImageFile } from '../services/mediaUpload';
+import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
+import { LoadMoreButton } from './LoadMoreButton';
 import { supabaseService } from '../services/supabaseService';
 import { calculateHaversineDistanceKm } from '../utils/calculations';
 import { useTheme } from '../context/ThemeContext';
+import { EmptyState } from './EmptyState';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { PickerSheet, PickerField, flatPickerGroup } from './PickerSheet';
 
 interface MarketplaceTabProps {
   currentUser: UserProfile;
@@ -35,7 +42,7 @@ const CATEGORIES = [
   'Vans & Vehicles',
   'Materials',
   'Safety Gear',
-  'Testing Equipment',
+  'Plant & Machinery',
 ];
 
 export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
@@ -45,15 +52,19 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   onOpenUserProfile,
   onTriggerStripeCheckout,
 }) => {
+  const pack = useCountryPack();
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  const [items, setItems] = useState<MarketplaceItem[]>(storageService.getMarketplaceItems());
+  const [items, setItems] = useState<MarketplaceItem[]>(storageService.getMarketplaceItems({ limit: DEFAULT_PAGE_SIZE, offset: 0 }));
+  const [hasMoreItems, setHasMoreItems] = useState(false);
+  const [isLoadingMoreItems, setIsLoadingMoreItems] = useState(false);
   const [offlineStatus, setOfflineStatus] = useState(storageService.getCachedMarketplaceWithStatus());
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [maxPrice, setMaxPrice] = useState<number | ''>('');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [selectedItemDetail, setSelectedItemDetail] = useState<MarketplaceItem | null>(null);
 
   // New item form state
@@ -63,7 +74,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   const [formCategory, setFormCategory] = useState<MarketplaceItem['category']>('Power Tools');
   const [formCondition, setFormCondition] = useState<MarketplaceItem['condition']>('Good Working Order');
   const [formImages, setFormImages] = useState<string[]>([]);
-  const [formTierIndex, setFormTierIndex] = useState<number>(0); // 0 = €0.99, 1 = €2.99, 2 = €4.99
+  const [formTierIndex, setFormTierIndex] = useState<number>(0); // tier indexes 0/1/2 (amounts from server catalogue)
   const [isCompressing, setIsCompressing] = useState<boolean>(false);
 
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -73,17 +84,34 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   const refreshItems = () => {
     storageService.updateSyncTimestamp();
     const status = storageService.getCachedMarketplaceWithStatus();
-    setItems(status.items);
+    const firstPage = status.items.slice(0, DEFAULT_PAGE_SIZE);
+    setItems(firstPage);
+    setHasMoreItems(firstPage.length >= DEFAULT_PAGE_SIZE);
     setOfflineStatus(status);
+  };
+
+  const loadMoreItems = async () => {
+    if (isLoadingMoreItems || !hasMoreItems) return;
+    setIsLoadingMoreItems(true);
+    try {
+      const page = await supabaseService.getMarketplaceItemsPage({ limit: DEFAULT_PAGE_SIZE, offset: items.length });
+      setItems((prev) => appendPage(prev, page.items));
+      setHasMoreItems(page.hasMore);
+    } catch (e) {
+      console.error('Failed to load more marketplace items:', e);
+    } finally {
+      setIsLoadingMoreItems(false);
+    }
   };
 
   useEffect(() => {
     let isMounted = true;
     supabaseService
-      .getMarketplaceItems()
-      .then((remote) => {
-        if (isMounted && remote) {
-          setItems(remote);
+      .getMarketplaceItemsPage({ limit: DEFAULT_PAGE_SIZE, offset: 0 })
+      .then((page) => {
+        if (isMounted && page) {
+          setItems(page.items);
+          setHasMoreItems(page.hasMore);
         }
       })
       .catch((err) => {
@@ -151,10 +179,11 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
     if (!files || files.length === 0) return;
     setIsCompressing(true);
     try {
-      const compressed = await compressImageFile(files[0], 1000, 0.75);
-      setFormImages([compressed]);
-    } catch (err) {
+      const uploaded = await uploadImageFile(files[0]);
+      setFormImages([uploaded.url]);
+    } catch (err: any) {
       console.error(err);
+      alert(err?.message || 'Photo upload failed. Please try again.');
     } finally {
       setIsCompressing(false);
     }
@@ -192,7 +221,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
         isSold: false,
       });
 
-      // Trigger Stripe SaaS checkout for the selected tier (€0.99 / €2.99 / €4.99)
+      // Trigger Stripe SaaS checkout for the selected tier ({formatMoney(pack, 0.99)} / {formatMoney(pack, 2.99)} / {formatMoney(pack, 4.99)})
       onTriggerStripeCheckout({
         title: `${chosenTier.name} for "${newItem.title}"`,
         priceEuros: chosenTier.priceEuros,
@@ -232,7 +261,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
         </div>
       )}
       {/* Top Banner */}
-      <div className={`rounded-3xl p-6 sm:p-8 border relative overflow-hidden shadow-xl ${
+      <div className={`rounded-3xl p-4 sm:p-8 border relative overflow-hidden shadow-xl ${
         isDark ? 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/40 border-slate-800' : 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-900 text-white border-slate-800'
       }`}>
         <div className="absolute right-4 top-1/2 -translate-y-1/2 opacity-10 hidden sm:block">
@@ -241,13 +270,13 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
         <div className="relative z-10 space-y-3 max-w-2xl">
           <div className="inline-flex items-center space-x-2 bg-amber-500/20 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Verified Gear & Tool Marketplace</span>
+            <span>Gear & Tool Marketplace</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
             Trades Classifieds
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Verified tools, vans, copper, and plant machinery from Irish tradespeople.
+            Tools, vans, copper, and plant machinery from tradespeople.
           </p>
 
           <div className="pt-1">
@@ -281,7 +310,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
 
           <div className="relative">
             <span className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'} absolute left-3 top-1/2 -translate-y-1/2`}>
-              Max €
+              Max {pack.currency.symbol}
             </span>
             <input
               type="number"
@@ -295,42 +324,43 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
           </div>
         </div>
 
-        {/* Category Pills */}
-        <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 scrollbar-none no-scrollbar">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium transition cursor-pointer ${
-                selectedCategory === cat
-                  ? 'bg-amber-500 text-slate-950 font-bold'
-                  : isDark
-                  ? 'bg-slate-800/80 hover:bg-slate-800 text-slate-300 border border-slate-700/60'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-              }`}
-            >
-              {cat}
+        {/* Category picker (pop-up list instead of a cramped pill row) */}
+        <div className="flex items-center gap-2">
+          <PickerField
+            className="flex-1"
+            ariaLabel="Filter classifieds by category"
+            valueLabel={selectedCategory === 'All' ? 'All categories' : selectedCategory}
+            onClick={() => setShowCategoryPicker(true)}
+          />
+          {selectedCategory !== 'All' && (
+            <button type="button" onClick={() => setSelectedCategory('All')} className="min-h-[44px] px-2 text-xs font-bold text-amber-500 cursor-pointer shrink-0">
+              Clear
             </button>
-          ))}
+          )}
         </div>
+        <PickerSheet
+          open={showCategoryPicker}
+          onClose={() => setShowCategoryPicker(false)}
+          title="Category"
+          groups={flatPickerGroup(CATEGORIES.map((c) => (c === 'All' ? 'All categories' : c)))}
+          selected={[selectedCategory === 'All' ? 'All categories' : selectedCategory]}
+          onApply={(v) => setSelectedCategory(v[0] === 'All categories' ? 'All' : (v[0] ?? 'All'))}
+        />
       </div>
 
       {/* 2-Column Masonry Grid */}
       {filteredItems.length === 0 ? (
-        <div className={`${isDark ? 'bg-slate-900 border-slate-800 text-slate-400' : 'bg-white border-slate-200 text-slate-600'} border rounded-2xl p-12 text-center`}>
-          <Tag className="w-8 h-8 mx-auto text-slate-400 mb-2" />
-          <p className="text-sm">No classifieds match your criteria.</p>
-          <button
-            onClick={() => {
-              setSelectedCategory('All');
-              setSearchQuery('');
-              setMaxPrice('');
-            }}
-            className="mt-3 text-amber-500 text-xs font-semibold hover:underline"
-          >
-            Clear all filters
-          </button>
-        </div>
+        <EmptyState
+          title={items.length === 0 ? 'No tools listed yet' : 'No classifieds match your criteria'}
+          description={items.length === 0
+            ? 'Got a spare drill, ladder or van gear gathering dust? List the first item — local trades are the best buyers.'
+            : 'Try clearing the price cap or category to see more gear near you.'}
+          actionLabel="List a tool"
+          onAction={() => setShowCreateModal(true)}
+          secondaryLabel="Clear filters"
+          onSecondary={() => { setSelectedCategory('All'); setSearchQuery(''); setMaxPrice(''); }}
+          inviteUser={currentUser}
+        />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {filteredItems.map((item) => {
@@ -362,7 +392,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   {item.isBoosted && (
                     <div className="absolute top-2.5 left-2.5 bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full flex items-center space-x-1 shadow-md">
                       <Sparkles className="w-3 h-3 fill-slate-950" />
-                      <span>FEATURED (€5 BOOST)</span>
+                      <span>FEATURED ({formatMoney(pack, 5)} BOOST)</span>
                     </div>
                   )}
 
@@ -373,7 +403,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
 
                   {/* Price Tag */}
                   <div className="absolute bottom-2.5 right-2.5 bg-slate-950/90 text-amber-400 font-black text-sm px-2.5 py-1 rounded-lg border border-amber-500/40 shadow-lg">
-                    €{item.price.toLocaleString()}
+                    {formatMoney(pack, item.price, { decimals: 0 })}
                   </div>
                 </div>
 
@@ -393,7 +423,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                     <div className={`flex items-center justify-between text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                       <span className="flex items-center space-x-1 truncate">
                         <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span className="truncate">{item.location.town} ({distanceKm} km)</span>
+                        <span className="truncate">{item.location.town} ({formatDistance(pack, distanceKm)})</span>
                       </span>
                       <button
                         onClick={() => {
@@ -425,7 +455,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                               className="flex-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-500 border border-amber-500/40 text-xs font-bold py-1.5 rounded-xl transition flex items-center justify-center space-x-1 cursor-pointer"
                             >
                               <Flame className="w-3.5 h-3.5 text-amber-500" />
-                              <span>Boost (€2.99)</span>
+                              <span>Boost ({formatMoney(pack, 2.99)})</span>
                             </button>
                           )}
                           <button
@@ -455,10 +485,11 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
           })}
         </div>
       )}
+      <LoadMoreButton hasMore={hasMoreItems} loading={isLoadingMoreItems} onClick={loadMoreItems} label="Load more listings" />
 
       {/* Modal: Post New Classified Item */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className={`${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'} border rounded-2xl max-w-lg w-full p-5 shadow-2xl relative max-h-[90vh] overflow-y-auto`}>
             <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'} mb-4`}>
               <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'} flex items-center space-x-2`}>
@@ -487,7 +518,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className={`block text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'} mb-1`}>
                     Category
@@ -501,7 +532,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                     <option value="Power Tools">Power Tools</option>
                     <option value="Vans & Vehicles">Vans & Vehicles</option>
                     <option value="Materials">Materials</option>
-                    <option value="Testing Equipment">Testing Equipment</option>
+                    <option value="Plant & Machinery">Plant & Machinery</option>
                     <option value="Safety Gear">Safety Gear</option>
                   </select>
                 </div>
@@ -525,7 +556,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
 
               <div>
                 <label className={`block text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'} mb-1`}>
-                  Price in Euros (€)
+                  Price ({pack.currency.code} {pack.currency.symbol})
                 </label>
                 <input
                   type="number"
@@ -582,10 +613,10 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                 )}
               </div>
 
-              {/* 3 TIERS of Pricing starting at €0.99 */}
+              {/* 3 TIERS of Pricing starting at {formatMoney(pack, 0.99)} */}
               <div className="pt-2">
                 <label className="block text-xs font-bold text-amber-500 mb-1.5 uppercase tracking-wider">
-                  Select Classified Placement Tier (From €0.99)
+                  Select Classified Placement Tier (From {formatMoney(pack, 0.99)})
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {CLASSIFIEDS_TIERS.map((tier, idx) => {
@@ -613,7 +644,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                             )}
                           </div>
                           <div className="text-base font-black text-amber-500 font-mono mt-1">
-                            €{tier.priceEuros.toFixed(2)}
+                            {formatMoney(pack, tier.priceEuros)}
                           </div>
                           <div className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{tier.durationText}</div>
                         </div>
@@ -641,7 +672,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   disabled={!formTitle.trim() || isCompressing}
                   className="bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md"
                 >
-                  Proceed & Pay €{CLASSIFIEDS_TIERS[formTierIndex].priceEuros.toFixed(2)}
+                  Proceed & Pay {formatMoney(pack, CLASSIFIEDS_TIERS[formTierIndex].priceEuros)}
                 </button>
               </div>
             </form>

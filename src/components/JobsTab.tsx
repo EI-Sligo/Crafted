@@ -27,14 +27,22 @@ import {
   UserProfile,
   GeoLocation,
   JOB_POSTING_TIERS,
+  JOB_TYPES,
   GENERATION_APPRENTICESHIP_SECTORS,
 } from '../types';
 import { storageService } from '../services/storage';
+import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
+import { LoadMoreButton } from './LoadMoreButton';
 import { supabaseService } from '../services/supabaseService';
 import { calculateHaversineDistanceKm } from '../utils/calculations';
-import { IRISH_LOCATIONS } from '../data/seedData';
+import { IRISH_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
+import { EmptyState } from './EmptyState';
 import { TradeMarketAnalyticsDashboard } from './TradeMarketAnalyticsDashboard';
+import { useCountryPack } from '../context/CountryContext';
+import { credentialById, credentialShortLabel, credentialsForTrades, formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { profileMeetsCredentials } from '../utils/cv';
+import { PickerSheet, PickerField, SelectedChips, tradePickerGroups, locationPickerGroups } from './PickerSheet';
 
 interface JobsTabProps {
   currentUser: UserProfile;
@@ -50,31 +58,7 @@ interface JobsTabProps {
   }) => void;
 }
 
-const TRADE_LIST: TradeType[] = [
-  'Electrician',
-  'Plumber',
-  'Carpentry & Joinery',
-  'Brick & Stonelaying',
-  'Plastering & Drylining',
-  'Painting & Decorating',
-  'Roofing & Cladding',
-  'Refrigeration & Air Conditioning',
-  'Electrical Instrumentation',
-  'Instrumentation',
-  'Electronic Security Systems',
-  'Mechanical Automation and Maintenance Fitting (MAMF)',
-  'Metal Fabrication & Welding',
-  'Toolmaking',
-  'Pipefitting',
-  'Motor Mechanics',
-  'Heavy Vehicle Mechanics',
-  'Construction Plant Fitting',
-  'Scaffolding',
-  'Civil Engineering',
-  'Logistics Associate',
-  'Network Engineer',
-  'General Contractor',
-];
+const TRADE_LIST: TradeType[] = GENERATION_APPRENTICESHIP_SECTORS.flatMap((s) => s.trades);
 
 export const JobsTab: React.FC<JobsTabProps> = ({
   currentUser,
@@ -83,22 +67,27 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   onOpenUserProfile,
   onTriggerStripeCheckout,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
-  const [jobs, setJobs] = useState<JobListing[]>(storageService.getJobs());
+  const [jobs, setJobs] = useState<JobListing[]>(storageService.getJobs({ limit: DEFAULT_PAGE_SIZE, offset: 0 }));
+  const [hasMoreJobs, setHasMoreJobs] = useState(false);
+  const [isLoadingMoreJobs, setIsLoadingMoreJobs] = useState(false);
   const [selectedType, setSelectedType] = useState<'All' | JobType>('All');
   const [selectedTrade, setSelectedTrade] = useState<'All' | TradeType>('All');
   const [selectedRadiusKm, setSelectedRadiusKm] = useState<number | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showDemandRadar, setShowDemandRadar] = useState(false);
   const [showPostJobModal, setShowPostJobModal] = useState(false);
+  const [picker, setPicker] = useState<null | 'filterTrade' | 'formTrade' | 'formTown' | 'formCredentials'>(null);
 
   useEffect(() => {
     let isMounted = true;
     supabaseService
-      .getJobs()
-      .then((remote) => {
-        if (isMounted && remote) {
-          setJobs(remote);
+      .getJobsPage({ limit: DEFAULT_PAGE_SIZE, offset: 0 })
+      .then((page) => {
+        if (isMounted && page) {
+          setJobs(page.items);
+          setHasMoreJobs(page.hasMore);
         }
       })
       .catch((err) => {
@@ -111,7 +100,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
 
   // Form states for posting a new job
   const [formTitle, setFormTitle] = useState('');
-  const [formType, setFormType] = useState<JobType>('Apprentice');
+  const [formType, setFormType] = useState<JobType>('Experienced Hire');
   const [formTrade, setFormTrade] = useState<TradeType>(currentUser.trade);
   const [formTargetPhase, setFormTargetPhase] = useState('Phase 1 (Junior/Entry)');
   const [formDesc, setFormDesc] = useState('');
@@ -120,11 +109,28 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   const [formRateType, setFormRateType] = useState<JobListing['rateType']>('hourly');
   const [formCompany, setFormCompany] = useState(currentUser.name + ' Contracting');
   const [formTown, setFormTown] = useState(currentLocation.town);
-  const [formSafePassRequired, setFormSafePassRequired] = useState(true);
+  const [formRequiredCredentials, setFormRequiredCredentials] = useState<string[]>([]); // default open; employers add legally required tickets
+  const formSafePassRequired = formRequiredCredentials.includes('site_safety');
   const [selectedTier, setSelectedTier] = useState<JobListing['tier']>('basic');
 
   const refreshJobs = () => {
-    setJobs(storageService.getJobs());
+    const firstPage = storageService.getJobs({ limit: DEFAULT_PAGE_SIZE, offset: 0 });
+    setJobs(firstPage);
+    setHasMoreJobs(firstPage.length >= DEFAULT_PAGE_SIZE);
+  };
+
+  const loadMoreJobs = async () => {
+    if (isLoadingMoreJobs || !hasMoreJobs) return;
+    setIsLoadingMoreJobs(true);
+    try {
+      const page = await supabaseService.getJobsPage({ limit: DEFAULT_PAGE_SIZE, offset: jobs.length });
+      setJobs((prev) => appendPage(prev, page.items));
+      setHasMoreJobs(page.hasMore);
+    } catch (e) {
+      console.error('Failed to load more jobs:', e);
+    } finally {
+      setIsLoadingMoreJobs(false);
+    }
   };
 
   const filteredJobs = jobs.filter((job) => {
@@ -193,6 +199,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
         employerTrade: currentUser.trade,
         employerCompany: formCompany.trim() || `${currentUser.name} Contracting Ltd`,
         hasSafePassRequired: formSafePassRequired,
+        requiredCredentialIds: formRequiredCredentials,
         title: formTitle.trim(),
         jobType: formType,
         trade: formTrade,
@@ -201,12 +208,12 @@ export const JobsTab: React.FC<JobsTabProps> = ({
         location: chosenLoc,
         rateText:
           formRateType === 'hourly'
-            ? `€${formRateAmount.toFixed(2)} / hr`
+            ? `${formatMoney(pack, formRateAmount)} / hr`
             : formRateType === 'daily'
-            ? `€${formRateAmount.toFixed(2)} / day`
+            ? `${formatMoney(pack, formRateAmount)} / day`
             : formRateType === 'piece-rate'
             ? 'Agreed Piece Work Rate'
-            : `€${formRateAmount.toLocaleString()} / year`,
+            : `${formatMoney(pack, formRateAmount, { decimals: 0 })} / year`,
         rateType: formRateType,
         rateAmount: formRateAmount,
         duration: 'Immediate Start',
@@ -235,7 +242,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   return (
     <div className="pb-16 max-w-4xl mx-auto px-3 sm:px-4 py-4 space-y-4">
       {/* Top Banner */}
-      <div className={`rounded-3xl p-6 sm:p-8 border relative overflow-hidden shadow-xl ${
+      <div className={`rounded-3xl p-4 sm:p-8 border relative overflow-hidden shadow-xl ${
         isDark ? 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/40 border-slate-800' : 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-900 text-white border-slate-800'
       }`}>
         <div className="absolute right-4 top-1/2 -translate-y-1/2 opacity-10 hidden sm:block">
@@ -250,7 +257,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
             Trades & Apprenticeship Jobs
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Advertise for registered apprentices, qualified site crew, or subcontract packages across Ireland.
+            Advertise for apprentices, qualified and experienced tradespeople, labourers, or subcontract packages {pack.copy.acrossCountry}.
           </p>
 
           <div className="flex flex-wrap items-center gap-2 pt-2">
@@ -271,7 +278,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
               className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-1.5 shadow-lg"
             >
               <Plus className="w-4 h-4" />
-              <span>Post a Job (From €0.99)</span>
+              <span>Post a Job (From {formatMoney(pack, 0.99)})</span>
             </button>
           </div>
         </div>
@@ -315,21 +322,44 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
               }`}
             >
-              <option value="all">📍 All Ireland Radius</option>
+              <option value="all">📍 {pack.copy.nationalRadius}</option>
               <option value={25}>Within 25 km of {currentLocation.town}</option>
-              <option value={50}>Within 50 km of {currentLocation.town}</option>
+              <option value={50}>Within {formatDistance(pack, 50)} of {currentLocation.town}</option>
               <option value={100}>Within 100 km of {currentLocation.town}</option>
             </select>
           </div>
         </div>
 
+        <div className="flex items-center gap-2">
+          <PickerField
+            className="flex-1"
+            ariaLabel="Filter jobs by trade"
+            valueLabel={selectedTrade === 'All' ? 'All trades' : selectedTrade}
+            onClick={() => setPicker('filterTrade')}
+          />
+          {selectedTrade !== 'All' && (
+            <button type="button" onClick={() => setSelectedTrade('All')} className="min-h-[44px] px-2 text-xs font-bold text-amber-500 cursor-pointer shrink-0">
+              Clear
+            </button>
+          )}
+        </div>
+        <PickerSheet
+          open={picker === 'filterTrade'}
+          onClose={() => setPicker(null)}
+          title="Filter by trade"
+          groups={[{ options: [{ value: 'All', label: 'All trades' }] }, ...tradePickerGroups()]}
+          selected={[selectedTrade]}
+          searchPlaceholder="Search trades…"
+          onApply={(v) => setSelectedTrade((v[0] as 'All' | TradeType) ?? 'All')}
+        />
+
         {/* Role Type Filter Tabs */}
         <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 scrollbar-none">
-          {(['All', 'Apprentice', 'Qualified Hire', 'Subcontract'] as Array<'All' | JobType>).map((type) => (
+          {(['All', ...JOB_TYPES] as Array<'All' | JobType>).map((type) => (
             <button
               key={type}
               onClick={() => setSelectedType(type)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
                 selectedType === type
                   ? 'bg-amber-500 text-slate-950 shadow-sm'
                   : isDark
@@ -346,24 +376,17 @@ export const JobsTab: React.FC<JobsTabProps> = ({
       {/* Jobs Listing Grid */}
       <div className="space-y-3.5">
         {filteredJobs.length === 0 ? (
-          <div
-            className={`rounded-2xl p-8 text-center space-y-2 border ${
-              isDark ? 'bg-slate-900 border-slate-800 text-slate-400' : 'bg-white border-slate-200 text-slate-600'
-            }`}
-          >
-            <p className="text-sm font-semibold">No active job listings match your filters.</p>
-            <button
-              onClick={() => {
-                setSelectedType('All');
-                setSelectedTrade('All');
-                setSelectedRadiusKm('all');
-                setSearchQuery('');
-              }}
-              className="text-amber-500 text-xs font-bold hover:underline cursor-pointer"
-            >
-              Reset all filters
-            </button>
-          </div>
+          <EmptyState
+            title={jobs.length === 0 ? 'No jobs posted yet' : 'No jobs match your filters'}
+            description={jobs.length === 0
+              ? `No employers have posted around ${currentLocation.town} yet. Hiring? Post the first job. Looking? Invite employers and mates so work starts flowing here.`
+              : 'Try a wider radius or another trade — new roles land here first for local trades.'}
+            actionLabel="Post a job"
+            onAction={() => setShowPostJobModal(true)}
+            secondaryLabel="Reset filters"
+            onSecondary={() => { setSelectedType('All'); setSelectedTrade('All'); setSelectedRadiusKm('all'); setSearchQuery(''); }}
+            inviteUser={currentUser}
+          />
         ) : (
           filteredJobs.map((job) => {
             const distanceKm = calculateHaversineDistanceKm(
@@ -473,7 +496,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   </div>
                 </div>
 
-                {/* Badges strip: Role, Trade, SOLAS Phase, Safe Pass, Distance */}
+                {/* Badges strip: role, trade, apprentice phase, required tickets, distance */}
                 <div className="flex items-center space-x-2 text-xs flex-wrap gap-y-1">
                   <span className="bg-amber-500 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full">
                     {job.jobType}
@@ -488,16 +511,21 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                       Apprentice: {job.targetApprenticePhase}
                     </span>
                   )}
-                  {job.hasSafePassRequired && (
-                    <span className="text-[10px] bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold flex items-center space-x-1">
+                  {(job.requiredCredentialIds?.length ? job.requiredCredentialIds : job.hasSafePassRequired ? ['site_safety'] : []).map((cid) => (
+                    <span key={cid} className="text-[10px] bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold flex items-center space-x-1">
                       <ShieldCheck className="w-3 h-3" />
-                      <span>Safe Pass Required</span>
+                      <span>{credentialShortLabel(pack, cid)} Required</span>
+                    </span>
+                  ))}
+                  {(job.requiredCredentialIds?.length ?? 0) > 0 && !isEmployer && (
+                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${profileMeetsCredentials(currentUser, job.requiredCredentialIds ?? [], pack) ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30' : 'bg-amber-500/10 text-amber-500 border-amber-500/30'}`}>
+                      {profileMeetsCredentials(currentUser, job.requiredCredentialIds ?? [], pack) ? 'Your CV matches' : 'Check your tickets'}
                     </span>
                   )}
                   <span className={`flex items-center space-x-1 text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                     <MapPin className="w-3 h-3 text-amber-500" />
                     <span>
-                      {job.location.town}, Co. {job.location.county} ({distanceKm} km away)
+                      {formatLocation(pack, job.location)} ({formatDistance(pack, distanceKm)} away)
                     </span>
                   </span>
                 </div>
@@ -546,10 +574,11 @@ export const JobsTab: React.FC<JobsTabProps> = ({
           })
         )}
       </div>
+      <LoadMoreButton hasMore={hasMoreJobs} loading={isLoadingMoreJobs} onClick={loadMoreJobs} label="Load more jobs" />
 
-      {/* Modal: Post New Job (Starts at €0.99) */}
+      {/* Modal: Post New Job (Starts at {formatMoney(pack, 0.99)}) */}
       {showPostJobModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             className={`border rounded-3xl max-w-lg w-full p-5 shadow-2xl relative max-h-[92vh] flex flex-col ${
               isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -575,7 +604,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. Apprentice Electrician (Phase 2-4) – Commercial 1st Fix"
+                  placeholder="e.g. Experienced Painter – Domestic & Commercial"
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
                   className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
@@ -585,7 +614,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">
                     Role Category
@@ -597,33 +626,19 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                       isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
                     }`}
                   >
-                    <option value="Apprentice">Apprentice Position</option>
-                    <option value="Qualified Hire">Qualified Hire</option>
-                    <option value="Subcontract">Subcontract Work</option>
+                    {JOB_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold mb-1">
-                    Trade Discipline (Generation Apprenticeship)
+                    Trade
                   </label>
-                  <select
-                    value={formTrade}
-                    onChange={(e) => setFormTrade(e.target.value as TradeType)}
-                    className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
-                      isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
-                    }`}
-                  >
-                    {GENERATION_APPRENTICESHIP_SECTORS.map((sector) => (
-                      <optgroup key={sector.sector} label={sector.sector}>
-                        {sector.trades.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
+                  <PickerField
+                    ariaLabel="Trade discipline"
+                    valueLabel={formTrade}
+                    onClick={() => setPicker('formTrade')}
+                  />
                 </div>
               </div>
 
@@ -647,10 +662,10 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">
-                    Rate Amount (€)
+                    Rate Amount ({pack.currency.symbol})
                   </label>
                   <input
                     type="number"
@@ -675,15 +690,15 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                       isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
                     }`}
                   >
-                    <option value="hourly">Per Hour (€/hr)</option>
-                    <option value="daily">Per Day (€/day)</option>
+                    <option value="hourly">Per Hour ({pack.currency.symbol}/hr)</option>
+                    <option value="daily">Per Day ({pack.currency.symbol}/day)</option>
                     <option value="piece-rate">Piece Work Rate</option>
                     <option value="salary">Annual Salary</option>
                   </select>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">
                     Hiring Company Name
@@ -703,19 +718,11 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   <label className="block text-xs font-semibold mb-1">
                     Job Location (Hub)
                   </label>
-                  <select
-                    value={formTown}
-                    onChange={(e) => setFormTown(e.target.value)}
-                    className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
-                      isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
-                    }`}
-                  >
-                    {IRISH_LOCATIONS.map((loc) => (
-                      <option key={loc.town} value={loc.town}>
-                        {loc.town}, Co. {loc.county}
-                      </option>
-                    ))}
-                  </select>
+                  <PickerField
+                    ariaLabel="Job location"
+                    valueLabel={(() => { const loc = pack.locations.find((l) => l.town === formTown); return loc ? formatLocation(pack, loc) : formTown; })()}
+                    onClick={() => setPicker('formTown')}
+                  />
                 </div>
               </div>
 
@@ -725,7 +732,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 </label>
                 <textarea
                   rows={3}
-                  placeholder="Specify containment, tools required, PPE, parking, induction times..."
+                  placeholder="Specify scope, tools required, PPE, parking, induction times..."
                   value={formDesc}
                   onChange={(e) => setFormDesc(e.target.value)}
                   className={`w-full border rounded-xl p-3 text-xs focus:outline-none focus:border-amber-500 leading-relaxed ${
@@ -735,23 +742,58 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 />
               </div>
 
-              <div className="flex items-center space-x-2">
-                <input
-                  type="checkbox"
-                  id="safe-pass-req"
-                  checked={formSafePassRequired}
-                  onChange={(e) => setFormSafePassRequired(e.target.checked)}
-                  className="rounded text-amber-500 focus:ring-amber-400"
+              <fieldset className={`p-3 rounded-2xl border space-y-2 ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+                <legend className="text-xs font-bold px-1">Required qualifications & tickets (optional)</legend>
+                <PickerField
+                  ariaLabel="Required qualifications and tickets"
+                  valueLabel={formRequiredCredentials.length ? `${formRequiredCredentials.length} ticket${formRequiredCredentials.length > 1 ? 's' : ''} required` : 'Add required tickets (optional)'}
+                  placeholder={formRequiredCredentials.length === 0}
+                  onClick={() => setPicker('formCredentials')}
                 />
-                <label htmlFor="safe-pass-req" className="text-xs cursor-pointer font-medium">
-                  Mandatory Valid Safe Pass required for site access
-                </label>
-              </div>
+                <p className="text-[11px] text-slate-400">Default is open to every status. Only require tickets the work genuinely needs.</p>
+                <div className="pt-1">
+                  <SelectedChips
+                    values={formRequiredCredentials.map((id) => credentialShortLabel(pack, id))}
+                    onRemove={(label) => setFormRequiredCredentials((prev) => prev.filter((id) => credentialShortLabel(pack, id) !== label))}
+                  />
+                </div>
+              </fieldset>
 
-              {/* 3-Tier Job Posting Selector Starting at €0.99 */}
+              <PickerSheet
+                open={picker === 'formTrade'}
+                onClose={() => setPicker(null)}
+                title="Trade discipline"
+                groups={tradePickerGroups()}
+                selected={[formTrade]}
+                searchPlaceholder="Search trades…"
+                onApply={(v) => { if (v[0]) { setFormTrade(v[0] as TradeType); setFormRequiredCredentials([]); } }}
+              />
+              <PickerSheet
+                open={picker === 'formTown'}
+                onClose={() => setPicker(null)}
+                title="Job location"
+                subtitle="Search by town or county."
+                groups={locationPickerGroups(pack.locations)}
+                selected={[`${formTown}|${pack.locations.find((l) => l.town === formTown)?.county ?? ''}`]}
+                searchPlaceholder="Search town or county…"
+                onApply={(v) => { if (v[0]) setFormTown(v[0].split('|')[0]); }}
+              />
+              <PickerSheet
+                open={picker === 'formCredentials'}
+                onClose={() => setPicker(null)}
+                title="Required tickets"
+                subtitle={`Only add tickets genuinely required for this role — e.g. Safe Pass, RGII or Safe Electric where the work requires them. Leave empty to keep the job open to every status.`}
+                groups={[{ options: credentialsForTrades(pack, [formTrade]).map((c) => ({ value: c.id, label: c.label, sublabel: c.shortLabel })) }]}
+                selected={formRequiredCredentials}
+                multi
+                searchPlaceholder="Search tickets…"
+                onApply={setFormRequiredCredentials}
+              />
+
+              {/* 3-Tier Job Posting Selector Starting at {formatMoney(pack, 0.99)} */}
               <div>
                 <label className="block text-xs font-bold mb-1.5">
-                  Select Advertising Tier (Starting at €0.99)
+                  Select Advertising Tier (Starting at {formatMoney(pack, 0.99)})
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {JOB_POSTING_TIERS.map((tier) => {
@@ -780,7 +822,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                             )}
                           </div>
                           <div className="text-sm font-black text-amber-500 font-mono mt-1">
-                            €{tier.priceEuros.toFixed(2)}
+                            {formatMoney(pack, tier.priceEuros)}
                           </div>
                           <div className="text-[10px] text-slate-500 mt-0.5">{tier.durationText}</div>
                         </div>
@@ -809,7 +851,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   disabled={!formTitle.trim() || !formDesc.trim()}
                   className="bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold px-5 py-2 rounded-xl text-xs transition cursor-pointer shadow-md"
                 >
-                  Publish & Pay €
+                  Publish & Pay {pack.currency.symbol}
                   {(
                     JOB_POSTING_TIERS.find((t) => t.id.includes(selectedTier)) || JOB_POSTING_TIERS[0]
                   ).priceEuros.toFixed(2)}

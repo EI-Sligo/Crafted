@@ -4,11 +4,16 @@ import { Navbar } from './components/Navbar';
 import { storageService, subscribeToStore } from './services/storage';
 import { authService } from './services/authService';
 import { stripeService } from './services/stripeService';
-import { IRISH_LOCATIONS } from './data/seedData';
+import { IRISH_LOCATIONS } from './data/locations';
 import { GeoLocation, UserProfile } from './types';
 import { useTheme } from './context/ThemeContext';
 import { autoDetectLocation } from './services/locationService';
 import { APP_CONFIG } from './config/appConfig';
+import { initPushNotifications } from './services/pushNotifications';
+import { captureReferralFromUrl, landingTabForUserType, markOnboardingComplete, needsOnboarding } from './services/onboarding';
+import { supabaseService } from './services/supabaseService';
+import { isSupabaseConfigured } from './services/supabaseClient';
+import { CountryProvider } from './context/CountryContext';
 
 // Lazy-loaded major tab components for effective bundle splitting & faster load times
 const FeedTab = lazy(() => import('./components/FeedTab').then((m) => ({ default: m.FeedTab })));
@@ -24,7 +29,7 @@ const UserProfileModal = lazy(() => import('./components/UserProfileModal').then
 const StolenGearAlertModal = lazy(() => import('./components/StolenGearAlertModal').then((m) => ({ default: m.StolenGearAlertModal })));
 const StripeCheckoutModal = lazy(() => import('./components/StripeCheckoutModal').then((m) => ({ default: m.StripeCheckoutModal })));
 const BuildInfoModal = lazy(() => import('./components/BuildInfoModal').then((m) => ({ default: m.BuildInfoModal })));
-const SolasLogbookModal = lazy(() => import('./components/SolasLogbookModal').then((m) => ({ default: m.SolasLogbookModal })));
+const OnboardingFlow = lazy(() => import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow })));
 
 const TabLoadingFallback: React.FC = () => (
   <div className="flex-1 w-full flex flex-col items-center justify-center min-h-[50vh] p-8 space-y-3">
@@ -50,7 +55,8 @@ export default function App() {
   const [currentLocation, setCurrentLocation] = useState<GeoLocation>(
     cachedLocationPrefs?.location || currentUser.location || IRISH_LOCATIONS[0]
   );
-  const [activeTab, setActiveTab] = useState<TabType>('feed');
+  const [activeTab, setActiveTab] = useState<TabType>(() => landingTabForUserType(currentUser));
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => needsOnboarding(currentUser));
   const [unreadCount, setUnreadCount] = useState<number>(storageService.getTotalUnreadMessages());
   const [activeChatConvId, setActiveChatConvId] = useState<string | null>(null);
 
@@ -69,7 +75,6 @@ export default function App() {
   const [isStolenModalOpen, setIsStolenModalOpen] = useState(false);
   const [isReportingStolen, setIsReportingStolen] = useState(false);
   const [isBuildInfoOpen, setIsBuildInfoOpen] = useState(false);
-  const [isSolasModalGlobalOpen, setIsSolasModalGlobalOpen] = useState(false);
   const [stripeItem, setStripeItem] = useState<{
     title: string;
     priceEuros: number;
@@ -81,6 +86,8 @@ export default function App() {
   // Stolen radar alerts count in 50km
   const nearbyAlerts = storageService.getNearbyStolenAlerts(currentLocation, 50);
   const [stripeBannerMsg, setStripeBannerMsg] = useState<string | null>(null);
+
+  useEffect(() => { captureReferralFromUrl(); }, []);
 
   // Handle return from Stripe hosted checkout. The return URL grants
   // nothing: entitlements are applied server-side by the signature-verified
@@ -117,14 +124,18 @@ export default function App() {
       setIsAuthenticated(session.isAuthenticated);
       setCurrentUser(storageService.getCurrentUser());
       setUnreadCount(storageService.getTotalUnreadMessages());
+      if (session.isAuthenticated) setShowOnboarding(needsOnboarding(storageService.getCurrentUser()));
     });
     return () => unsubscribe();
   }, []);
 
-  // Automatic Multi-Tier Location Detection on initial mount
+  // Automatic location detection only after the user has opted in
+  // (previously chose auto-detect). Never prompt for GPS/IP location
+  // unprompted on first launch — consent first, especially on native
+  // where the OS permission dialog would appear without context.
   useEffect(() => {
     const prefs = storageService.getLocationPrefs();
-    if (!prefs || prefs.isAuto) {
+    if (prefs?.isAuto) {
       setGpsLoading(true);
       autoDetectLocation({ gpsTimeoutMs: 4000 })
         .then((result) => {
@@ -146,6 +157,20 @@ export default function App() {
     }
   }, []);
 
+  // Push notifications (native): stolen-gear alerts open the radar,
+  // message notifications jump to Messages. No-op on web.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void initPushNotifications((payload) => {
+      if (payload.type === 'stolen') {
+        setIsReportingStolen(false);
+        setIsStolenModalOpen(true);
+      } else if (payload.type === 'message') {
+        setActiveTab('messages');
+      }
+    });
+  }, [isAuthenticated]);
+
   const handleDetectGpsLocation = async () => {
     setGpsLoading(true);
     setGpsError(null);
@@ -165,7 +190,7 @@ export default function App() {
 
       setGpsSuccessMessage(`Auto-detected: ${result.location.town}, Co. ${result.location.county} (${result.methodDescription})`);
       setTimeout(() => setGpsSuccessMessage(null), 5000);
-    } catch (err: any) {
+    } catch {
       setGpsLoading(false);
       setGpsError('Could not retrieve location via GPS or Network. Please pick your town from the list.');
     }
@@ -202,14 +227,41 @@ export default function App() {
   // If not authenticated, render Login & Registration screen
   if (!isAuthenticated) {
     return (
+      <CountryProvider countryCode={currentUser.countryCode || currentUser.location?.countryCode}>
       <Suspense fallback={<TabLoadingFallback />}>
         <LoginPage
           onLoginSuccess={(user) => {
             setCurrentUser(user);
             setIsAuthenticated(true);
+            setActiveTab(landingTabForUserType(user));
+            setShowOnboarding(needsOnboarding(user));
           }}
         />
       </Suspense>
+      </CountryProvider>
+    );
+  }
+
+  if (showOnboarding) {
+    return (
+      <CountryProvider countryCode={currentUser.countryCode || currentUser.location?.countryCode}>
+      <Suspense fallback={<TabLoadingFallback />}>
+        <OnboardingFlow
+          user={currentUser}
+          onComplete={(updated, landingTab) => {
+            markOnboardingComplete(updated.id);
+            storageService.updateCurrentUser(updated);
+            setCurrentUser(updated);
+            setCurrentLocation(updated.location);
+            setActiveTab(landingTab);
+            setShowOnboarding(false);
+            if (APP_CONFIG.IS_LIVE && isSupabaseConfigured()) {
+              void supabaseService.upsertProfile(updated).catch(() => undefined);
+            }
+          }}
+        />
+      </Suspense>
+      </CountryProvider>
     );
   }
 
@@ -291,8 +343,9 @@ export default function App() {
   };
 
   return (
+    <CountryProvider countryCode={currentUser.countryCode || currentUser.location?.countryCode}>
     <div
-      className={`min-h-screen flex flex-col font-sans selection:bg-amber-500 selection:text-slate-950 transition-colors pb-20 ${
+      className={`min-h-screen flex flex-col font-sans selection:bg-amber-500 selection:text-slate-950 transition-colors pb-[calc(5rem+env(safe-area-inset-bottom))] ${
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
       }`}
     >
@@ -322,7 +375,6 @@ export default function App() {
         onNavigateToProfile={() => setActiveTab('profile')}
         onNavigateToMessages={() => setActiveTab('messages')}
         onNavigateToJobs={() => setActiveTab('jobs')}
-        onOpenSolasLogbook={() => setIsSolasModalGlobalOpen(true)}
         onLogout={() => {
           authService.logout();
           setIsAuthenticated(false);
@@ -409,16 +461,8 @@ export default function App() {
           />
         )}
 
-        {/* Global SOLAS Logbook Modal */}
-        {isSolasModalGlobalOpen && (
-          <SolasLogbookModal
-            isOpen={isSolasModalGlobalOpen}
-            onClose={() => setIsSolasModalGlobalOpen(false)}
-            user={currentUser}
-            onUserUpdate={(updated) => setCurrentUser(updated)}
-          />
-        )}
       </Suspense>
     </div>
+    </CountryProvider>
   );
 }

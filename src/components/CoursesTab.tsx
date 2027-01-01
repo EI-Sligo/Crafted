@@ -18,12 +18,17 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { CourseListing, UserProfile, GeoLocation } from '../types';
-import { storageService } from '../services/storage';
+import { COURSE_CATEGORIES, CourseListing, UserProfile, GeoLocation } from '../types';
+import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
+import { LoadMoreButton } from './LoadMoreButton';
 import { supabaseService } from '../services/supabaseService';
 import { useTheme } from '../context/ThemeContext';
-import { IRISH_LOCATIONS } from '../data/seedData';
+import { EmptyState } from './EmptyState';
+import { IRISH_LOCATIONS } from '../data/locations';
 import { LocationAutocomplete } from './LocationAutocomplete';
+import { PickerSheet, PickerField, flatPickerGroup } from './PickerSheet';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface CoursesTabProps {
   currentUser: UserProfile;
@@ -32,16 +37,13 @@ interface CoursesTabProps {
   onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; itemId?: string; productId?: string }) => void;
 }
 
-const COURSE_CATEGORIES = [
-  'All',
-  'Apprenticeship Programs',
-  'Safe Pass / CSCS',
-  'Up-skilling & Certification',
-  'Electrical Regs (IS 10101)',
-  'F-Gas & HVAC',
-  'Welding & Fabrication',
-  'Management & Safety',
-] as const;
+const COURSE_FILTER_CATEGORIES = ['All', ...COURSE_CATEGORIES] as const;
+
+/** Legacy stored categories from before the all-trades category list. */
+const LEGACY_CATEGORY_MAP: Record<string, string> = {
+  'Electrical Regs (IS 10101)': 'Electrical & Instrumentation',
+  'Apprenticeship Programs': 'Apprenticeship Off-the-Job',
+};
 
 export const CoursesTab: React.FC<CoursesTabProps> = ({
   currentUser,
@@ -49,9 +51,13 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   onOpenUserProfile,
   onTriggerStripeCheckout,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
   const [courses, setCourses] = useState<CourseListing[]>([]);
+  const [hasMoreCourses, setHasMoreCourses] = useState(false);
+  const [isLoadingMoreCourses, setIsLoadingMoreCourses] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [picker, setPicker] = useState<null | 'filterCategory' | 'formCategory'>(null);
   const [selectedPricing, setSelectedPricing] = useState<'all' | 'free' | 'paid'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showPostModal, setShowPostModal] = useState(false);
@@ -62,7 +68,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   const [formCategory, setFormCategory] = useState<CourseListing['category']>('Up-skilling & Certification');
   const [formDesc, setFormDesc] = useState('');
   const [formDuration, setFormDuration] = useState('2 Days');
-  const [formCostText, setFormCostText] = useState('€250');
+  const [formCostText, setFormCostText] = useState(() => formatMoney(pack, 250, { decimals: 0 }));
   const [formCostAmount, setFormCostAmount] = useState<number>(250);
   const [formIsFree, setFormIsFree] = useState<boolean>(false);
   const [formLocation, setFormLocation] = useState<GeoLocation>(currentLocation);
@@ -74,10 +80,25 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
 
   const fetchCourses = async () => {
     try {
-      const list = await supabaseService.getCourses();
-      setCourses(list);
+      const page = await supabaseService.getCoursesPage({ limit: DEFAULT_PAGE_SIZE, offset: 0 });
+      setCourses(page.items);
+      setHasMoreCourses(page.hasMore);
     } catch (e) {
       console.error('Failed to fetch courses:', e);
+    }
+  };
+
+  const loadMoreCourses = async () => {
+    if (isLoadingMoreCourses || !hasMoreCourses) return;
+    setIsLoadingMoreCourses(true);
+    try {
+      const page = await supabaseService.getCoursesPage({ limit: DEFAULT_PAGE_SIZE, offset: courses.length });
+      setCourses((prev) => appendPage(prev, page.items));
+      setHasMoreCourses(page.hasMore);
+    } catch (e) {
+      console.error('Failed to load more courses:', e);
+    } finally {
+      setIsLoadingMoreCourses(false);
     }
   };
 
@@ -94,7 +115,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
         providerId: currentUser.id,
         providerName: currentUser.name,
         providerAvatar: currentUser.avatar || 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=300&q=80',
-        providerType: currentUser.trainingProviderCategory === 'government_nonprofit' ? 'Government Agency' : 'Verified Training Provider',
+        providerType: currentUser.trainingProviderCategory === 'government_nonprofit' ? 'Government Agency' : 'Training Provider',
         title: formTitle.trim(),
         category: formCategory,
         description: formDesc.trim(),
@@ -123,7 +144,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   };
 
   const filteredCourses = courses.filter((c) => {
-    if (selectedCategory !== 'All' && c.category !== selectedCategory) return false;
+    if (selectedCategory !== 'All' && (LEGACY_CATEGORY_MAP[c.category] ?? c.category) !== selectedCategory) return false;
     if (selectedPricing === 'free' && !c.isFree) return false;
     if (selectedPricing === 'paid' && c.isFree) return false;
     if (searchQuery.trim()) {
@@ -141,7 +162,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   return (
     <div className="pb-20 max-w-5xl mx-auto px-3 sm:px-4 py-4 space-y-4">
       {/* Top Banner */}
-      <div className={`rounded-3xl p-6 sm:p-8 border relative overflow-hidden shadow-xl ${
+      <div className={`rounded-3xl p-4 sm:p-8 border relative overflow-hidden shadow-xl ${
         isDark ? 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/40 border-slate-800' : 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-900 text-white border-slate-800'
       }`}>
         <div className="absolute right-4 top-1/2 -translate-y-1/2 opacity-10 hidden sm:block">
@@ -199,12 +220,12 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
             {[
               { id: 'all', label: 'All Courses' },
               { id: 'free', label: 'Free / State Funded' },
-              { id: 'paid', label: 'Paid / Certified' },
+              { id: 'paid', label: 'Paid courses' },
             ].map((p) => (
               <button
                 key={p.id}
                 onClick={() => setSelectedPricing(p.id as any)}
-                className={`px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
+                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
                   selectedPricing === p.id
                     ? 'bg-amber-500 text-slate-950 shadow-sm'
                     : isDark ? 'bg-slate-800 text-slate-300 hover:bg-slate-700' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -216,33 +237,46 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
           </div>
         </div>
 
-        {/* Category Pills */}
-        <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
-          {COURSE_CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-3 py-1.5 rounded-xl font-bold shrink-0 transition cursor-pointer border ${
-                selectedCategory === cat
-                  ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
-                  : isDark
-                  ? 'bg-slate-800/60 border-slate-700 text-slate-300 hover:border-amber-500/50'
-                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-amber-500'
-              }`}
-            >
-              {cat}
+        {/* Category picker (14 categories — pop-up list, not a pill row) */}
+        <div className="flex items-center gap-2">
+          <PickerField
+            className="flex-1"
+            ariaLabel="Filter courses by category"
+            valueLabel={selectedCategory === 'All' ? 'All categories' : selectedCategory}
+            onClick={() => setPicker('filterCategory')}
+          />
+          {selectedCategory !== 'All' && (
+            <button type="button" onClick={() => setSelectedCategory('All')} className="min-h-[44px] px-2 text-xs font-bold text-amber-500 cursor-pointer shrink-0">
+              Clear
             </button>
-          ))}
+          )}
         </div>
+        <PickerSheet
+          open={picker === 'filterCategory'}
+          onClose={() => setPicker(null)}
+          title="Course category"
+          groups={flatPickerGroup(COURSE_FILTER_CATEGORIES.map((c) => (c === 'All' ? 'All categories' : c)))}
+          selected={[selectedCategory === 'All' ? 'All categories' : selectedCategory]}
+          searchPlaceholder="Search categories…"
+          onApply={(v) => setSelectedCategory(v[0] === 'All categories' ? 'All' : (v[0] ?? 'All'))}
+        />
       </div>
 
       {/* Courses Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {filteredCourses.length === 0 ? (
-          <div className={`col-span-full py-16 text-center rounded-3xl border ${isDark ? 'bg-slate-900 border-slate-800 text-slate-400' : 'bg-white border-slate-200 text-slate-500'}`}>
-            <BookOpen className="w-12 h-12 mx-auto text-amber-500 mb-3 opacity-60" />
-            <h3 className="text-base font-bold text-white mb-1">No training courses found</h3>
-            <p className="text-xs text-slate-400">Try adjusting your category filter or search keywords.</p>
+          <div className="col-span-full">
+            <EmptyState
+              title={courses.length === 0 ? 'No courses listed yet' : 'No training courses found'}
+              description={courses.length === 0
+                ? 'Training providers have not listed here yet. Run a course? Post it so apprentices and tradespeople in your county can find it.'
+                : 'Try adjusting your category, pricing filter or search keywords.'}
+              actionLabel="Post a course"
+              onAction={() => setShowPostModal(true)}
+              secondaryLabel="Clear filters"
+              onSecondary={() => { setSelectedCategory('All'); setSelectedPricing('all'); setSearchQuery(''); }}
+              inviteUser={currentUser}
+            />
           </div>
         ) : (
           filteredCourses.map((course) => {
@@ -299,7 +333,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                     </div>
                     <div className="flex items-center space-x-1.5">
                       <MapPin className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span className="truncate">{course.location.town}, Co. {course.location.county}</span>
+                      <span className="truncate">{formatLocation(pack, course.location)}</span>
                     </div>
                     <div className="flex items-center space-x-1.5 col-span-2">
                       <Calendar className="w-3.5 h-3.5 text-amber-500 shrink-0" />
@@ -341,10 +375,11 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
           })
         )}
       </div>
+      <LoadMoreButton hasMore={hasMoreCourses} loading={isLoadingMoreCourses} onClick={loadMoreCourses} label="Load more courses" />
 
       {/* Post Course Modal */}
       {showPostModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className={`border rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[92vh] flex flex-col ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
             <div className="flex items-center justify-between pb-3 border-b border-slate-700/40 mb-3">
               <h3 className="text-base font-black flex items-center space-x-2">
@@ -372,15 +407,20 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold mb-1">Category</label>
-                  <select
-                    value={formCategory}
-                    onChange={(e) => setFormCategory(e.target.value as any)}
-                    className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
-                  >
-                    {COURSE_CATEGORIES.filter((c) => c !== 'All').map((cat) => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
-                  </select>
+                  <PickerField
+                    ariaLabel="Course category"
+                    valueLabel={formCategory}
+                    onClick={() => setPicker('formCategory')}
+                  />
+                  <PickerSheet
+                    open={picker === 'formCategory'}
+                    onClose={() => setPicker(null)}
+                    title="Course category"
+                    groups={flatPickerGroup([...COURSE_CATEGORIES])}
+                    selected={[formCategory]}
+                    searchPlaceholder="Search categories…"
+                    onApply={(v) => { if (v[0]) setFormCategory(v[0] as typeof formCategory); }}
+                  />
                 </div>
 
                 <div>
@@ -406,7 +446,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                     className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500"
                   />
                   <label htmlFor="course-free-toggle" className="font-bold cursor-pointer">
-                    Free / State Funded (SOLAS)
+                    {pack.copy.trainingAuthorityFunded}
                   </label>
                 </div>
 
@@ -415,7 +455,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                     <label className="block font-bold mb-1">Cost Text & Fee</label>
                     <input
                       type="text"
-                      placeholder="e.g. €350"
+                      placeholder={`e.g. ${formatMoney(pack, 350, { decimals: 0 })}`}
                       value={formCostText}
                       onChange={(e) => setFormCostText(e.target.value)}
                       className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
@@ -495,7 +535,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
 
       {/* Course Detail Modal */}
       {selectedCourseDetail && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className={`border rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[92vh] overflow-y-auto space-y-4 ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
             <div className="flex items-center justify-between pb-3 border-b border-slate-700/40">
               <div className="flex items-center space-x-3">
@@ -534,7 +574,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-400">Location:</span>
-                  <span className="font-bold">{selectedCourseDetail.location.town}, Co. {selectedCourseDetail.location.county}</span>
+                  <span className="font-bold">{formatLocation(pack, selectedCourseDetail.location)}</span>
                 </div>
               </div>
 

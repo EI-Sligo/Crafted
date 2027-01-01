@@ -1,6 +1,8 @@
 import React from 'react';
 import { Newspaper, ShoppingBag, Briefcase, BookOpen, MessageSquare, User } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import { useCountryPack } from '../context/CountryContext';
+import { credentialById, formatDistance } from '../config/countries';
 
 export type TabType = 'feed' | 'marketplace' | 'jobs' | 'courses' | 'messages' | 'profile';
 
@@ -17,6 +19,7 @@ export const TabBar: React.FC<TabBarProps> = ({
   unreadCount,
   hasSafePass,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
 
   const tabs = [
@@ -30,19 +33,23 @@ export const TabBar: React.FC<TabBarProps> = ({
 
   return (
     <nav
+      aria-label="Main"
       className={`shrink-0 select-none pb-safe transition-colors border-t ${
         isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-lg'
       }`}
     >
-      <div className="max-w-md mx-auto grid grid-cols-6 h-16">
+      <div className="max-w-md mx-auto grid grid-cols-6 min-h-16">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
             <button
               key={tab.id}
+              type="button"
+              aria-label={tab.badge ? `${tab.label}, ${tab.badge} unread` : tab.label}
+              aria-current={isActive ? 'page' : undefined}
               onClick={() => onTabChange(tab.id)}
-              className={`relative flex flex-col items-center justify-center space-y-1 transition-colors cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center space-y-1 transition-colors cursor-pointer min-h-[44px] py-2 ${
                 isActive
                   ? isDark
                     ? 'text-amber-400 font-bold'
@@ -53,7 +60,7 @@ export const TabBar: React.FC<TabBarProps> = ({
               }`}
             >
               <div className="relative">
-                <Icon className={`w-5 h-5 transition-transform ${isActive ? 'scale-110' : ''}`} />
+                <Icon aria-hidden className={`w-5 h-5 transition-transform ${isActive ? 'scale-110' : ''}`} />
                 {tab.badge && tab.badge > 0 ? (
                   <span className="absolute -top-1.5 -right-2 bg-red-600 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-slate-900 animate-pulse">
                     {tab.badge}
@@ -64,7 +71,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                     className={`absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-emerald-500 ring-2 ${
                       isDark ? 'ring-slate-900' : 'ring-white'
                     }`}
-                    title="Safe Pass Verified"
+                    title={`${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} listed`}
                   />
                 ) : null}
               </div>
