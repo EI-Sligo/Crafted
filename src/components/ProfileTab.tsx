@@ -93,7 +93,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const [offerings, setOfferings] = useState<Map<string, Offering>>(new Map());
   const [founding, setFounding] = useState<FoundingOffer | null>(null);
   const [benefitPackages, setBenefitPackages] = useState<BenefitPackage[]>([]);
-  useEffect(() => { fetchFoundingOffer().then(setFounding); fetchBenefitPackages().then(setBenefitPackages); }, []);
+  const [profileViews, setProfileViews] = useState<{total:number;last30d:number}|null>(null);
+  useEffect(() => { fetchFoundingOffer().then(setFounding); fetchBenefitPackages().then(setBenefitPackages); import('../services/sessionToken').then(async ({getFreshAccessToken})=>{ const t=await getFreshAccessToken().catch(()=>null); if(t) fetch('/api/my-profile-views',{headers:{authorization:`Bearer ${t}`}}).then(r=>r.ok?r.json():null).then(setProfileViews).catch(()=>{}); }); }, []);
   // Refresh plan fields from the server on open (and when Tiers/settings
   // opens): local cache can be stale after Stripe webhook grants, which
   // showed the wrong current plan/price.
@@ -1371,6 +1372,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               <button type="button" onClick={async () => { try { const url = await stripeService.createPortalSession(); window.location.href = url; } catch (e:any) { alert(e?.message || 'Could not open billing portal.'); } }} className="mt-3 bg-slate-700 hover:bg-slate-600 text-white font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer">Manage subscription / billing portal</button>
             </div>
 
+            {profileViews && <p className="text-xs font-bold mb-2">👁 Your profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
             {/* Subscription plans — prices/productIds mirror the server
                 catalogue in functions/_lib.ts exactly. */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1398,8 +1400,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                     <p className={`text-[11px] mt-2 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{offerings.get(plan.productId)?.tagline || plan.blurb}</p>
                     {((offerings.get(plan.productId)?.benefits?.length ?? 0) > 0 || benefitPackages.some((pkg) => pkg.applies_to?.includes(plan.productId))) && (
                       <ul className={`text-[11px] mt-2 space-y-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
-                        {(offerings.get(plan.productId)?.benefits || []).map((b) => <li key={b}>✓ {b}</li>)}
-                          {benefitPackages.filter((pkg) => pkg.applies_to?.includes(plan.productId)).map((pkg) => <li key={pkg.slug}>🎁 {pkg.description || pkg.name}</li>)}
+                        {benefitPackages.filter((pkg) => pkg.applies_to?.includes(plan.productId)).map((pkg) => <li key={pkg.slug}>🎁 {pkg.description || pkg.name}</li>)}
                       </ul>
                     )}
                   </div>

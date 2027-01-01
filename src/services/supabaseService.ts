@@ -170,6 +170,7 @@ export const supabaseMappers = {
       providerStatus: row.provider_status || 'none',
       providerExpiresAt: row.provider_expires_at || undefined,
       businessTier: row.business_tier || 'standard',
+      searchPriorityUntil: row.search_priority_until || undefined,
       premiumTier: row.premium_tier || 'none',
       hasSafePass: Boolean(row.has_safe_pass),
       safePassExpiry: row.safe_pass_expiry || 'May 2028',
@@ -545,7 +546,8 @@ export const supabaseService = {
           .order('created_at', { ascending: false })
           .range(offset, offset + limit - 1);
         if (error) throw error;
-        if (data) return makePage(data.map(supabaseMappers.profileFromRow), { limit, offset });
+        if (data) { const weight=(u:any)=> (u.searchPriorityUntil && Date.parse(u.searchPriorityUntil)>Date.now()?4:0)+(u.premiumTier==='master_contractor'?2:0)+((u.businessTier==='employer_pro'||u.businessTier==='manufacturer_showcase')?2:0);
+          return makePage(data.map(supabaseMappers.profileFromRow).sort((a:any,b:any)=>weight(b)-weight(a)), { limit, offset }); }
       } catch (err) {
         if (columns === PROFILE_COLUMNS) handleSupabaseError(err, 'searchProfiles');
       }

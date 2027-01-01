@@ -907,17 +907,6 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       <input value={row.tagline || ''} placeholder="One line explaining who it's for"
                         onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, tagline: e.target.value } : r)))} className={input} /></label>
                     <div className="sm:col-span-2 space-y-2">
-                      <span className={`block text-[11px] font-bold uppercase tracking-wider ${muted}`}>Benefits shown to users</span>
-                      {(row.benefits || []).map((b, i) => (
-                        <div key={i} className="flex gap-2 items-center">
-                          <input value={b} aria-label={`Benefit ${i+1} for ${row.label}`}
-                            onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => r.product_id === row.product_id ? { ...r, benefits: (r.benefits || []).map((x, j) => j === i ? e.target.value : x) } : r))} className={input} />
-                          <button type="button" aria-label="Move benefit up" disabled={i===0} className={btn} onClick={() => setPriceRows((rows)=>(rows||[]).map(r=>{ if(r.product_id!==row.product_id) return r; const a=[...(r.benefits||[])]; [a[i-1],a[i]]=[a[i],a[i-1]]; return {...r,benefits:a}; }))}>↑</button>
-                          <button type="button" aria-label="Move benefit down" disabled={i===(row.benefits||[]).length-1} className={btn} onClick={() => setPriceRows((rows)=>(rows||[]).map(r=>{ if(r.product_id!==row.product_id) return r; const a=[...(r.benefits||[])]; [a[i+1],a[i]]=[a[i],a[i+1]]; return {...r,benefits:a}; }))}>↓</button>
-                          <button type="button" aria-label="Remove benefit" className={btn} onClick={() => setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,benefits:(r.benefits||[]).filter((_,j)=>j!==i)}:r))}>✕</button>
-                        </div>
-                      ))}
-                      <button type="button" className={btn} onClick={() => setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,benefits:[...(r.benefits||[]),'']}:r))}>+ Add benefit</button>
                       <span className={`block text-[11px] font-bold uppercase tracking-wider pt-2 ${muted}`}>Tracked benefits — actually granted &amp; counted</span>
                       <p className={`text-[11px] ${muted}`}>These rules drive credits on payment/renewal. Changing quantity applies from the next grant.</p>
                       {(row.tracked_benefits || []).map((tb, i) => (
@@ -928,7 +917,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                             <option value="ad_standard">Free Standard feed ads</option>
                             <option value="class_boost">Free classified boosts</option>
                             <option value="course_unlimited">Unlimited course listings</option>
-                            <option value="badge">Badge only</option>
+                            <option value="stolen_regional">Free regional stolen alerts</option><option value="job_priority">Free Priority jobs</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Search priority (days)</option><option value="extra_photos">Extra photos (limit)</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge</option><option value="badge">Badge only</option>
                             <option value="none">None</option>
                           </select>
                           <input type="number" min={0} max={1000} value={tb.quantity} aria-label="Quantity per period" className={`${input} w-24`}
@@ -1039,7 +1028,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                             <div className="w-full mt-2">
                               <p className={`text-[11px] font-bold uppercase mb-1 ${muted}`}>Included credits left vs plan rules</p>
                               <p className={`text-[11px] mb-1 ${muted}`}>{(() => { const ids = [user.business_tier==='employer_pro'?'bus_tier_2':user.business_tier==='manufacturer_showcase'?'bus_tier_3':null, user.premium_tier, user.provider_plan].filter(Boolean); const rules = planBenefits.filter(b=>ids.includes(b.product_id||'')); return rules.length ? 'Plan grants: ' + rules.map(r=>`${r.benefit_type==='course_unlimited'?'unlimited courses':r.benefit_type==='badge'?'badge':`${r.quantity} × ${r.benefit_type.replace(/_/g,' ')}`}/${r.period}`).join(', ') : 'No tracked benefit rules for current plans.'; })()}</p>
-                              {([['job_basic','Basic job postings'],['ad_standard','Standard feed ads'],['class_boost','Classified boosts']] as const).map(([type,label]) => (
+                              {([['job_basic','Basic job postings'],['job_priority','Priority jobs'],['ad_standard','Standard feed ads'],['ad_featured','Featured ads'],['class_boost','Classified boosts'],['stolen_regional','Regional stolen alerts']] as const).map(([type,label]) => (
                                 <div key={type} className="flex items-center gap-2 py-1">
                                   <span className="text-xs font-bold flex-1">{label}: {(user.credits as any)?.[type] ?? 0}</span>
                                   <button type="button" disabled={userBusy} className={btn} onClick={async () => { try { await adminService.adjustCredits(user.id, type, 1); setNotice(`+1 ${label} credit granted.`); await loadUsers(userQuery); } catch (e) { setUsersError(errMessage(e)); } }}>+1</button>
@@ -1434,7 +1423,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                         <select defaultValue={pkg.credit_type} id={`pkg-${pkg.slug}-type`} className={`${inputBase} w-full min-h-[48px]`}>
                           <option value="job_basic">Free Basic job postings</option><option value="ad_standard">Free Standard feed ads</option>
                           <option value="class_boost">Free classified boosts</option><option value="course_unlimited">Unlimited course listings</option>
-                          <option value="badge">Badge only</option><option value="none">None</option></select></label>
+                          <option value="stolen_regional">Free regional stolen alerts</option><option value="job_priority">Free Priority jobs</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Search priority (days)</option><option value="extra_photos">Extra photos (limit)</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge</option><option value="badge">Badge only</option><option value="none">None</option></select></label>
                       <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Quantity</span><input type="number" defaultValue={pkg.quantity} id={`pkg-${pkg.slug}-qty`} className={input} /></label>
                       <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>How often</span>
                         <select defaultValue={pkg.period} id={`pkg-${pkg.slug}-period`} className={`${inputBase} w-full min-h-[48px]`}><option value="month">Per month</option><option value="once">Once</option></select></label>
@@ -1463,7 +1452,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       <select value={newPkg.credit_type} onChange={e=>setNewPkg({...newPkg,credit_type:e.target.value})} className={`${inputBase} w-full min-h-[48px]`}>
                         <option value="job_basic">Free Basic job postings</option><option value="ad_standard">Free Standard feed ads</option>
                         <option value="class_boost">Free classified boosts</option><option value="course_unlimited">Unlimited course listings</option>
-                        <option value="badge">Badge only</option><option value="none">None</option></select></label>
+                        <option value="stolen_regional">Free regional stolen alerts</option><option value="job_priority">Free Priority jobs</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Search priority (days)</option><option value="extra_photos">Extra photos (limit)</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge</option><option value="badge">Badge only</option><option value="none">None</option></select></label>
                     <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Quantity</span><input type="number" value={newPkg.quantity} onChange={e=>setNewPkg({...newPkg,quantity:e.target.value})} className={input} /></label>
                     <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>How often</span>
                       <select value={newPkg.period} onChange={e=>setNewPkg({...newPkg,period:e.target.value})} className={`${inputBase} w-full min-h-[48px]`}><option value="month">Per month</option><option value="once">Once</option></select></label>

@@ -193,8 +193,13 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
     if (!files || files.length === 0) return;
     setIsCompressing(true);
     try {
-      const uploaded = await uploadImageFile(files[0]);
-      setFormImages([uploaded.url]);
+      const paid = currentUser.premiumTier === 'master_contractor' || currentUser.businessTier === 'employer_pro' || currentUser.businessTier === 'manufacturer_showcase';
+      const limit = paid ? 10 : 3;
+      const room = Math.max(0, limit - formImages.length);
+      if (!room) { alert(`Photo limit reached (${limit}). ${paid ? '' : 'Master/Employer/Manufacturer plans include up to 10 photos.'}`); return; }
+      const urls: string[] = [];
+      for (const f of Array.from(files).slice(0, room)) urls.push((await uploadImageFile(f)).url);
+      setFormImages([...formImages, ...urls].slice(0, limit));
     } catch (err: any) {
       console.error(err);
       alert(err?.message || 'Photo upload failed. Please try again.');
@@ -769,7 +774,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   type="file"
                   id="marketplace-photo"
                   accept="image/*"
-                  onChange={handleImageUpload}
+                  onChange={handleImageUpload} multiple
                   className="sr-only absolute w-px h-px opacity-0"
                 />
                 <label

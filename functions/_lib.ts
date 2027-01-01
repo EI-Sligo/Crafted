@@ -29,172 +29,103 @@ export const OFFERING_DEFAULTS: Record<string, { label: string; tagline: string;
   "label": "Apprentice Sponsor",
   "tagline": "Back the next generation coming through the trade.",
   "duration_text": "Per month",
-  "benefits": [
-   "Sponsor badge on your profile",
-   "Show support for apprentices starting out",
-   "Cancel anytime"
-  ]
+  "benefits": []
  },
  "master_contractor": {
   "label": "Master Contractor",
   "tagline": "For established contractors who want to stand out.",
   "duration_text": "Per month",
-  "benefits": [
-   "Master Contractor badge on your profile",
-   "2 free classified boosts included every month",
-   "Cancel anytime"
-  ]
+  "benefits": []
  },
  "bus_tier_2": {
   "label": "Employer Pro",
   "tagline": "For employers hiring tradespeople and apprentices.",
   "duration_text": "Per month",
-  "benefits": [
-   "Employer Pro business status",
-   "4 free Basic job postings included every month",
-   "Then pay per job — credits tracked in admin",
-   "Cancel anytime"
-  ]
+  "benefits": []
  },
  "bus_tier_3": {
   "label": "Manufacturer Showcase",
   "tagline": "For tool and material brands reaching site crews.",
   "duration_text": "Per month",
-  "benefits": [
-   "Manufacturer Showcase business status",
-   "Business profile for your brand",
-   "1 free Standard feed ad included every month",
-   "Cancel anytime"
-  ]
+  "benefits": []
  },
  "provider_public": {
   "label": "Training Provider \u2014 Public / Reduced Rate",
   "tagline": "Reduced rate for SOLAS/state agencies, ETBs and technological universities/colleges.",
   "duration_text": "Per month",
-  "benefits": [
-   "Unlimited course listings while subscribed",
-   "Verification required for the reduced rate",
-   "Enrolment and course fees handled by you",
-   "Cancel anytime"
-  ]
+  "benefits": []
  },
  "provider_private": {
   "label": "Training Provider \u2014 Private",
   "tagline": "For private training providers listing courses.",
   "duration_text": "Per month",
-  "benefits": [
-   "Unlimited course listings while subscribed",
-   "Free, part-funded or paid courses",
-   "Enrolment and course fees handled by you",
-   "Cancel anytime"
-  ]
+  "benefits": []
  },
  "ad_tier_1": {
   "label": "Standard Feed Ad",
   "tagline": "A sponsored ad in the trade feed.",
   "duration_text": "7 days",
-  "benefits": [
-   "Sponsored ad shown in the trade feed",
-   "Headline, text, image and link",
-   "Clearly labelled as sponsored"
-  ]
+  "benefits": []
  },
  "ad_tier_2": {
   "label": "Featured Feed Ad",
   "tagline": "Longer-running sponsored ad with priority placement.",
   "duration_text": "30 days",
-  "benefits": [
-   "Sponsored ad shown in the trade feed",
-   "Priority placement over standard ads",
-   "Headline, text, image and link",
-   "Clearly labelled as sponsored"
-  ]
+  "benefits": []
  },
  "job_tier_1": {
   "label": "Basic Job Listing",
   "tagline": "Standard listing on the jobs board.",
   "duration_text": "14 days",
-  "benefits": [
-   "Listed on the jobs board",
-   "Candidates message you in the app"
-  ]
+  "benefits": []
  },
  "job_tier_2": {
   "label": "Priority Trade Hiring",
   "tagline": "Featured job listing that stands out.",
   "duration_text": "30 days",
-  "benefits": [
-   "Featured badge on your job listing",
-   "Listed ahead of basic jobs",
-   "Candidates message you in the app"
-  ]
+  "benefits": []
  },
  "job_tier_3": {
   "label": "Contractor Pro Blast",
   "tagline": "Top placement for hard-to-fill roles.",
   "duration_text": "60 days",
-  "benefits": [
-   "Top placement on the jobs board",
-   "Featured badge on your job listing",
-   "Candidates message you in the app"
-  ]
+  "benefits": []
  },
  "class_tier_1": {
   "label": "Standard Classified",
   "tagline": "Sell tools and gear to local tradespeople.",
   "duration_text": "30 days",
-  "benefits": [
-   "Listed in Classifieds",
-   "Buyers message you in the app",
-   "Photo gallery"
-  ]
+  "benefits": []
  },
  "class_tier_2": {
   "label": "Boosted Classified",
   "tagline": "Pin your listing above standard classifieds.",
   "duration_text": "7 days pinned",
-  "benefits": [
-   "Pinned above standard listings",
-   "Featured badge",
-   "Buyers message you in the app"
-  ]
+  "benefits": []
  },
  "class_tier_3": {
   "label": "Premium Showcase Classified",
   "tagline": "Top-of-category placement for bigger items.",
   "duration_text": "14 days pinned",
-  "benefits": [
-   "Top-of-category placement",
-   "Featured badge",
-   "Buyers message you in the app"
-  ]
+  "benefits": []
  },
  "stolen_tier_1": {
   "label": "Stolen Gear \u2014 Local Alert",
   "tagline": "Free alert to tradespeople near you.",
   "duration_text": "Local (50km)",
-  "benefits": [
-   "Alert shown to users within 50km",
-   "Free \u2014 safety first"
-  ]
+  "benefits": []
  },
  "stolen_tier_2": {
   "label": "Stolen Gear \u2014 Regional Alert",
   "tagline": "Wider alert across your region.",
   "duration_text": "Regional (150km)",
-  "benefits": [
-   "Alert shown to users within 150km",
-   "Red alert banner in the app"
-  ]
+  "benefits": []
  },
  "stolen_tier_3": {
   "label": "Stolen Gear \u2014 National Alert",
   "tagline": "Alert across Ireland.",
   "duration_text": "National",
-  "benefits": [
-   "Alert shown to users nationwide",
-   "Red alert banner in the app"
-  ]
+  "benefits": []
  }
 };
 export function cataloguePricingRows(): PricingRow[] {
