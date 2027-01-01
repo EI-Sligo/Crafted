@@ -12,6 +12,7 @@ import {
   CourseListing,
 } from '../types';
 import { IRISH_LOCATIONS } from '../data/locations';
+import { healLocation } from '../utils/locationHeal';
 
 export interface DemoSeedData {
   INITIAL_CURRENT_USER: UserProfile;
@@ -210,6 +211,7 @@ export const storageService = {
             localStorage.setItem(key, JSON.stringify(user));
           }
         }
+        if (user?.location) user.location = healLocation(user.location);
         return normalizeTradeStatus(user);
       }
       if (isLive) return BLANK_LIVE_USER;
@@ -229,7 +231,7 @@ export const storageService = {
   },
 
   updateCurrentUser(input: UserProfile): void {
-    const user = normalizeTradeStatus(input);
+    const user = normalizeTradeStatus(input?.location ? { ...input, location: healLocation(input.location) } : input);
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_CURRENT_USER : STORAGE_KEYS.CURRENT_USER;
     const usersKey = isLive ? STORAGE_KEYS.LIVE_USERS : STORAGE_KEYS.USERS;
@@ -893,6 +895,13 @@ export const storageService = {
     return alert;
   },
 
+  deleteStolenAlert(alertId: string): void {
+    const isLive = this.getAppMode() === 'live';
+    const key = isLive ? STORAGE_KEYS.LIVE_STOLEN_ALERTS : STORAGE_KEYS.STOLEN_ALERTS;
+    localStorage.setItem(key, JSON.stringify(this.getStolenAlerts().filter((a) => a.id !== alertId)));
+    notifyStoreChange();
+  },
+
   reportSighting(alertId: string): void {
     const alerts = this.getStolenAlerts();
     const alert = alerts.find((a) => a.id === alertId);
@@ -1144,7 +1153,9 @@ export const storageService = {
     const raw = localStorage.getItem(STORAGE_KEYS.LOCATION_PREFS);
     if (!raw) return null;
     try {
-      return JSON.parse(raw);
+      const prefs = JSON.parse(raw);
+      if (prefs?.location) prefs.location = healLocation(prefs.location);
+      return prefs;
     } catch {
       return null;
     }

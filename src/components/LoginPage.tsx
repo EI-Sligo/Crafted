@@ -41,7 +41,9 @@ interface LoginPageProps {
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const { isDark } = useTheme();
   const [appMode, setAppMode] = useState<'demo' | 'live'>(APP_CONFIG.EDITION);
-  const [authMode, setAuthMode] = useState<'signin' | 'register'>('signin');
+  const [authMode, setAuthMode] = useState<'signin' | 'register' | 'forgot'>('signin');
+  const [resetSent, setResetSent] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -183,7 +185,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             </div>
           )}
 
-          {authMode === 'signin' ? (
+          {authMode === 'forgot' ? (
+            <form onSubmit={async (e) => {
+              e.preventDefault(); setErrorMsg(null); setResetBusy(true);
+              const res = await authService.requestPasswordReset(email);
+              setResetBusy(false);
+              if (res.success) setResetSent(true); else setErrorMsg(res.error || 'Could not send reset email.');
+            }} className="space-y-4">
+              <p className="text-xs">Enter your account email and we will send a password reset link.</p>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Email Address</label>
+                <input type="email" value={email} onChange={(e)=>setEmail(e.target.value)} required
+                  className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+              </div>
+              {resetSent && <p className="text-xs text-emerald-500 font-semibold">Reset link sent — check your email (including spam). The link brings you back here to set a new password.</p>}
+              <button type="submit" disabled={resetBusy} className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black py-3 rounded-xl text-xs cursor-pointer min-h-[44px]">
+                {resetBusy ? 'Sending…' : 'Send password reset link'}
+              </button>
+              <button type="button" onClick={()=>{setAuthMode('signin');setResetSent(false);setErrorMsg(null);}} className="w-full text-xs font-bold text-amber-500 hover:underline cursor-pointer min-h-[44px]">Back to sign in</button>
+            </form>
+          ) : authMode === 'signin' ? (
             <form onSubmit={handleSignIn} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold mb-1">Email Address</label>
@@ -219,6 +240,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 </div>
               </div>
 
+              <div className="text-right">
+                <button type="button" onClick={()=>{setAuthMode('forgot');setErrorMsg(null);}} className="text-xs font-bold text-amber-500 hover:underline cursor-pointer min-h-[44px] px-2">Forgot password?</button>
+              </div>
               <button
                 type="submit"
                 className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3 rounded-xl text-xs transition cursor-pointer shadow-md flex items-center justify-center space-x-2"

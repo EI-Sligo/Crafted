@@ -136,7 +136,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
     if (!formTitle.trim() || !formSerial.trim()) return;
 
     const chosenLoc = IRISH_LOCATIONS.find((l) => l.town === formTown) || currentLocation;
-    const tierData = STOLEN_GEAR_TIERS.find((t) => t.id === selectedTier) || STOLEN_GEAR_TIERS[0];
+    const tierData = STOLEN_GEAR_TIERS[selectedTier === 'national' ? 2 : selectedTier === 'regional' ? 1 : 0];
 
     try {
       await supabaseService.createStolenAlert({
@@ -165,7 +165,8 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
       return;
     }
 
-    if (onTriggerStripeCheckout) {
+    // Local broadcast is free in-app; only wider coverage tiers pay.
+    if (selectedTier !== 'local' && tierData.priceEuros > 0 && onTriggerStripeCheckout) {
       onTriggerStripeCheckout({
         title: `Stolen Gear Broadcast (${tierData.name}) - ${formTitle.trim()}`,
         priceEuros: tierData.priceEuros,
@@ -181,6 +182,13 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
     setShowBroadcastForm(false);
     if (onCloseReportMode) onCloseReportMode();
     refreshAlerts();
+  };
+
+  const handleDeleteAlert = async (alertId: string) => {
+    if (!window.confirm('Remove this stolen-gear alert? This cannot be undone.')) return;
+    setAlerts((prev) => prev.filter((a) => a.id !== alertId));
+    try { await supabaseService.deleteStolenAlert(alertId); }
+    catch (err: any) { alert(err?.message || 'Could not remove the alert.'); }
   };
 
   const handleReportSighting = (alertId: string) => {
@@ -242,7 +250,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
             <div className={`${isDark ? 'bg-red-950/40 border-red-700/60 text-red-200' : 'bg-red-50 border-red-200 text-red-800'} border rounded-2xl p-3.5 flex items-center justify-between flex-wrap gap-2`}>
               <div className="flex items-center space-x-2 text-xs">
                 <Radio className="w-4 h-4 text-red-500 shrink-0 animate-spin" />
-                <span>Have your tools or van been broken into? Sound the alarm starting at {formatMoney(pack, 1.99)}.</span>
+                <span>Have your tools or van been broken into? Sound the alarm — local broadcast is free.</span>
               </div>
               <button
                 onClick={() => setShowBroadcastForm(true)}
@@ -273,11 +281,11 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
               {/* 3-Tier Broadcast Pricing Selector */}
               <div>
                 <label className={`block text-xs font-bold ${isDark ? 'text-white' : 'text-slate-900'} mb-1.5`}>
-                  Choose Broadcast Coverage Tier (Starts at {formatMoney(pack, 1.99)})
+                  Choose Broadcast Coverage Tier (Local is free)
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {STOLEN_GEAR_TIERS.map((tier) => {
-                    const isSelected = selectedTier === tier.id;
+                    const isSelected = selectedTier === (tier.id === 'stolen_tier_3' ? 'national' : tier.id === 'stolen_tier_2' ? 'regional' : 'local');
                     return (
                       <div
                         key={tier.id}
@@ -296,7 +304,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                           <div className="flex items-center justify-between">
                             <span className={`text-xs font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>{tier.name}</span>
                             <span className="text-sm font-black text-amber-500 font-mono">
-                              {formatMoney(pack, tier.priceEuros)}
+                              {tier.priceEuros === 0 ? 'FREE' : formatMoney(pack, tier.priceEuros)}
                             </span>
                           </div>
                           <div className="text-[10px] text-slate-400 mt-0.5">{tier.durationText}</div>
@@ -422,7 +430,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                   id="stolen-gear-photo"
                   accept="image/*"
                   onChange={handleImageUpload}
-                  className="hidden"
+                  className="sr-only absolute w-px h-px opacity-0"
                 />
                 <label
                   htmlFor="stolen-gear-photo"
@@ -454,8 +462,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                   disabled={!formTitle.trim() || isCompressing}
                   className="bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-black px-5 py-2 rounded-xl text-xs transition cursor-pointer shadow-lg shadow-red-600/30"
                 >
-                  Transmit Red Alert ({pack.currency.symbol}
-                  {(STOLEN_GEAR_TIERS.find((t) => t.id === selectedTier) || STOLEN_GEAR_TIERS[0]).priceEuros.toFixed(2)})
+                  {selectedTier === 'local' ? 'Broadcast Free Local Alert' : `Transmit Red Alert (${pack.currency.symbol}${STOLEN_GEAR_TIERS[selectedTier === 'national' ? 2 : 1].priceEuros.toFixed(2)})`}
                 </button>
               </div>
             </form>
@@ -622,6 +629,12 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                       >
                         Share alert
                       </button>
+                      {alert.reporterId === currentUser.id && (
+                        <button type="button" onClick={() => void handleDeleteAlert(alert.id)}
+                          className="bg-red-600/15 hover:bg-red-600/30 text-red-500 border border-red-500/40 font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer min-h-[44px]">
+                          Remove my alert
+                        </button>
+                      )}
                       <button
                         onClick={() => handleReportSighting(alert.id)}
                         className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer flex items-center space-x-1"

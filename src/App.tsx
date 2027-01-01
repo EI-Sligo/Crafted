@@ -14,6 +14,7 @@ import { captureReferralFromUrl, landingTabForUserType, markOnboardingComplete, 
 import { supabaseService } from './services/supabaseService';
 import { isSupabaseConfigured, supabase } from './services/supabaseClient';
 import { CountryProvider } from './context/CountryContext';
+import { healLocation } from './utils/locationHeal';
 
 // Lazy-loaded major tab components for effective bundle splitting & faster load times
 const FeedTab = lazy(() => import('./components/FeedTab').then((m) => ({ default: m.FeedTab })));
@@ -57,7 +58,7 @@ export default function App() {
   // Cached or initial location
   const cachedLocationPrefs = storageService.getLocationPrefs();
   const [currentLocation, setCurrentLocation] = useState<GeoLocation>(
-    cachedLocationPrefs?.location || currentUser.location || IRISH_LOCATIONS[0]
+    healLocation(cachedLocationPrefs?.location || currentUser.location) || IRISH_LOCATIONS[0]
   );
   const [activeTab, setActiveTab] = useState<TabType>(() => landingTabForUserType(currentUser));
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => needsOnboarding(currentUser));
@@ -90,6 +91,13 @@ export default function App() {
   // Stolen radar alerts count in 50km
   const nearbyAlerts = storageService.getNearbyStolenAlerts(currentLocation, 50);
   const [stripeBannerMsg, setStripeBannerMsg] = useState<string | null>(null);
+  const [passwordRecovery, setPasswordRecovery] = useState<boolean>(() =>
+    typeof window !== 'undefined' &&
+    (window.location.search.includes('password_recovery=true') || window.location.hash.includes('type=recovery'))
+  );
+  const [newPassword, setNewPassword] = useState('');
+  const [recoveryMsg, setRecoveryMsg] = useState<string | null>(null);
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
 
   useEffect(() => { captureReferralFromUrl(); }, []);
 
@@ -99,10 +107,21 @@ export default function App() {
       authService.validateLiveSession().then((valid) => {
         if (cancelled) return;
         setIsAuthenticated(valid);
-        if (valid) setCurrentUser(storageService.getCurrentUser());
+        if (valid) {
+          const u = storageService.getCurrentUser();
+          setCurrentUser(u);
+          // Distances use currentLocation: heal/sync it from the profile
+          // unless the user manually picked a different town.
+          setCurrentLocation((prev) => {
+            const healedPrev = healLocation(prev);
+            if (!storageService.getLocationPrefs() && u.location) return healLocation(u.location);
+            return healedPrev;
+          });
+        }
         setAuthChecking(false);
       });
       const { data: listener } = supabase.auth.onAuthStateChange((event) => {
+        if (event === 'PASSWORD_RECOVERY') setPasswordRecovery(true);
         if (event === 'SIGNED_OUT') {
           authService.clearLiveSession();
           setIsAuthenticated(false);
@@ -249,6 +268,34 @@ export default function App() {
   };
 
   // If not authenticated, render Login & Registration screen
+  if (passwordRecovery) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center p-4 ${isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'}`}>
+        <form className={`max-w-md w-full rounded-3xl p-6 border shadow-xl space-y-4 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}
+          onSubmit={async (e) => {
+            e.preventDefault(); setRecoveryBusy(true); setRecoveryMsg(null);
+            const res = await authService.updatePassword(newPassword);
+            setRecoveryBusy(false);
+            if (res.success) {
+              setRecoveryMsg('Password updated — you can now sign in with your new password.');
+              window.history.replaceState({}, document.title, window.location.pathname);
+              setTimeout(() => setPasswordRecovery(false), 1500);
+            } else setRecoveryMsg(res.error || 'Could not update password. The reset link may have expired — request a new one from the sign-in screen.');
+          }}>
+          <h1 className="text-xl font-black">Set a new password</h1>
+          <label className="block text-xs font-semibold">New password (at least 8 characters)</label>
+          <input type="password" value={newPassword} onChange={(e)=>setNewPassword(e.target.value)} required minLength={8}
+            className={`w-full px-3 py-2.5 rounded-xl border text-xs ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`} />
+          {recoveryMsg && <p className="text-xs font-semibold">{recoveryMsg}</p>}
+          <button type="submit" disabled={recoveryBusy} className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-black py-3 rounded-xl text-xs cursor-pointer min-h-[44px]">
+            {recoveryBusy ? 'Updating…' : 'Update password'}
+          </button>
+          <button type="button" onClick={()=>setPasswordRecovery(false)} className="w-full text-xs font-bold text-amber-500 hover:underline cursor-pointer min-h-[44px]">Back to sign in</button>
+        </form>
+      </div>
+    );
+  }
+
   if (authChecking) return <TabLoadingFallback />;
 
   if (!isAuthenticated) {

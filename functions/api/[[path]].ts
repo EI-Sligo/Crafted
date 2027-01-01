@@ -62,10 +62,15 @@ async function applyEntitlement(env: Env, metadata: Record<string,string>, statu
   if (active && product.type === 'boost' && itemId) {
     const expires = new Date(Date.now() + (product.boostDays || 7) * 86400000).toISOString();
     const isStandard = productId === 'class_tier_1';
-    await sb(env, `marketplace_items?id=eq.${encodeURIComponent(itemId)}&seller_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_boosted: !isStandard, tier: isStandard ? 'standard' : (product.boostTier || 'boosted'), boost_expires_at: isStandard ? null : expires }) });
+    // DB tier check constraint allows standard/featured/premium only;
+    // 'boosted' was rejected, silently dropping the whole PATCH.
+    const dbTier = isStandard ? 'standard' : product.boostTier === 'premium' ? 'premium' : 'featured';
+    const br = await sb(env, `marketplace_items?id=eq.${encodeURIComponent(itemId)}&seller_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_boosted: !isStandard, tier: dbTier, boost_expires_at: isStandard ? null : expires }) });
+    if (!br.ok) throw new Error(`Marketplace entitlement update failed: ${await br.text()}`);
   }
   if (active && product.type === 'job' && itemId && productId.startsWith('job_')) {
-    await sb(env, `jobs?id=eq.${encodeURIComponent(itemId)}&employer_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_featured: productId !== 'job_tier_1' }) });
+    const jr = await sb(env, `jobs?id=eq.${encodeURIComponent(itemId)}&employer_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_featured: productId !== 'job_tier_1' }) });
+    if (!jr.ok) throw new Error(`Job entitlement update failed: ${await jr.text()}`);
   }
 }
 

@@ -300,6 +300,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         <div className="flex flex-col sm:flex-row items-start sm:items-center space-y-3 sm:space-y-0 sm:space-x-4">
           {/* Avatar with Camera badge */}
           <div className="relative shrink-0">
+            <label htmlFor="avatar-upload" className="block cursor-pointer" title="Upload avatar photo">
             {user.avatar ? (
               <img
                 src={user.avatar}
@@ -312,6 +313,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 <span className="text-[9px] font-bold mt-1 text-slate-400">Add Photo</span>
               </div>
             )}
+            </label>
             <label
               htmlFor="avatar-upload"
               className="absolute -bottom-1 -right-1 bg-amber-500 hover:bg-amber-400 text-slate-950 p-1.5 rounded-lg cursor-pointer shadow-md transition"
@@ -324,7 +326,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               id="avatar-upload"
               accept="image/*"
               onChange={handleAvatarChange}
-              className="hidden"
+              className="sr-only absolute w-px h-px opacity-0"
             />
           </div>
 
@@ -1545,7 +1547,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   id="portfolio-photo-upload"
                   accept="image/*"
                   onChange={handleProjectImageUpload}
-                  className="hidden"
+                  className="sr-only absolute w-px h-px opacity-0"
                 />
                 <label
                   htmlFor="portfolio-photo-upload"
