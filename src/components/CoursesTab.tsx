@@ -15,6 +15,8 @@ import { useCountryPack } from '../context/CountryContext';
 import { formatMoney, formatLocation } from '../config/countries';
 import { initialsFor } from '../utils/initials';
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
+import { APP_CONFIG } from '../config/appConfig';
+import { PROVIDER_PLANS, hasActiveProviderPlan, providerPlanForCategory } from '../utils/providerPricing';
 
 interface CoursesTabProps {
   currentUser: UserProfile;
@@ -55,6 +57,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   currentUser,
   currentLocation,
   onMessageProvider,
+  onTriggerStripeCheckout,
 }) => {
   const pack = useCountryPack();
   const { isDark } = useTheme();
@@ -80,6 +83,15 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   }, []);
   const ownerId = authUserId || currentUser.id;
   const isCourseOwner = (c: CourseListing) => Boolean(c.providerId) && c.providerId === ownerId;
+  // Course listing/editing requires an active training-provider
+  // subscription (no provider type is free). Demo edition is ungated.
+  // Existing/seeded courses stay visible to everyone regardless.
+  const canListCourses = APP_CONFIG.IS_DEMO || hasActiveProviderPlan(currentUser);
+  const [showPaywall, setShowPaywall] = useState(false);
+  const startProviderCheckout = (planId: keyof typeof PROVIDER_PLANS) => {
+    const plan = PROVIDER_PLANS[planId];
+    onTriggerStripeCheckout({ title: `${plan.name} Subscription`, priceEuros: plan.priceEuros, type: 'subscription', productId: planId });
+  };
   const [formError, setFormError] = useState('');
 
   // Form state (create + edit share the form)
@@ -134,6 +146,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   useEffect(() => { fetchCourses(); }, []);
 
   const openCreate = () => {
+    if (!canListCourses) { setShowPaywall(true); return; }
     setEditingCourse(null);
     setFormError('');
     setFormTitle('');
@@ -159,6 +172,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   };
 
   const openEdit = (course: CourseListing) => {
+    if (!canListCourses) { setShowPaywall(true); return; }
     setEditingCourse(course);
     setFormError('');
     setFormTitle(course.title);
@@ -182,6 +196,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   const handleSubmitCourse = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
+    if (!canListCourses) { setShowPostModal(false); setShowPaywall(true); return; }
     const price = Number(formPrice);
     if (!formTitle.trim() || !formDesc.trim() || !formProviderName.trim()) {
       setFormError('Title, provider and description are required.');
@@ -300,7 +315,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
             Courses from SOLAS, ATU, ETBs and private trainers — free, part-funded and paid.
-            Listing a course is free; enrolment and payment happen with the provider.
+            Providers list courses with a provider subscription (€19.99/mo reduced rate for state/ETB/TU, €49.99/mo private); enrolment and course fees happen with the provider.
           </p>
           <button
             onClick={openCreate}
@@ -507,7 +522,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
 
             <form onSubmit={handleSubmitCourse} className="flex-1 overflow-y-auto space-y-4 pr-1 text-xs">
               <p className={isDark ? 'text-slate-400' : 'text-slate-500'}>
-                Listing is free. Enrolment and any course fee are handled by the provider — Crafted does not take course payments.
+                Your provider subscription covers listing. Enrolment and any course fee are handled by you as provider — Crafted does not take course payments.
               </p>
               {formError && <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 font-semibold">{formError}</div>}
 
@@ -637,6 +652,45 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Provider subscription paywall */}
+      {showPaywall && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className={`border rounded-3xl max-w-lg w-full p-6 shadow-2xl relative space-y-4 ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
+            <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-slate-700/40' : 'border-slate-200'}`}>
+              <h3 className="text-base font-black flex items-center space-x-2">
+                <BookOpen className="w-5 h-5 text-amber-500" />
+                <span>Provider subscription needed</span>
+              </h3>
+              <button onClick={() => setShowPaywall(false)} aria-label="Close" className="text-slate-400 hover:text-amber-500 p-2 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+              Listing and editing courses needs an active training-provider subscription — no provider type is free.
+              State agencies, ETBs and technological universities/colleges pay a reduced rate; private providers pay the full rate.
+              Prices include VAT where applicable and renew monthly until cancelled.
+              {currentUser.providerStatus === 'pending_verification' && ' Your provider identity is verification pending — state/ETB/TU names are verified manually before any verified badge is shown.'}
+            </p>
+            {(Object.keys(PROVIDER_PLANS) as Array<keyof typeof PROVIDER_PLANS>).map((planId) => {
+              const plan = PROVIDER_PLANS[planId];
+              const recommended = providerPlanForCategory(currentUser.trainingProviderCategory) === planId;
+              return (
+                <div key={planId} className={`rounded-2xl p-4 border space-y-2 ${recommended ? 'border-amber-500 bg-amber-500/10' : isDark ? 'border-slate-700 bg-slate-800/60' : 'border-slate-200 bg-slate-50'}`}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="text-xs font-black text-amber-500">{plan.name}{recommended ? ' · for your provider type' : ''}</span>
+                    <span className="text-lg font-black">{formatMoney(pack, plan.priceEuros)}<span className="text-[10px] font-normal text-slate-400">/month</span></span>
+                  </div>
+                  <p className={`text-[11px] ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{plan.blurb}</p>
+                  <button onClick={() => startProviderCheckout(planId)} className="w-full min-h-[44px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-2.5 rounded-xl text-xs cursor-pointer shadow-sm">
+                    Subscribe via Stripe ({formatMoney(pack, plan.priceEuros)}/mo)
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

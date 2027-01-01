@@ -188,6 +188,20 @@ export default function App() {
               : 'Payment not completed yet. If you were charged, it will activate once Stripe confirms.'
           );
           setTimeout(() => setStripeBannerMsg(null), 6000);
+          if (result.paid) {
+            // Refresh own profile so webhook-applied entitlements (e.g.
+            // provider plan) lift paywalls without re-login. Webhook may
+            // lag a few seconds, so retry once.
+            const refreshProfile = () => {
+              const me = storageService.getCurrentUser();
+              if (!me?.id) return;
+              supabaseService.getProfileById(me.id).then((fresh) => {
+                if (fresh) { storageService.updateCurrentUser({ ...me, ...fresh }); setCurrentUser({ ...me, ...fresh }); }
+              }).catch(() => {});
+            };
+            refreshProfile();
+            setTimeout(refreshProfile, 4000);
+          }
         })
         .catch(() => {
           setStripeBannerMsg('We could not confirm that payment yet. It will activate once Stripe confirms.');

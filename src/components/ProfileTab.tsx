@@ -51,6 +51,7 @@ import { AccountDeletionCard } from './AccountDeletionCard';
 import { useCountryPack } from '../context/CountryContext';
 import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatusLabel } from '../config/countries';
 import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
+import { PROVIDER_PLANS, hasActiveProviderPlan, isPublicProviderCategory, providerPlanForCategory } from '../utils/providerPricing';
 
 interface ProfileTabProps {
   currentUser: UserProfile;
@@ -135,15 +136,31 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
       : tradeStatus === 'employer_business'
         ? 'experienced_tradesperson'
         : tradeStatus;
+    const isProvider = accountType === 'training_provider';
     const updated = applyTradeStatus({
       ...user,
       accountType,
       businessCategory: accountType === 'business' ? businessCategory : undefined,
       businessTier: accountType === 'business' ? businessTier : 'standard',
-      trainingProviderCategory: accountType === 'training_provider' ? trainingProviderCategory : undefined,
+      trainingProviderCategory: isProvider ? trainingProviderCategory : undefined,
+      // Self-declared state/ETB/TU providers are pending verification
+      // until manually verified server-side; never claim verified here.
+      providerStatus: isProvider && isPublicProviderCategory(trainingProviderCategory)
+        ? (user.providerStatus === 'verified' ? 'verified' : 'pending_verification')
+        : 'none',
     }, nextStatus);
     setUser(updated);
     storageService.updateCurrentUser(updated);
+    void supabaseService.upsertProfile(updated).catch(() => {});
+    if (isProvider) {
+      const planId = providerPlanForCategory(trainingProviderCategory);
+      const plan = PROVIDER_PLANS[planId];
+      if (!(hasActiveProviderPlan(user) && user.providerPlan === planId)) {
+        // No provider type is free: prompt the matching subscription.
+        onTriggerStripeCheckout({ title: `${plan.name} Subscription`, priceEuros: plan.priceEuros, type: 'subscription', productId: planId });
+        return;
+      }
+    }
     alert('Account type and profile persona successfully saved!');
   };
 
@@ -1195,14 +1212,21 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                         isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
                       }`}
                     >
-                      <option value="government_nonprofit">Government Non-Profit Agency ({(credentialById(pack, 'apprenticeship_authority')?.shortLabel ?? '')} - Free)</option>
-                      <option value="etb">ETB / Education and Training Board (Free)</option>
-                      <option value="technological_university">Technological University / College (Free)</option>
-                      <option value="private_provider">Private Training Provider (Paid Monthly)</option>
+                      <option value="government_nonprofit">Government Non-Profit Agency ({(credentialById(pack, 'apprenticeship_authority')?.shortLabel ?? '')} — {formatMoney(pack, PROVIDER_PLANS.provider_public.priceEuros)}/mo reduced rate)</option>
+                      <option value="etb">ETB / Education and Training Board ({formatMoney(pack, PROVIDER_PLANS.provider_public.priceEuros)}/mo reduced rate)</option>
+                      <option value="technological_university">Technological University / College ({formatMoney(pack, PROVIDER_PLANS.provider_public.priceEuros)}/mo reduced rate)</option>
+                      <option value="private_provider">Private Training Provider ({formatMoney(pack, PROVIDER_PLANS.provider_private.priceEuros)}/mo)</option>
                     </select>
                   </div>
-                  <div className="text-[11px] text-amber-400/90 bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-xl">
-                    💡 Non-profit state agencies and ETB providers publish courses for free on the Global Courses Hub.
+                  <div className="text-[11px] text-amber-400/90 bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-xl space-y-1">
+                    <p>Training providers need an active provider subscription to list courses: {formatMoney(pack, PROVIDER_PLANS.provider_public.priceEuros)}/mo reduced rate for state agencies, ETBs and technological universities/colleges; {formatMoney(pack, PROVIDER_PLANS.provider_private.priceEuros)}/mo for private providers. Prices include VAT where applicable.</p>
+                    {isPublicProviderCategory(trainingProviderCategory) && user.providerStatus !== 'verified' && (
+                      <p><strong>Verification pending:</strong> state/ETB/TU identity is verified manually before any verified badge is shown. Your provider name is self-declared until then.</p>
+                    )}
+                    {user.providerStatus === 'verified' && <p><strong>Verified provider.</strong></p>}
+                    {hasActiveProviderPlan(user) && (
+                      <p>Current provider plan: <strong>{PROVIDER_PLANS[user.providerPlan as keyof typeof PROVIDER_PLANS]?.name}</strong>{user.providerExpiresAt ? ` (renews/expires ${new Date(user.providerExpiresAt).toLocaleDateString()})` : ''}.</p>
+                    )}
                   </div>
                 </div>
               )}
@@ -1270,8 +1294,14 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   : user.businessTier === 'manufacturer_showcase' ? 'Manufacturer Showcase'
                   : user.businessTier === 'employer_pro' ? 'Employer Pro'
                   : 'Free'}
-                {(!user.premiumTier || user.premiumTier === 'none') && (!user.businessTier || user.businessTier === 'standard') && (
+                {(!user.premiumTier || user.premiumTier === 'none') && (!user.businessTier || user.businessTier === 'standard') && !hasActiveProviderPlan(user) && (
                   <span className="text-xs font-normal text-slate-400"> — no subscription</span>
+                )}
+                {hasActiveProviderPlan(user) && (
+                  <div className="text-xs font-bold text-amber-500 mt-1">
+                    Provider plan: {PROVIDER_PLANS[user.providerPlan as keyof typeof PROVIDER_PLANS]?.name}
+                    {user.providerStatus === 'pending_verification' ? ' · verification pending' : user.providerStatus === 'verified' ? ' · verified provider' : ''}
+                  </div>
                 )}
               </div>
               <p className={`text-[11px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Prices include VAT where applicable. Subscriptions renew monthly until cancelled.</p>
@@ -1285,6 +1315,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 { productId: 'apprentice_sponsor', name: 'Apprentice Sponsor', price: 29, blurb: 'Direct apprentice applicant reviews, Employer Pro badge, featured job slots.' },
                 { productId: 'bus_tier_3', name: 'Manufacturer Showcase', price: 49.99, blurb: 'Manufacturer badge, pinned product showcase, direct lead generation.' },
                 { productId: 'master_contractor', name: 'Master Contractor', price: 79, blurb: 'Priority placement on Classifieds & Feed, subcontractor dispatch, team accounts.' },
+                { productId: 'provider_public', name: PROVIDER_PLANS.provider_public.name, price: PROVIDER_PLANS.provider_public.priceEuros, blurb: PROVIDER_PLANS.provider_public.blurb },
+                { productId: 'provider_private', name: PROVIDER_PLANS.provider_private.name, price: PROVIDER_PLANS.provider_private.priceEuros, blurb: PROVIDER_PLANS.provider_private.blurb },
               ].map((plan) => (
                 <div key={plan.productId} className={`rounded-xl p-4 flex flex-col justify-between border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
                   <div>
@@ -1298,7 +1330,9 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                     onClick={() => onTriggerStripeCheckout({ title: `${plan.name} Subscription`, priceEuros: plan.price, type: 'subscription', productId: plan.productId })}
                     className="mt-4 w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2 rounded-xl text-xs transition cursor-pointer shadow-sm min-h-[44px]"
                   >
-                    Upgrade via Stripe ({formatMoney(pack, plan.price)}/mo)
+                    {hasActiveProviderPlan(user) && user.providerPlan === plan.productId
+                      ? 'Current provider plan'
+                      : `Upgrade via Stripe (${formatMoney(pack, plan.price)}/mo)`}
                   </button>
                 </div>
               ))}

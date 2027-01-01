@@ -243,6 +243,15 @@ export interface UserProfile {
   businessCategory?: 'contractor_employer' | 'tool_manufacturer' | 'material_supplier';
   businessTier?: 'standard' | 'employer_pro' | 'manufacturer_showcase';
   trainingProviderCategory?: 'government_nonprofit' | 'etb' | 'technological_university' | 'private_provider';
+  /** Training-provider subscription, set only by the Stripe webhook. */
+  providerPlan?: 'none' | 'provider_public' | 'provider_private';
+  /**
+   * Provider identity verification. Self-declared state/ETB/TU providers
+   * start 'pending_verification'; 'verified' is set manually server-side
+   * only — never claim it client-side.
+   */
+  providerStatus?: 'none' | 'pending_verification' | 'verified';
+  providerExpiresAt?: string;
   certifications?: string[];
   cvLink?: string;
   skills?: SkillEndorsement[];

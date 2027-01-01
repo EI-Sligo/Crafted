@@ -5,6 +5,9 @@ import { PRICE_CATALOGUE, validateUpload, rateLimit, verifyStripeSignature, isDa
 test('price catalogue amounts are server-side cents', () => {
   assert.equal(PRICE_CATALOGUE.master_contractor.amountCents, 7900);
   assert.equal(PRICE_CATALOGUE.job_tier_1.amountCents, 99);
+  assert.equal(PRICE_CATALOGUE.provider_public.amountCents, 1999);
+  assert.equal(PRICE_CATALOGUE.provider_private.amountCents, 4999);
+  assert.equal(PRICE_CATALOGUE.provider_public.mode, 'subscription');
 });
 test('upload validation caps image/video and types', () => {
   assert.equal(validateUpload('image/jpeg', 1000).ok, true);
