@@ -450,9 +450,17 @@ export async function onRequest(context: { request: Request; env: Env; params: a
     // Public app settings (registration gate + maintenance banner). No auth:
     // the app must honour these before/without a session. Defaults apply
     // until supabase/admin-dashboard.sql (§19) has been run.
-    if (path === 'settings' && req.method === 'GET') {
-      const settings = env.SUPABASE_SERVICE_ROLE_KEY ? await fetchSettings(env) : { ...SETTING_DEFAULTS };
-      return json({ registration_open: settings.registration_open !== false, maintenance_banner: typeof settings.maintenance_banner === 'string' ? settings.maintenance_banner : '', settings });
+    if ((path === 'settings' || path === 'settings/') && req.method === 'GET') {
+      // Whitelist only the safe public flags; never return the raw
+      // app_settings dict, so future internal keys cannot leak. Fail open
+      // to defaults if settings storage is unavailable.
+      let settings: Record<string, any> = { ...SETTING_DEFAULTS };
+      try { if (env.SUPABASE_SERVICE_ROLE_KEY) settings = await fetchSettings(env); } catch { /* defaults */ }
+      const publicSettings = {
+        registration_open: settings.registration_open !== false,
+        maintenance_banner: typeof settings.maintenance_banner === 'string' ? settings.maintenance_banner : '',
+      };
+      return json({ ...publicSettings, settings: publicSettings });
     }
 
     if (path === 'stripe/webhook' && req.method === 'POST') {
