@@ -162,6 +162,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       else {
         params['line_items[0][price_data][currency]'] = 'eur';
         params['line_items[0][price_data][unit_amount]'] = product.amountCents;
+        params['line_items[0][price_data][tax_behavior]'] = 'inclusive'; // advertised price includes VAT
         params['line_items[0][price_data][product_data][name]'] = product.name;
         params['line_items[0][price_data][product_data][description]'] = 'Crafted TradeNet';
         params['line_items[0][price_data][product_data][tax_code]'] = 'txcd_10000000'; // General electronically supplied services — required by Stripe Managed Payments
