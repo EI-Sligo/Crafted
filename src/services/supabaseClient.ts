@@ -32,59 +32,22 @@ function sanitizeKey(rawKey?: string | null): string {
 }
 
 export function getActiveSupabaseUrl(): string {
-  try {
-    const local = localStorage.getItem('tradenet_supabase_url');
-    if (local && !isPlaceholderValue(local)) {
-      return sanitizeUrl(local);
-    }
-  } catch {}
-
+  // Build-time env only. Runtime/localStorage overrides were removed: letting
+  // stored values replace the project URL/key is a phishing/misdirection vector.
   const envVal = typeof import.meta !== 'undefined' && import.meta.env
     ? (import.meta.env.VITE_SUPABASE_URL as string | undefined)
     : undefined;
-  if (envVal && !isPlaceholderValue(envVal)) {
-    return sanitizeUrl(envVal);
-  }
-
-  return '';
+  return envVal && !isPlaceholderValue(envVal) ? sanitizeUrl(envVal) : '';
 }
 
 export function getActiveSupabaseAnonKey(): string {
-  try {
-    const localPub = localStorage.getItem('tradenet_supabase_publishable_key');
-    if (localPub && !isPlaceholderValue(localPub)) {
-      return sanitizeKey(localPub);
-    }
-    const localAnon = localStorage.getItem('tradenet_supabase_anon_key');
-    if (localAnon && !isPlaceholderValue(localAnon)) {
-      return sanitizeKey(localAnon);
-    }
-    const localKey = localStorage.getItem('tradenet_supabase_key');
-    if (localKey && !isPlaceholderValue(localKey)) {
-      return sanitizeKey(localKey);
-    }
-  } catch {}
-
   const env = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : ({} as any);
-
-  // Modern Supabase Publishable Key (sbp_...)
   const publishableKey = env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
-  if (publishableKey && !isPlaceholderValue(publishableKey)) {
-    return sanitizeKey(publishableKey);
-  }
-
-  // Standard / Legacy Supabase Anon Key (eyJ...)
+  if (publishableKey && !isPlaceholderValue(publishableKey)) return sanitizeKey(publishableKey);
   const anonKey = env.VITE_SUPABASE_ANON_KEY as string | undefined;
-  if (anonKey && !isPlaceholderValue(anonKey)) {
-    return sanitizeKey(anonKey);
-  }
-
-  // Generic key fallback
+  if (anonKey && !isPlaceholderValue(anonKey)) return sanitizeKey(anonKey);
   const genericKey = env.VITE_SUPABASE_KEY as string | undefined;
-  if (genericKey && !isPlaceholderValue(genericKey)) {
-    return sanitizeKey(genericKey);
-  }
-
+  if (genericKey && !isPlaceholderValue(genericKey)) return sanitizeKey(genericKey);
   return '';
 }
 
@@ -115,13 +78,7 @@ export function getSupabaseConfigDiagnostics() {
   const url = getActiveSupabaseUrl();
   const anonKey = getActiveSupabaseAnonKey();
   const hasBuildEnv = Boolean(import.meta.env.VITE_SUPABASE_URL && !isPlaceholderValue(import.meta.env.VITE_SUPABASE_URL));
-  let source: 'localStorage' | 'env' | 'none' = 'none';
-
-  try {
-    const local = localStorage.getItem('tradenet_supabase_url');
-    if (local && !isPlaceholderValue(local)) source = 'localStorage';
-    else if (hasBuildEnv) source = 'env';
-  } catch {}
+  const source: 'env' | 'none' = hasBuildEnv ? 'env' : 'none';
 
   return {
     isConfigured: isSupabaseConfigured(),
@@ -151,29 +108,11 @@ function initClient(): SupabaseClient {
 let activeClient: SupabaseClient = initClient();
 
 /**
- * Dynamically updates credentials at runtime, persisting to localStorage and refreshing the client.
+ * Runtime credential override was removed for security; configuration comes
+ * from build-time environment variables only. Kept as a no-op for callers.
  */
-export function updateSupabaseCredentials(url: string, anonKey: string): boolean {
-  try {
-    const cleanUrl = sanitizeUrl(url);
-    const cleanKey = sanitizeKey(anonKey);
-
-    if (cleanUrl && cleanKey && !isPlaceholderValue(cleanUrl) && !isPlaceholderValue(cleanKey)) {
-      localStorage.setItem('tradenet_supabase_url', cleanUrl);
-      localStorage.setItem('tradenet_supabase_publishable_key', cleanKey);
-      localStorage.setItem('tradenet_supabase_anon_key', cleanKey);
-    } else {
-      localStorage.removeItem('tradenet_supabase_url');
-      localStorage.removeItem('tradenet_supabase_publishable_key');
-      localStorage.removeItem('tradenet_supabase_anon_key');
-      localStorage.removeItem('tradenet_supabase_key');
-    }
-    activeClient = initClient();
-    return true;
-  } catch (e) {
-    console.error('Failed to update Supabase credentials', e);
-    return false;
-  }
+export function updateSupabaseCredentials(_url: string, _anonKey: string): boolean {
+  return false;
 }
 
 /**
@@ -231,8 +170,7 @@ export async function testSupabaseConnection(
 
 /**
  * Shared Supabase Client instance for Crafted TradeNet.
- * Proxied so that updating credentials at runtime will instantly route all database/auth calls to the new client,
- * with function binding preserved.
+ * Proxied with function binding preserved.
  */
 export const supabase: SupabaseClient = new Proxy({} as SupabaseClient, {
   get(_target, prop) {

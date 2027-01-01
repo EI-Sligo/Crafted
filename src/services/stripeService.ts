@@ -1,4 +1,13 @@
+import { supabase, isSupabaseConfigured } from './supabaseClient';
+
 export type StripeClient = any;
+
+async function authHeaders(): Promise<Record<string, string>> {
+  if (!isSupabaseConfigured()) return {};
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
 
 let stripePromise: Promise<StripeClient | null> | null = null;
 
@@ -48,19 +57,17 @@ export const stripeService = {
     return stripePromise;
   },
 
+  // The server decides price/title from its catalogue by productId and takes
+  // the userId from the verified Supabase session — the client never sends
+  // a price or userId.
   async createCheckoutSession(params: {
-    title: string;
-    priceEuros: number;
-    type: 'boost' | 'subscription' | 'job' | 'stolen';
+    productId: string;
     itemId?: string;
-    userId?: string;
-    userEmail?: string;
-    billingCycle?: 'monthly' | 'onetime';
   }): Promise<{ sessionId: string; url: string }> {
     const res = await fetch('/api/stripe/create-checkout-session', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+      body: JSON.stringify({ productId: params.productId, itemId: params.itemId }),
     });
 
     if (!res.ok) {
@@ -71,15 +78,7 @@ export const stripeService = {
     return res.json();
   },
 
-  async redirectToCheckout(params: {
-    title: string;
-    priceEuros: number;
-    type: 'boost' | 'subscription' | 'job' | 'stolen';
-    itemId?: string;
-    userId?: string;
-    userEmail?: string;
-    billingCycle?: 'monthly' | 'onetime';
-  }): Promise<void> {
+  async redirectToCheckout(params: { productId: string; itemId?: string }): Promise<void> {
     const { url } = await this.createCheckoutSession(params);
     if (url) {
       window.location.href = url;
@@ -88,11 +87,13 @@ export const stripeService = {
     }
   },
 
-  async createPortalSession(customerId: string): Promise<string> {
+  // No customerId argument: the server looks up the Stripe customer from the
+  // authenticated user's profile.
+  async createPortalSession(): Promise<string> {
     const res = await fetch('/api/stripe/create-portal-session', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ customerId }),
+      headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+      body: JSON.stringify({}),
     });
 
     if (!res.ok) {
@@ -107,12 +108,11 @@ export const stripeService = {
   async verifySession(sessionId: string): Promise<{
     paid: boolean;
     status: string;
-    customerEmail?: string;
-    metadata?: any;
-    amountTotal?: number;
-    currency?: string;
+    productId?: string | null;
   }> {
-    const res = await fetch(`/api/stripe/verify-session?sessionId=${encodeURIComponent(sessionId)}`);
+    const res = await fetch(`/api/stripe/verify-session?sessionId=${encodeURIComponent(sessionId)}`, {
+      headers: await authHeaders(),
+    });
     if (!res.ok) {
       throw new Error('Failed to verify session status');
     }

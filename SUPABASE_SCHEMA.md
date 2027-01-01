@@ -417,11 +417,21 @@ create policy "Providers insert courses" on public.courses for insert with check
 drop policy if exists "Providers delete courses" on public.courses;
 create policy "Providers delete courses" on public.courses for delete using (auth.uid() = provider_id);
 
--- Profiles
+-- Profiles: the base table is owner-only (it holds phone/email/SOLAS ID/
+-- precise coordinates). Other users read the public_profiles view (section 8),
+-- which excludes private columns. Privileged columns (premium_tier,
+-- business_tier, has_cif_badge, is_verified, followers_count) are protected
+-- by the trigger in section 8 and set only server-side.
 drop policy if exists "Public read profiles" on public.profiles;
-create policy "Public read profiles" on public.profiles for select using (true);
 drop policy if exists "Owners manage profiles" on public.profiles;
-create policy "Owners manage profiles" on public.profiles for all using (auth.uid() = id);
+drop policy if exists "Owners read own profile" on public.profiles;
+create policy "Owners read own profile" on public.profiles for select using (auth.uid() = id);
+drop policy if exists "Owners insert own profile" on public.profiles;
+create policy "Owners insert own profile" on public.profiles for insert with check (auth.uid() = id);
+drop policy if exists "Owners update own profile" on public.profiles;
+create policy "Owners update own profile" on public.profiles for update using (auth.uid() = id) with check (auth.uid() = id);
+drop policy if exists "Owners delete own profile" on public.profiles;
+create policy "Owners delete own profile" on public.profiles for delete using (auth.uid() = id);
 
 -- Subscription Tiers
 drop policy if exists "Public read tiers" on public.subscription_tiers;
@@ -732,28 +742,28 @@ drop policy if exists "Public read avatars" on storage.objects;
 create policy "Public read avatars" on storage.objects for select using (bucket_id = 'avatars');
 
 drop policy if exists "Users upload avatar" on storage.objects;
-create policy "Users upload avatar" on storage.objects for insert with check (bucket_id = 'avatars' and auth.role() = 'authenticated');
+create policy "Users upload avatar" on storage.objects for insert with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
 
 drop policy if exists "Users update avatar" on storage.objects;
-create policy "Users update avatar" on storage.objects for update using (bucket_id = 'avatars' and auth.role() = 'authenticated');
+create policy "Users update avatar" on storage.objects for update using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text) with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
 
 drop policy if exists "Public read marketplace photos" on storage.objects;
 create policy "Public read marketplace photos" on storage.objects for select using (bucket_id = 'marketplace');
 
 drop policy if exists "Users upload marketplace photos" on storage.objects;
-create policy "Users upload marketplace photos" on storage.objects for insert with check (bucket_id = 'marketplace' and auth.role() = 'authenticated');
+create policy "Users upload marketplace photos" on storage.objects for insert with check (bucket_id = 'marketplace' and (storage.foldername(name))[1] = auth.uid()::text);
 
 drop policy if exists "Public read posts media" on storage.objects;
 create policy "Public read posts media" on storage.objects for select using (bucket_id = 'posts');
 
 drop policy if exists "Users upload posts media" on storage.objects;
-create policy "Users upload posts media" on storage.objects for insert with check (bucket_id = 'posts' and auth.role() = 'authenticated');
+create policy "Users upload posts media" on storage.objects for insert with check (bucket_id = 'posts' and (storage.foldername(name))[1] = auth.uid()::text);
 
 drop policy if exists "Public read stolen gear photos" on storage.objects;
 create policy "Public read stolen gear photos" on storage.objects for select using (bucket_id = 'stolen_gear');
 
 drop policy if exists "Users upload stolen gear photos" on storage.objects;
-create policy "Users upload stolen gear photos" on storage.objects for insert with check (bucket_id = 'stolen_gear' and auth.role() = 'authenticated');
+create policy "Users upload stolen gear photos" on storage.objects for insert with check (bucket_id = 'stolen_gear' and (storage.foldername(name))[1] = auth.uid()::text);
 ```
 
 ---
@@ -816,10 +826,10 @@ begin
     coalesce(new.raw_user_meta_data ->> 'county', 'Dublin'),
     coalesce((new.raw_user_meta_data ->> 'latitude')::double precision, 53.3498),
     coalesce((new.raw_user_meta_data ->> 'longitude')::double precision, -6.2603),
-    coalesce((new.raw_user_meta_data ->> 'hasSafePass')::boolean, true),
+    false, -- Safe Pass is granted after verification, never self-claimed at sign-up
     v_is_apprentice,
     coalesce((new.raw_user_meta_data ->> 'trackLogbook')::boolean, true),
-    case when v_is_apprentice then coalesce(new.raw_user_meta_data ->> 'solasId', 'APP-IE-' || floor(100000 + random() * 900000)::text) else null end,
+    null, -- SOLAS ID recorded only after verification
     new.raw_user_meta_data ->> 'apprenticePhase',
     coalesce((new.raw_user_meta_data ->> 'yearsExperience')::integer, 0),
     '{}'::text[],
@@ -898,7 +908,7 @@ Before you run `npx cap open android` or build your APK / AAB in Android Studio,
 In your local environment file (e.g. `.env` in the root directory) before running the build command:
 ```bash
 VITE_SUPABASE_URL=https://your-project-id.supabase.co
-VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+VITE_SUPABASE_ANON_KEY=<your-supabase-anon-key>
 ```
 > **Note**: If these are blank or placeholder values, the app will safely run in offline/local mock storage mode. To connect to your real live database, ensure these two variables match your **Supabase Dashboard → Project Settings → API**.
 
@@ -917,8 +927,8 @@ In your **Supabase Dashboard → Authentication → URL Configuration**:
 ### 4. Stripe Keys (Optional for live payments)
 If you want real credit card payments for classified boost tiers and priority job listings:
 ```bash
-VITE_STRIPE_PUBLISHABLE_KEY=pk_live_...
-STRIPE_SECRET_KEY=sk_live_...
+VITE_STRIPE_PUBLISHABLE_KEY=<your-stripe-publishable-key>
+STRIPE_SECRET_KEY=<your-stripe-secret-key>
 ```
 *(If omitted, the checkout modal runs in sandbox demo mode with mock card validation).*
 
@@ -935,3 +945,172 @@ In Android Studio:
 1. Go to **Build → Generate Signed Bundle / APK**.
 2. Select your signing keystore (or choose "Debug APK" for immediate on-device testing).
 3. Install and run directly on your Android phone!
+
+---
+
+## 8. Security Hardening Migration (run this in the Supabase SQL Editor)
+
+Run this whole block once on an existing project (it is idempotent). It:
+
+1. Makes `profiles` owner-only and adds a `public_profiles` view without
+   phone, email, SOLAS ID or precise coordinates (location rounded to
+   ~1 km). The app reads other users through this view.
+2. Protects privileged columns (`premium_tier`, `business_tier`,
+   `has_cif_badge`, `is_verified`, `followers_count`) with a trigger so
+   authenticated clients can never grant themselves paid/verified status.
+   Only the service role (Stripe webhook / admin) can change them.
+3. Protects paid placement flags on jobs/marketplace items the same way.
+4. Scopes storage writes to each user's own `auth.uid()/...` folder.
+   **Upload paths must therefore start with the user's UUID**, e.g.
+   `avatars/<user-uuid>/avatar.jpg`.
+5. Adds `profiles.stripe_customer_id` and a `stripe_entitlements` table
+   written only by the server-side Stripe webhook.
+
+```sql
+-- 1. Public/private profile split -------------------------------------------
+drop policy if exists "Public read profiles" on public.profiles;
+drop policy if exists "Owners manage profiles" on public.profiles;
+drop policy if exists "Owners read own profile" on public.profiles;
+create policy "Owners read own profile" on public.profiles
+  for select using (auth.uid() = id);
+drop policy if exists "Owners insert own profile" on public.profiles;
+create policy "Owners insert own profile" on public.profiles
+  for insert with check (auth.uid() = id);
+drop policy if exists "Owners update own profile" on public.profiles;
+create policy "Owners update own profile" on public.profiles
+  for update using (auth.uid() = id) with check (auth.uid() = id);
+drop policy if exists "Owners delete own profile" on public.profiles;
+create policy "Owners delete own profile" on public.profiles
+  for delete using (auth.uid() = id);
+
+create or replace view public.public_profiles as
+select
+  id, name, handle, trade, account_type, business_category, business_tier,
+  has_safe_pass, safe_pass_expiry, is_apprentice, apprentice_phase,
+  years_experience, avatar_url, bio, town, county, country, country_code,
+  round(latitude::numeric, 2)::double precision as latitude,
+  round(longitude::numeric, 2)::double precision as longitude,
+  has_cif_badge, premium_tier, followers_count, following_user_ids,
+  portfolio, work_history, skills, is_verified, created_at
+from public.profiles;
+-- The view runs with the view owner's rights (security_invoker = off, the
+-- default), so it can read past the owner-only table policy while exposing
+-- only the safe columns above.
+grant select on public.public_profiles to anon, authenticated;
+
+-- 2. Privileged profile columns: service-role only --------------------------
+create or replace function public.protect_privileged_profile_columns()
+returns trigger
+language plpgsql
+security definer set search_path = ''
+as $$
+begin
+  -- Service role (webhook/admin) and direct SQL (postgres) may set these.
+  if coalesce(auth.role(), '') in ('service_role', '') then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    new.premium_tier := 'none';
+    new.business_tier := 'standard';
+    new.has_cif_badge := false;
+    new.is_verified := false;
+    new.followers_count := 0;
+  else
+    new.premium_tier := old.premium_tier;
+    new.business_tier := old.business_tier;
+    new.has_cif_badge := old.has_cif_badge;
+    new.is_verified := old.is_verified;
+    new.followers_count := old.followers_count;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists protect_privileged_profile_columns on public.profiles;
+create trigger protect_privileged_profile_columns
+  before insert or update on public.profiles
+  for each row execute function public.protect_privileged_profile_columns();
+
+-- 3. Paid placement flags: service-role only --------------------------------
+create or replace function public.protect_paid_placement_flags()
+returns trigger
+language plpgsql
+security definer set search_path = ''
+as $$
+begin
+  if coalesce(auth.role(), '') in ('service_role', '') then
+    return new;
+  end if;
+  if tg_table_name = 'marketplace_items' then
+    if tg_op = 'INSERT' then
+      new.is_boosted := false;
+      new.boost_expires_at := null;
+      if new.tier in ('boosted', 'premium') then new.tier := 'standard'; end if;
+    else
+      new.is_boosted := old.is_boosted;
+      new.boost_expires_at := old.boost_expires_at;
+      new.tier := old.tier;
+    end if;
+  elsif tg_table_name = 'jobs' then
+    if tg_op = 'INSERT' then
+      new.is_featured := false;
+    else
+      new.is_featured := old.is_featured;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists protect_paid_placement_flags on public.marketplace_items;
+create trigger protect_paid_placement_flags
+  before insert or update on public.marketplace_items
+  for each row execute function public.protect_paid_placement_flags();
+drop trigger if exists protect_paid_placement_flags on public.jobs;
+create trigger protect_paid_placement_flags
+  before insert or update on public.jobs
+  for each row execute function public.protect_paid_placement_flags();
+
+-- 4. Owner-scoped storage writes (paths: <bucket>/<auth.uid()>/file) -------
+drop policy if exists "Users upload avatar" on storage.objects;
+create policy "Users upload avatar" on storage.objects for insert
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Users update avatar" on storage.objects;
+create policy "Users update avatar" on storage.objects for update
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Users delete avatar" on storage.objects;
+create policy "Users delete avatar" on storage.objects for delete
+  using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Users upload marketplace photos" on storage.objects;
+create policy "Users upload marketplace photos" on storage.objects for insert
+  with check (bucket_id = 'marketplace' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Users upload posts media" on storage.objects;
+create policy "Users upload posts media" on storage.objects for insert
+  with check (bucket_id = 'posts' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Users upload stolen gear photos" on storage.objects;
+create policy "Users upload stolen gear photos" on storage.objects for insert
+  with check (bucket_id = 'stolen_gear' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Users upload portfolio" on storage.objects;
+create policy "Users upload portfolio" on storage.objects for insert
+  with check (bucket_id = 'portfolio' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- 5. Stripe entitlements (webhook-written only) ------------------------------
+alter table public.profiles add column if not exists stripe_customer_id text;
+
+create table if not exists public.stripe_entitlements (
+  id uuid default uuid_generate_v4() primary key,
+  user_id uuid references public.profiles(id) on delete cascade not null,
+  product_id text not null,
+  item_id text,
+  status text not null default 'active',
+  stripe_customer_id text,
+  stripe_subscription_id text unique,
+  stripe_checkout_session_id text unique,
+  created_at timestamp with time zone default timezone('utc'::text, now()) not null,
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+alter table public.stripe_entitlements enable row level security;
+drop policy if exists "Owners read own entitlements" on public.stripe_entitlements;
+create policy "Owners read own entitlements" on public.stripe_entitlements
+  for select using (auth.uid() = user_id);
+-- No insert/update/delete policies: only the service role (webhook) writes.
+```

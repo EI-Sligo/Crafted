@@ -29,7 +29,7 @@ interface CoursesTabProps {
   currentUser: UserProfile;
   currentLocation: GeoLocation;
   onOpenUserProfile: (user: UserProfile) => void;
-  onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; itemId?: string }) => void;
+  onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; itemId?: string; productId?: string }) => void;
 }
 
 const COURSE_CATEGORIES = [

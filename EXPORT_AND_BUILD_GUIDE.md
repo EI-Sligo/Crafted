@@ -71,13 +71,13 @@ Before building the **Live** app, make sure your production database credentials
    ```env
    VITE_SUPABASE_URL=https://your-project-id.supabase.co
    VITE_SUPABASE_PUBLISHABLE_KEY=sbp_your_publishable_key_here
-   VITE_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+   VITE_SUPABASE_ANON_KEY=<your-supabase-anon-key>
    ```
 
 ### 💡 Should You Use the New Supabase "Publishable Key" or "Anon Key"?
 **You can use either! Both are supported automatically:**
 - **Modern Supabase Projects**: Supabase has introduced the **Publishable API Key** (typically starts with `sbp_...`). You can place it in `VITE_SUPABASE_PUBLISHABLE_KEY`.
-- **Existing / Legacy Supabase Projects**: The classic **Anon public key** (starts with `eyJ...`) in `VITE_SUPABASE_ANON_KEY` works seamlessly.
+- **Existing / Legacy Supabase Projects**: The classic **Anon public key** (starts with `<your-supabase-anon-key>`) in `VITE_SUPABASE_ANON_KEY` works seamlessly.
 - If both or either are provided in `.env`, Crafted will automatically detect and use your active key.
 
 4. Save and close the file. *(Note: The Demo app does not require live credentials as it runs an offline showcase).*

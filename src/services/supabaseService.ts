@@ -75,6 +75,10 @@ export const supabaseMappers = {
     };
   },
 
+  // Privileged columns (premium_tier, business_tier, has_cif_badge,
+  // is_verified, followers_count) are deliberately omitted: they are set
+  // only server-side (Stripe webhook / verification) and protected by a
+  // database trigger, so a client can never grant itself paid status.
   profileToRow(profile: UserProfile): Record<string, any> {
     const row: Record<string, any> = {
       id: profile.id,
@@ -83,8 +87,6 @@ export const supabaseMappers = {
       trade: profile.trade || 'Electrician',
       account_type: profile.accountType === 'business' ? 'business' : 'individual',
       business_category: profile.businessCategory || null,
-      business_tier: profile.businessTier || 'standard',
-      premium_tier: profile.premiumTier || 'none',
       has_safe_pass: Boolean(profile.hasSafePass),
       safe_pass_expiry: profile.safePassExpiry || 'May 2028',
       solas_id: profile.solasId || null,
@@ -98,8 +100,6 @@ export const supabaseMappers = {
       county: profile.location?.county || 'Dublin',
       latitude: profile.location?.latitude ?? 53.3498,
       longitude: profile.location?.longitude ?? -6.2603,
-      has_cif_badge: Boolean(profile.hasCifBadge),
-      followers_count: profile.followersCount || 0,
       following_user_ids: profile.followingUserIds || [],
       is_apprentice: Boolean(profile.isApprentice),
       track_logbook: profile.trackSolasLogbook ?? true,
@@ -298,7 +298,7 @@ export const supabaseService = {
       return storageService.getUsers();
     }
     try {
-      const { data, error } = await supabase.from('profiles').select('*');
+      const { data, error } = await supabase.from('public_profiles').select('*');
       if (error) throw error;
       if (data) {
         return data.map(supabaseMappers.profileFromRow);
@@ -324,7 +324,7 @@ export const supabaseService = {
       );
     }
     try {
-      let queryBuilder = supabase.from('profiles').select('*');
+      let queryBuilder = supabase.from('public_profiles').select('*');
       if (q) {
         queryBuilder = queryBuilder.or(
           `name.ilike.%${q}%,handle.ilike.%${q}%,town.ilike.%${q}%,county.ilike.%${q}%`
@@ -355,7 +355,9 @@ export const supabaseService = {
       return storageService.getUserById(userId);
     }
     try {
-      const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).single();
+      const { data: authData } = await supabase.auth.getUser();
+      const table = authData?.user?.id === userId ? 'profiles' : 'public_profiles';
+      const { data, error } = await supabase.from(table).select('*').eq('id', userId).single();
       if (error) throw error;
       if (data) return supabaseMappers.profileFromRow(data);
     } catch (err) {

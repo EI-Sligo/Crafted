@@ -3,7 +3,7 @@ import { TabType, TabBar } from './components/TabBar';
 import { Navbar } from './components/Navbar';
 import { storageService, subscribeToStore } from './services/storage';
 import { authService } from './services/authService';
-import { stripeSubscriptionManager } from './services/stripeSubscriptionManager';
+import { stripeService } from './services/stripeService';
 import { IRISH_LOCATIONS } from './data/seedData';
 import { GeoLocation, UserProfile } from './types';
 import { useTheme } from './context/ThemeContext';
@@ -75,37 +75,41 @@ export default function App() {
     priceEuros: number;
     type: 'boost' | 'subscription' | 'job' | 'stolen';
     itemId?: string;
+    productId?: string;
   } | null>(null);
 
   // Stolen radar alerts count in 50km
   const nearbyAlerts = storageService.getNearbyStolenAlerts(currentLocation, 50);
   const [stripeBannerMsg, setStripeBannerMsg] = useState<string | null>(null);
 
-  // Handle return from official Stripe hosted checkout
+  // Handle return from Stripe hosted checkout. The return URL grants
+  // nothing: entitlements are applied server-side by the signature-verified
+  // Stripe webhook. Here we only ask the server whether the session was
+  // paid (owner-checked) to show an honest banner.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('stripe_success') === 'true') {
-      const type = params.get('type') || '';
-      const itemId = params.get('item_id') || '';
-
-      if (type === 'boost' && itemId) {
-        storageService.boostMarketplaceItem(itemId);
-      } else if (type === 'subscription' || type === 'job' || type === 'stolen') {
-        const tier = stripeSubscriptionManager.getTierById(itemId || '') || {
-          id: itemId || 'custom_tier',
-          name: 'Stripe Verified Placement',
-          priceEuros: 19.99,
-          durationText: 'Active Placement',
-          features: [],
-        };
-        stripeSubscriptionManager.subscribeUser(currentUser.id, tier, 'monthly');
-      }
-
-      setStripeBannerMsg('✓ Stripe Payment Verified: Placement is now live across Ireland!');
-      setTimeout(() => setStripeBannerMsg(null), 6000);
+      const sessionId = params.get('session_id') || '';
+      window.history.replaceState({}, document.title, window.location.pathname);
+      if (!sessionId) return;
+      stripeService
+        .verifySession(sessionId)
+        .then((result) => {
+          setStripeBannerMsg(
+            result.paid
+              ? '✓ Payment confirmed — your placement will be live shortly.'
+              : 'Payment not completed yet. If you were charged, it will activate once Stripe confirms.'
+          );
+          setTimeout(() => setStripeBannerMsg(null), 6000);
+        })
+        .catch(() => {
+          setStripeBannerMsg('We could not confirm that payment yet. It will activate once Stripe confirms.');
+          setTimeout(() => setStripeBannerMsg(null), 6000);
+        });
+    } else if (params.get('stripe_cancelled') === 'true') {
       window.history.replaceState({}, document.title, window.location.pathname);
     }
-  }, [currentUser.id]);
+  }, []);
 
   useEffect(() => {
     const unsubscribe = subscribeToStore(() => {

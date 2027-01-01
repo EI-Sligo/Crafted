@@ -4,6 +4,7 @@ import { storageService } from '../services/storage';
 import { stripeSubscriptionManager } from '../services/stripeSubscriptionManager';
 import { stripeService } from '../services/stripeService';
 import { useTheme } from '../context/ThemeContext';
+import { APP_CONFIG } from '../config/appConfig';
 
 interface StripeCheckoutModalProps {
   isOpen: boolean;
@@ -13,6 +14,7 @@ interface StripeCheckoutModalProps {
     priceEuros: number;
     type: 'boost' | 'subscription' | 'job' | 'stolen';
     itemId?: string;
+    productId?: string;
   } | null;
   onSuccess: () => void;
 }
@@ -40,25 +42,20 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
     setIsRedirecting(true);
     setStripeError(null);
     try {
-      const currentUser = storageService.getCurrentUser();
-      await stripeService.redirectToCheckout({
-        title: item.title,
-        priceEuros: item.priceEuros,
-        type: item.type,
-        itemId: item.itemId,
-        userId: currentUser.id,
-        userEmail: currentUser.email,
-        billingCycle: item.type === 'subscription' ? 'monthly' : 'onetime',
-      });
+      if (!item.productId) throw new Error('This item is not available for checkout.');
+      await stripeService.redirectToCheckout({ productId: item.productId, itemId: item.itemId });
     } catch (err: any) {
       console.error('[Stripe Checkout Error]', err);
       setIsRedirecting(false);
-      setStripeError(err.message || 'Could not redirect to Stripe hosted checkout. Falling back to test checkout.');
+      setStripeError(err.message || 'Could not redirect to Stripe hosted checkout. Please try again.');
     }
   };
 
   const handlePay = (e: React.FormEvent) => {
     e.preventDefault();
+    // Simulated checkout exists only in the demo edition. In live, benefits
+    // are granted solely by the server-side Stripe webhook after payment.
+    if (!APP_CONFIG.IS_DEMO) return;
     setIsProcessing(true);
 
     setTimeout(() => {
@@ -161,6 +158,7 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
               <ExternalLink className="w-3.5 h-3.5 opacity-80" />
             </button>
 
+            {APP_CONFIG.IS_DEMO && (<>
             <div className="flex items-center space-x-2 my-1">
               <div className={`h-px flex-1 ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`} />
               <span className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
@@ -230,6 +228,7 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
             >
               {isProcessing ? 'Processing with Stripe...' : `Pay €${item.priceEuros.toFixed(2)} Securely`}
             </button>
+            </>)}
           </form>
         )}
       </div>

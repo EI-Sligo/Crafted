@@ -14,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { MarketplaceItem, UserProfile, GeoLocation, CLASSIFIEDS_TIERS } from '../types';
+import { APP_CONFIG } from '../config/appConfig';
 import { storageService, compressImageFile } from '../services/storage';
 import { supabaseService } from '../services/supabaseService';
 import { calculateHaversineDistanceKm } from '../utils/calculations';
@@ -24,7 +25,7 @@ interface MarketplaceTabProps {
   currentLocation: GeoLocation;
   onOpenChatWithItem: (conversationId: string) => void;
   onOpenUserProfile: (user: UserProfile) => void;
-  onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; itemId?: string }) => void;
+  onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; itemId?: string; productId?: string }) => void;
 }
 
 const CATEGORIES = [
@@ -183,9 +184,9 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
           formImages.length > 0
             ? formImages
             : ['https://images.unsplash.com/photo-1581244277943-fe4a9c777189?auto=format&fit=crop&w=600&q=80'],
-        tier: formTierIndex === 2 ? 'premium' : formTierIndex === 1 ? 'boosted' : 'standard',
-        isBoosted,
-        boostExpiresAt: isBoosted
+        tier: APP_CONFIG.IS_DEMO && formTierIndex === 2 ? 'premium' : APP_CONFIG.IS_DEMO && formTierIndex === 1 ? 'boosted' : 'standard',
+        isBoosted: APP_CONFIG.IS_DEMO && isBoosted, // live: boost applied by Stripe webhook after payment
+        boostExpiresAt: APP_CONFIG.IS_DEMO && isBoosted
           ? new Date(Date.now() + (formTierIndex === 2 ? 14 : 7) * 86400000).toISOString()
           : undefined,
         isSold: false,
@@ -197,6 +198,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
         priceEuros: chosenTier.priceEuros,
         type: 'boost',
         itemId: newItem.id,
+        productId: chosenTier.id,
       });
 
       setFormTitle('');
@@ -417,6 +419,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                                   priceEuros: 2.99,
                                   type: 'boost',
                                   itemId: item.id,
+                                  productId: 'class_tier_2',
                                 });
                               }}
                               className="flex-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-500 border border-amber-500/40 text-xs font-bold py-1.5 rounded-xl transition flex items-center justify-center space-x-1 cursor-pointer"

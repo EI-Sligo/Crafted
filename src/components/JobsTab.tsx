@@ -1,3 +1,4 @@
+import { APP_CONFIG } from '../config/appConfig';
 import React, { useState, useEffect } from 'react';
 import {
   Briefcase,
@@ -44,6 +45,8 @@ interface JobsTabProps {
     title: string;
     priceEuros: number;
     type: 'boost' | 'subscription' | 'job' | 'stolen';
+    itemId?: string;
+    productId?: string;
   }) => void;
 }
 
@@ -180,10 +183,10 @@ export const JobsTab: React.FC<JobsTabProps> = ({
     if (!formTitle.trim() || !formDesc.trim()) return;
 
     const chosenLoc = IRISH_LOCATIONS.find((l) => l.town === formTown) || currentLocation;
-    const tierData = JOB_POSTING_TIERS.find((t) => t.id.includes(selectedTier)) || JOB_POSTING_TIERS[0];
+    const tierData = JOB_POSTING_TIERS[selectedTier === 'contractor_pro' ? 2 : selectedTier === 'priority' ? 1 : 0];
 
     try {
-      await supabaseService.createJob({
+      const createdJob = await supabaseService.createJob({
         employerId: currentUser.id,
         employerName: currentUser.name,
         employerAvatar: currentUser.avatar,
@@ -208,13 +211,15 @@ export const JobsTab: React.FC<JobsTabProps> = ({
         rateAmount: formRateAmount,
         duration: 'Immediate Start',
         tier: selectedTier,
-        isFeatured: selectedTier !== 'basic',
+        isFeatured: APP_CONFIG.IS_DEMO && selectedTier !== 'basic', // live: featured only after verified payment (webhook)
       });
 
       onTriggerStripeCheckout({
         title: `Job Listing (${tierData.name}) - ${formTitle.trim()}`,
         priceEuros: tierData.priceEuros,
         type: 'job',
+        productId: tierData.id,
+        itemId: createdJob.id,
       });
 
       setFormTitle('');
