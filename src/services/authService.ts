@@ -259,7 +259,8 @@ export const authService = {
       email: string;
       password?: string;
       trade: TradeType;
-      accountType: 'personal' | 'business';
+      accountType: 'personal' | 'business' | 'supplier';
+      supplierType?: UserProfile['supplierType']; companyName?: string; website?: string; supplierCategories?: string[]; brands?: string[]; openingHours?: string;
       businessCategory?: UserProfile['businessCategory'];
       phone: string;
       location: GeoLocation;
@@ -311,8 +312,13 @@ export const authService = {
       portfolio: [],
       workHistory: [],
       certifications: [],
-      accountType: tradeStatus === 'employer_business' ? 'business' : 'personal',
-      businessCategory: tradeStatus === 'employer_business' ? data.businessCategory || 'contractor_employer' : undefined,
+      accountType: data.accountType === 'supplier' ? 'supplier' : tradeStatus === 'employer_business' ? 'business' : 'personal',
+      supplierType: data.accountType==='supplier' ? (data.supplierType||'supplier') : undefined,
+      supplierStatus: data.accountType==='supplier' ? 'pending_verification' : 'none',
+      companyName: data.companyName, website: data.website, supplierCategories: data.supplierCategories||[], brands: data.brands||[], openingHours: data.openingHours,
+      supplierContactEmail: data.accountType==='supplier' ? data.email : undefined, supplierContactPhone: data.accountType==='supplier' ? data.phone : undefined,
+      branches: data.accountType==='supplier' ? [{town:data.location.town,county:data.location.county}] : [],
+      businessCategory: data.accountType==='supplier' ? (data.supplierType||'supplier') : tradeStatus === 'employer_business' ? data.businessCategory || 'contractor_employer' : undefined,
       businessTier: 'standard',
       premiumTier: 'none', // paid tiers come from Stripe webhook entitlements only
       followingUserIds: [],
@@ -339,7 +345,7 @@ export const authService = {
           data: {
             name: data.name,
             trade: data.trade,
-            accountType: data.accountType === 'business' ? 'business' : 'individual',
+            accountType: data.accountType === 'business' || data.accountType==='supplier' ? 'business' : 'individual', supplierType: data.supplierType, companyName: data.companyName,
             phone: data.phone || '',
             town: healedRegLocation.town,
             county: healedRegLocation.county,
@@ -368,6 +374,10 @@ export const authService = {
         throw new Error('Account created — check your email to confirm your account, then sign in.');
       }
       await supabaseService.upsertProfile(newUser);
+      if (newUser.accountType === 'supplier' && authData.session?.access_token) {
+        // Free start: 1 tracked Standard ad credit, granted server-side once.
+        try { await fetch('/api/supplier/claim', { method:'POST', headers:{'content-type':'application/json', authorization:`Bearer ${authData.session.access_token}`}, body:'{}' }); } catch { /* credit can be granted by admin */ }
+      }
       markOnboardingPending(newUser.id);
       storageService.updateCurrentUser(newUser);
       this.setSession({

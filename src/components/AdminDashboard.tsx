@@ -243,7 +243,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
   const [openPriceGroups, setOpenPriceGroups] = useState<Record<string, boolean>>({ Subscriptions: true });
   const [savedWas, setSavedWas] = useState<Record<string, number>>({});
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
-  const [planDraft, setPlanDraft] = useState<Record<string, { premium_tier: string; business_tier: string; provider_plan: string; provider_verified: boolean }>>({});
+  const [planDraft, setPlanDraft] = useState<Record<string, { premium_tier: string; business_tier: string; provider_plan: string; provider_verified: boolean; supplier_type: string; supplier_verified: boolean }>>({});
   const [openContent, setOpenContent] = useState<string | null>(null);
   const [contentEdit, setContentEdit] = useState<Record<string, { title: string; price: string }>>({});
 
@@ -498,12 +498,13 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
     if (user.business_tier && user.business_tier !== 'standard') parts.push(`${planLabel(user.business_tier)} (business)`);
     if (user.premium_tier && user.premium_tier !== 'none') parts.push(`${planLabel(user.premium_tier)} (premium)`);
     if (user.provider_plan && user.provider_plan !== 'none') parts.push(`${planLabel(user.provider_plan)}${user.provider_status === 'verified' ? ' (verified)' : ' (verification pending)'}`);
+    if (user.supplier_type) parts.push(`${user.company_name || user.name || 'Supplier'} — ${user.supplier_type}${user.supplier_status==='verified'?' (verified supplier)':' (supplier verification pending)'}`);
     if (user.is_founding) parts.push('Founding member');
     return parts.length ? parts.join(' + ') : 'Free user';
   };
 
   const savePlans = async (user: AdminUser) => {
-    const draft = planDraft[user.id] || { premium_tier: user.premium_tier || 'none', business_tier: user.business_tier || 'standard', provider_plan: user.provider_plan || 'none', provider_verified: user.provider_status === 'verified' };
+    const draft = planDraft[user.id] || { premium_tier: user.premium_tier || 'none', business_tier: user.business_tier || 'standard', provider_plan: user.provider_plan || 'none', provider_verified: user.provider_status === 'verified', supplier_type: user.supplier_type || 'none', supplier_verified: user.supplier_status === 'verified' };
     setBusy(`user:${user.id}:set_plans`);
     try {
       await adminService.setPlans(user.id, draft);
@@ -527,7 +528,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
     }
   };
 
-  const runProviderAction = async (provider: AdminProvider, action: 'verify_provider' | 'reject_provider' | 'revoke_verification') => {
+  const runProviderAction = async (provider: AdminProvider, action: 'verify_provider' | 'reject_provider' | 'revoke_verification' | 'verify_supplier' | 'reject_supplier' | 'revoke_supplier_verification') => {
     setBusy(`provider:${provider.id}:${action}`);
     setProvidersError(null);
     try {
@@ -1000,7 +1001,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     {openUser === user.id && (
                     <>
                     {(() => {
-                      const draft = planDraft[user.id] || { premium_tier: user.premium_tier || 'none', business_tier: user.business_tier || 'standard', provider_plan: user.provider_plan || 'none', provider_verified: user.provider_status === 'verified' };
+                      const draft = planDraft[user.id] || { premium_tier: user.premium_tier || 'none', business_tier: user.business_tier || 'standard', provider_plan: user.provider_plan || 'none', provider_verified: user.provider_status === 'verified', supplier_type: user.supplier_type || 'none', supplier_verified: user.supplier_status === 'verified' };
                       const setDraft = (patch: Partial<typeof draft>) => setPlanDraft((prev) => ({ ...prev, [user.id]: { ...draft, ...patch } }));
                       const sel = (label: string, value: string, onChange: (v: string) => void, options: [string, string][]) => (
                         <label className="block flex-1 min-w-[150px]">
@@ -1017,11 +1018,16 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                             {sel('Premium plan', draft.premium_tier, (v) => setDraft({ premium_tier: v }), [['none','None'],['apprentice_sponsor','Apprentice Sponsor'],['master_contractor','Master Contractor']])}
                             {sel('Business plan', draft.business_tier === 'provider_public' || draft.business_tier === 'provider_private' ? 'standard' : draft.business_tier, (v) => setDraft({ business_tier: v }), [['standard','Standard'],['employer_pro','Employer Pro'],['manufacturer_showcase','Manufacturer Showcase']])}
                             {sel('Provider plan', draft.provider_plan, (v) => setDraft({ provider_plan: v }), [['none','None'],['provider_public','Public / Reduced Rate'],['provider_private','Private']])}
+                            {sel('Supplier type', draft.supplier_type, (v) => setDraft({ supplier_type: v }), [['none','Not a supplier'],['supplier','Supplier'],['manufacturer','Manufacturer'],['wholesaler','Wholesaler']])}
                           </div>
                           <div className="flex flex-wrap items-center gap-3">
                             <label className="flex items-center gap-2 text-xs font-bold min-h-[44px]">
                               <input type="checkbox" checked={draft.provider_verified} disabled={draft.provider_plan === 'none'} onChange={(e) => setDraft({ provider_verified: e.target.checked })} className="w-5 h-5" />
                               Provider verified
+                            </label>
+                            <label className="flex items-center gap-2 text-xs font-bold min-h-[44px]">
+                              <input type="checkbox" checked={draft.supplier_verified} disabled={draft.supplier_type === 'none'} onChange={(e) => setDraft({ supplier_verified: e.target.checked })} className="w-5 h-5" />
+                              Supplier verified
                             </label>
                             <button type="button" disabled={userBusy} onClick={() => void savePlans(user)} className={primaryBtn}>Save plans</button>
                             <button type="button" disabled={userBusy} onClick={async () => { setBusy(`user:${user.id}:founding`); try { await adminService.setFounding(user.id, !user.is_founding); setNotice(user.is_founding ? 'Founding removed.' : 'Marked founding — place reserved.'); await loadUsers(userQuery); } catch (e) { setUsersError(errMessage(e)); } finally { setBusy(null); } }} className={btn}>{user.is_founding ? 'Remove founding' : 'Mark founding (reserve place)'}</button>
@@ -1171,7 +1177,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
       {tab === 'verifications' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-base font-black">Provider verifications</h2>
+            <h2 className="text-base font-black">Provider & supplier verifications</h2>
             <button type="button" onClick={() => void loadProviders()} disabled={providersLoading} className={btn}>
               <RefreshCw className={`w-4 h-4 ${providersLoading ? 'animate-spin' : ''}`} /> Refresh
             </button>
@@ -1180,24 +1186,29 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
           {providersLoading && providers === null ? (
             loadingBox('Loading pending providers…')
           ) : providers && providers.length === 0 ? (
-            <div className={card}><p className={`text-sm ${muted}`}>No providers waiting for verification.</p></div>
+            <div className={card}><p className={`text-sm ${muted}`}>No providers or suppliers waiting for verification.</p></div>
           ) : (
             <div className="space-y-3">
               {(providers || []).map((provider) => (
                 <div key={provider.id} className={card}>
                   <div className="font-black flex items-center gap-2 flex-wrap">{provider.name || 'Unnamed provider'}
-                    {provider.provider_status === 'verified' && <span className="bg-emerald-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full">VERIFIED</span>}
+                    {(provider.provider_status === 'verified' || provider.supplier_status === 'verified') && <span className="bg-emerald-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full">VERIFIED</span>}
                   </div>
                   <div className={`text-xs mt-0.5 break-all ${muted}`}>{provider.email || 'No email'}</div>
                   <div className={`text-xs mt-1 ${muted}`}>
                     {[provider.trade, provider.town, provider.county].filter(Boolean).join(' · ') || 'No profile details'}
                   </div>
                   <div className={`text-[11px] mt-1 ${muted}`}>
-                    Plan: {planLabel(provider.provider_plan === 'none' ? null : provider.provider_plan)} · Status: {humanize(provider.provider_status) || 'Pending'} · Applied{' '}
+                    {provider.supplier_type ? <>Supplier: {provider.company_name || provider.name} · {humanize(provider.supplier_type)} · Status: {humanize(provider.supplier_status) || 'Pending'}{provider.website ? <> · {provider.website}</> : null} · </> : <>Plan: {planLabel(provider.provider_plan === 'none' ? null : provider.provider_plan)} · Status: {humanize(provider.provider_status) || 'Pending'} · </>}Applied{' '}
                     {formatDate(provider.created_at)}
                   </div>
                   <div className="flex flex-wrap gap-2 mt-3">
-                    {provider.provider_status === 'verified' ? (
+                    {provider.supplier_type && provider.supplier_status !== 'verified' ? (<>
+                      <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)} onClick={() => void runProviderAction(provider, 'verify_supplier')} className={primaryBtn}><BadgeCheck className="w-4 h-4" /> Approve supplier</button>
+                      <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)} onClick={() => void runProviderAction(provider, 'reject_supplier')} className={dangerBtn}>Reject supplier</button>
+                    </>) : provider.supplier_type && provider.supplier_status === 'verified' ? (
+                      <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)} onClick={() => void runProviderAction(provider, 'revoke_supplier_verification')} className={btn}>Revoke supplier verification</button>
+                    ) : provider.provider_status === 'verified' ? (
                       <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
                         onClick={() => openConfirm({ title: 'Revoke verification?', body: `${provider.name || provider.email || provider.id} will lose the verified badge and return to verification pending. Their provider plan stays active.`, confirmLabel: 'Revoke verification', action: () => runProviderAction(provider, 'revoke_verification') })}
                         className={btn}>Revoke verification</button>

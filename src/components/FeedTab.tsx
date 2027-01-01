@@ -70,6 +70,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   const [peopleSelectedTrade, setPeopleSelectedTrade] = useState('All');
   const [peopleSelectedCounty, setPeopleSelectedCounty] = useState('All');
   const [peopleSelectedRole, setPeopleSelectedRole] = useState<'all' | TradeStatus>('all');
+  const [peopleSupplierOnly, setPeopleSupplierOnly] = useState(false);
   const [peopleMinExperience, setPeopleMinExperience] = useState<number>(0);
   const [peopleSelectedCredential, setPeopleSelectedCredential] = useState('All');
   const [peopleSelectedAvailability, setPeopleSelectedAvailability] = useState('All');
@@ -152,6 +153,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
     if (peopleSelectedAvailability !== 'All' && (p.availability ?? 'not_specified') !== peopleSelectedAvailability) return false;
     if (peopleSelectedCounty !== 'All' && p.location?.county !== peopleSelectedCounty) return false;
     if (!matchesTradeStatusFilter(p, peopleSelectedRole, peopleMinExperience)) return false;
+    if (peopleSupplierOnly && !p.supplierType) return false;
     return true;
   });
 
@@ -1159,7 +1161,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
               <div>
                 <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Trade status</label>
                 <select value={peopleSelectedRole} onChange={(e) => setPeopleSelectedRole(e.target.value as 'all' | TradeStatus)} className={`min-h-[44px] w-full text-xs py-2 px-2.5 rounded-xl border focus:outline-none focus:border-amber-500 cursor-pointer ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>
-                  <option value="all">All statuses</option>
+                  <option value="all">All statuses</option><option value="employer_business">Businesses</option>
                   {tradeStatusOptions(pack).map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}
                 </select>
               </div>
@@ -1176,6 +1178,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             </div>
           </div>
 
+          <label className="flex items-center gap-2 text-xs font-black min-h-[44px] cursor-pointer"><input type="checkbox" checked={peopleSupplierOnly} onChange={(e)=>setPeopleSupplierOnly(e.target.checked)} className="w-5 h-5" /> Suppliers / manufacturers / wholesalers only</label>
           <PickerSheet
             open={picker === 'peopleTrade'}
             onClose={() => setPicker(null)}
