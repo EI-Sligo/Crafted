@@ -166,7 +166,7 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
               </div>
             )}
 
-{founding?.enabled && ['bus_tier_2','bus_tier_3','provider_public','provider_private'].includes(item.productId || '') && founding.left > 0 && !promoCode && (
+{founding?.enabled && (founding.appliesTo?.length ? founding.appliesTo : ['bus_tier_2','bus_tier_3','provider_public','provider_private']).includes(item.productId || '') && founding.left > 0 && !promoCode && (
               <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-600 dark:text-amber-400 text-xs font-bold">
                 {foundingBannerText(founding)}
               </div>

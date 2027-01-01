@@ -189,12 +189,15 @@ export async function getPublicSettings(): Promise<AdminSettings> {
   }
 }
 
-export interface FoundingState { enabled: boolean; percent: number; months: number; places: number; claimed: number; left: number; freeBoost: boolean; }
+export interface OfferPlan { id?: string | null; slug: string; name: string; bannerText: string; percent: number; months: number; places: number; claimed: number; left: number; appliesTo: string[]; enabled: boolean; autoApply: boolean; isFounding: boolean; freeBoost?: boolean; }
+export type FoundingState = OfferPlan & { freeBoost: boolean };
 export interface PromoCode { code: string; percent_off: number | null; free_month: boolean; max_uses: number | null; uses: number; expires_at: string | null; active: boolean; }
 
 export const adminService = {
-  getOffers(): Promise<{ founding: FoundingState; promos: PromoCode[] }> { return adminRequest('/api/admin/offers'); },
-  updateOffers(body: Record<string, unknown>): Promise<{ founding: FoundingState }> { return adminRequest('/api/admin/offers', { method: 'PUT', body }); },
+  getOffers(): Promise<{ founding: FoundingState; plans: OfferPlan[]; freeBoost: boolean; promos: PromoCode[] }> { return adminRequest('/api/admin/offers'); },
+  updateOffers(body: Record<string, unknown>): Promise<{ founding: FoundingState; plans: OfferPlan[]; freeBoost: boolean }> { return adminRequest('/api/admin/offers', { method: 'PUT', body }); },
+  saveOfferPlan(body: Record<string, unknown>): Promise<{ plans: OfferPlan[]; freeBoost: boolean }> { return adminRequest('/api/admin/offer-plans', { method: 'POST', body }); },
+  deactivateOfferPlan(slug: string): Promise<{ plans: OfferPlan[]; freeBoost: boolean }> { return adminRequest(`/api/admin/offer-plans?slug=${encodeURIComponent(slug)}`, { method: 'DELETE' }); },
   createPromo(body: Record<string, unknown>): Promise<unknown> { return adminRequest('/api/admin/promos', { method: 'POST', body }); },
   deactivatePromo(code: string): Promise<unknown> { return adminRequest(`/api/admin/promos?code=${encodeURIComponent(code)}`, { method: 'DELETE' }); },
   setFounding(userId: string, founding: boolean): Promise<unknown> {

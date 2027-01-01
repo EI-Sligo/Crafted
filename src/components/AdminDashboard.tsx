@@ -74,6 +74,11 @@ const PLAN_GROUPS: { label: string; action: 'grant_premium' | 'grant_business' |
   ] },
 ];
 const ALL_GRANT_PLANS = PLAN_GROUPS.flatMap((g) => g.plans);
+const OFFER_PRODUCT_OPTIONS = [
+  { id: 'bus_tier_2', label: 'Employer Pro' }, { id: 'bus_tier_3', label: 'Manufacturer Showcase' },
+  { id: 'provider_public', label: 'Provider — Public/Reduced' }, { id: 'provider_private', label: 'Provider — Private' },
+  { id: 'apprentice_sponsor', label: 'Apprentice Sponsor' }, { id: 'master_contractor', label: 'Master Contractor' },
+];
 const planLabel = (value: string | null | undefined): string =>
   ALL_GRANT_PLANS.find((p) => p.value === value)?.label || (value ? value.replace(/_/g, ' ') : 'none');
 const humanize = (value: string | null | undefined): string =>
@@ -260,6 +265,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
   const [wipeResult, setWipeResult] = useState<Record<string, unknown> | null>(null);
   const [offers, setOffers] = useState<any>(null);
   const [promoDraft, setPromoDraft] = useState({ code: '', percent_off: '50', free_month: false, max_uses: '', expires_at: '' });
+  const [newPlan, setNewPlan] = useState({ name: '', banner_text: '', percent: '25', months: '6', places: '50' });
 
   // Audit
   const [audit, setAudit] = useState<AdminAuditEntry[] | null>(null);
@@ -1237,40 +1243,120 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
               </div>
 
 
-              {offers?.founding && (
+              {offers && (<>
               <div className={card}>
-                <h3 className="text-sm font-black">Offers — founding members</h3>
-                <p className={`text-xs mt-1 ${muted}`}>First {offers.founding.places} business/provider subscriptions: {offers.founding.percent}% off for {offers.founding.months} months, applied automatically at Stripe checkout. Claimed {offers.founding.claimed} · <strong>{offers.founding.left} places left</strong>.</p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">
-                  {([['founding_percent','Discount %'],['founding_months','Months'],['founding_places','Places total']] as const).map(([k,label]) => (
-                    <label key={k} className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>{label}</span>
-                    <input type="number" defaultValue={k==='founding_percent'?offers.founding.percent:k==='founding_months'?offers.founding.months:offers.founding.places} id={`offer-${k}`} className={input} /></label>
-                  ))}
-                  <label className="flex items-center gap-2 text-xs font-bold pt-5"><input type="checkbox" id="offer-founding_enabled" defaultChecked={offers.founding.enabled} className="w-5 h-5" /> Founding on</label>
-                  <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" id="offer-free_boost_enabled" defaultChecked={offers.founding.freeBoost} className="w-5 h-5" /> Free first classified boost</label>
+                <h3 className="text-sm font-black">1 · Subscription offer plans</h3>
+                <p className={`text-xs mt-1 ${muted}`}>A discount plan for subscriptions, applied <strong>automatically at checkout</strong> — customers don’t enter a code. Only <strong>one</strong> plan can be “Use at checkout” at a time; the others stay saved for later. This is separate from promo codes and the free boost below.</p>
+                {(offers.plans || [offers.founding]).filter(Boolean).map((plan: any) => (
+                  <div key={plan.slug} className={`mt-4 rounded-xl border p-3 ${isDark ? 'border-slate-700' : 'border-slate-200'}`}>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <strong className="text-sm">{plan.name}</strong>
+                      {plan.isFounding && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500">FOUNDING PLAN</span>}
+                      {plan.autoApply && plan.enabled && <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500">LIVE AT CHECKOUT</span>}
+                      {!plan.enabled && <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-100 text-slate-500'}`}>OFF</span>}
+                      <span className={`text-xs ${muted}`}>Claimed {plan.claimed} · <strong>{plan.left} places left</strong></span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Plan name</span>
+                        <input defaultValue={plan.name} id={`plan-${plan.slug}-name`} className={input} /></label>
+                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Banner text shown to users (optional)</span>
+                        <input defaultValue={plan.bannerText || ''} id={`plan-${plan.slug}-banner`} placeholder="{name}: {percent}% off for {months} months — {left} places left!" className={input} /></label>
+                      {([['percent','Discount %'],['months','Discount lasts (months)'],['places','Places total']] as const).map(([k,label]) => (
+                        <label key={k} className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>{label}</span>
+                        <input type="number" defaultValue={plan[k]} id={`plan-${plan.slug}-${k}`} className={input} /></label>
+                      ))}
+                    </div>
+                    <p className={`text-[11px] font-bold uppercase mt-3 mb-1 ${muted}`}>Applies to these subscriptions</p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-2">
+                      {OFFER_PRODUCT_OPTIONS.map((o) => (
+                        <label key={o.id} className="flex items-center gap-2 text-xs font-bold">
+                          <input type="checkbox" id={`plan-${plan.slug}-applies-${o.id}`} defaultChecked={(plan.appliesTo || []).includes(o.id)} className="w-5 h-5" /> {o.label}
+                        </label>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap gap-x-5 gap-y-2 mt-3">
+                      <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" id={`plan-${plan.slug}-enabled`} defaultChecked={plan.enabled} className="w-5 h-5" /> Plan on</label>
+                      <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" id={`plan-${plan.slug}-auto`} defaultChecked={plan.autoApply} className="w-5 h-5" /> Use at checkout (only one plan)</label>
+                    </div>
+                    <div className="flex gap-2 mt-3 flex-wrap">
+                      <button type="button" className={primaryBtn} onClick={async () => {
+                        const v = (id: string) => document.getElementById(id) as HTMLInputElement;
+                        try {
+                          const r = await adminService.saveOfferPlan({ slug: plan.slug, name: v(`plan-${plan.slug}-name`).value,
+                            banner_text: v(`plan-${plan.slug}-banner`).value, percent: Number(v(`plan-${plan.slug}-percent`).value),
+                            months: Number(v(`plan-${plan.slug}-months`).value), places: Number(v(`plan-${plan.slug}-places`).value),
+                            applies_to: OFFER_PRODUCT_OPTIONS.filter((o) => v(`plan-${plan.slug}-applies-${o.id}`).checked).map((o) => o.id),
+                            enabled: v(`plan-${plan.slug}-enabled`).checked, auto_apply: v(`plan-${plan.slug}-auto`).checked });
+                          setOffers({ ...offers, plans: r.plans, founding: r.plans.find((x: any) => x.isFounding) || r.plans[0] });
+                          setNotice(`${plan.name} saved.`);
+                        } catch (e) { setSettingsError(errMessage(e)); }
+                      }}>Save plan</button>
+                      {!plan.isFounding && plan.enabled && (
+                        <button type="button" className={btn} onClick={async () => { try { const r = await adminService.deactivateOfferPlan(plan.slug); setOffers({ ...offers, plans: r.plans }); setNotice(`${plan.name} switched off.`); } catch (e) { setSettingsError(errMessage(e)); } }}>Switch off</button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                <div className={`mt-4 rounded-xl border border-dashed p-3 ${isDark ? 'border-slate-700' : 'border-slate-300'}`}>
+                  <h4 className="text-xs font-black">Create another offer plan</h4>
+                  <p className={`text-xs mt-1 ${muted}`}>Like the founding plan, with its own name and banner — e.g. “Winter Launch”. It won’t affect checkout until you tick “Use at checkout” on it.</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>New plan name</span>
+                      <input value={newPlan.name} onChange={(e) => setNewPlan({ ...newPlan, name: e.target.value })} placeholder="e.g. Winter Launch" className={input} /></label>
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Banner text (optional)</span>
+                      <input value={newPlan.banner_text} onChange={(e) => setNewPlan({ ...newPlan, banner_text: e.target.value })} placeholder="{name}: {percent}% off for {months} months — {left} places left!" className={input} /></label>
+                    {([['percent','Discount %'],['months','Discount lasts (months)'],['places','Places total']] as const).map(([k,label]) => (
+                      <label key={k} className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>{label}</span>
+                      <input type="number" value={newPlan[k]} onChange={(e) => setNewPlan({ ...newPlan, [k]: e.target.value })} className={input} /></label>
+                    ))}
+                  </div>
+                  <button type="button" className={`${primaryBtn} mt-3`} disabled={!newPlan.name.trim()} onClick={async () => {
+                    try { const r = await adminService.saveOfferPlan({ name: newPlan.name, banner_text: newPlan.banner_text,
+                      percent: Number(newPlan.percent), months: Number(newPlan.months), places: Number(newPlan.places),
+                      applies_to: ['bus_tier_2','bus_tier_3','provider_public','provider_private'], enabled: true, auto_apply: false });
+                      setOffers({ ...offers, plans: r.plans }); setNewPlan({ name: '', banner_text: '', percent: '25', months: '6', places: '50' });
+                      setNotice('Offer plan created — tick “Use at checkout” on it when you want it live.');
+                    } catch (e) { setSettingsError(errMessage(e)); }
+                  }}>Create plan</button>
                 </div>
-                <button type="button" className={`${primaryBtn} mt-3`} onClick={async () => {
-                  const v = (id: string) => (document.getElementById(id) as HTMLInputElement);
-                  try { const r = await adminService.updateOffers({ founding_enabled: v('offer-founding_enabled').checked, founding_percent: Number(v('offer-founding_percent').value), founding_months: Number(v('offer-founding_months').value), founding_places: Number(v('offer-founding_places').value), free_boost_enabled: v('offer-free_boost_enabled').checked });
-                    setOffers({ ...offers, founding: r.founding }); setNotice('Offers saved.'); } catch (e) { setSettingsError(errMessage(e)); }
-                }}>Save offers</button>
-                <h4 className="text-sm font-black mt-5">Promo codes</h4>
-                <div className="flex flex-wrap gap-2 mt-2">
-                  <input value={promoDraft.code} onChange={e=>setPromoDraft({...promoDraft,code:e.target.value.toUpperCase()})} placeholder="CODE" aria-label="Promo code" className={`${inputBase} w-36 uppercase`} />
-                  <input value={promoDraft.percent_off} onChange={e=>setPromoDraft({...promoDraft,percent_off:e.target.value})} placeholder="% off" aria-label="Percent off" type="number" className={`${inputBase} w-24`} />
-                  <input value={promoDraft.max_uses} onChange={e=>setPromoDraft({...promoDraft,max_uses:e.target.value})} placeholder="Max uses" aria-label="Max uses" type="number" className={`${inputBase} w-28`} />
-                  <input value={promoDraft.expires_at} onChange={e=>setPromoDraft({...promoDraft,expires_at:e.target.value})} aria-label="Expiry date" type="date" className={`${inputBase} w-40`} />
-                  <label className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={promoDraft.free_month} onChange={e=>setPromoDraft({...promoDraft,free_month:e.target.checked})} className="w-5 h-5" /> Free month</label>
-                  <button type="button" className={primaryBtn} onClick={async () => { try { await adminService.createPromo({ code: promoDraft.code, percent_off: Number(promoDraft.percent_off), free_month: promoDraft.free_month, max_uses: promoDraft.max_uses ? Number(promoDraft.max_uses) : null, expires_at: promoDraft.expires_at || null }); setNotice(`Promo ${promoDraft.code} created.`); setOffers(await adminService.getOffers()); } catch (e) { setSettingsError(errMessage(e)); } }}>Create code</button>
+              </div>
+
+              <div className={card}>
+                <h3 className="text-sm font-black">2 · Free first classified boost</h3>
+                <p className={`text-xs mt-1 ${muted}`}>Separate from the plans above. When on, each user’s <strong>first</strong> classified boost is free (once per user, no payment). Later boosts are paid as normal.</p>
+                <label className="flex items-center gap-2 text-xs font-bold mt-3">
+                  <input type="checkbox" checked={Boolean(offers.freeBoost ?? offers.founding?.freeBoost)} className="w-5 h-5"
+                    onChange={async (e) => { try { const r = await adminService.updateOffers({ free_boost_enabled: e.target.checked }); setOffers({ ...offers, freeBoost: r.freeBoost }); setNotice(e.target.checked ? 'Free first boost is ON.' : 'Free first boost is OFF.'); } catch (err) { setSettingsError(errMessage(err)); } }} />
+                  Give every user a free first boost
+                </label>
+              </div>
+
+              <div className={card}>
+                <h3 className="text-sm font-black">3 · Promo codes</h3>
+                <p className={`text-xs mt-1 ${muted}`}>Codes you hand out (e.g. to a training centre). The customer types the code at checkout. A promo code replaces the automatic plan discount — they don’t stack.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                  <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Code customers type</span>
+                    <input value={promoDraft.code} onChange={e=>setPromoDraft({...promoDraft,code:e.target.value.toUpperCase()})} placeholder="e.g. APPRENTICE50" className={`${input} uppercase`} /></label>
+                  <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>% off (first payment)</span>
+                    <input value={promoDraft.percent_off} disabled={promoDraft.free_month} onChange={e=>setPromoDraft({...promoDraft,percent_off:e.target.value})} type="number" className={`${input} disabled:opacity-40`} /></label>
+                  <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Max uses (blank = unlimited)</span>
+                    <input value={promoDraft.max_uses} onChange={e=>setPromoDraft({...promoDraft,max_uses:e.target.value})} type="number" className={input} /></label>
+                  <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Expiry date — code stops working after this date</span>
+                    <input value={promoDraft.expires_at} onChange={e=>setPromoDraft({...promoDraft,expires_at:e.target.value})} type="date" className={input} /></label>
                 </div>
+                <label className="flex items-center gap-2 text-xs font-bold mt-3">
+                  <input type="checkbox" checked={promoDraft.free_month} onChange={e=>setPromoDraft({...promoDraft,free_month:e.target.checked})} className="w-5 h-5" />
+                  Free first month instead of % off (100% off the first month of a subscription)
+                </label>
+                <button type="button" className={`${primaryBtn} mt-3`} disabled={!promoDraft.code.trim()} onClick={async () => { try { await adminService.createPromo({ code: promoDraft.code, percent_off: Number(promoDraft.percent_off), free_month: promoDraft.free_month, max_uses: promoDraft.max_uses ? Number(promoDraft.max_uses) : null, expires_at: promoDraft.expires_at || null }); setNotice(`Promo ${promoDraft.code} created.`); setOffers(await adminService.getOffers()); } catch (e) { setSettingsError(errMessage(e)); } }}>Create code</button>
                 <ul className="mt-3 space-y-1 text-xs">
                   {(offers.promos || []).map((pr: any) => (
-                    <li key={pr.code} className="flex items-center gap-2 flex-wrap"><span className="font-mono font-black">{pr.code}</span><span>{pr.free_month ? 'Free month' : `${pr.percent_off}% off`} · used {pr.uses}{pr.max_uses ? `/${pr.max_uses}` : ''}{pr.expires_at ? ` · expires ${String(pr.expires_at).slice(0,10)}` : ''} · {pr.active ? 'active' : 'off'}</span>
+                    <li key={pr.code} className="flex items-center gap-2 flex-wrap"><span className="font-mono font-black">{pr.code}</span><span>{pr.free_month ? 'Free first month' : `${pr.percent_off}% off`} · used {pr.uses}{pr.max_uses ? `/${pr.max_uses}` : ''}{pr.expires_at ? ` · expires ${String(pr.expires_at).slice(0,10)}` : ' · no expiry'} · {pr.active ? 'active' : 'off'}</span>
                     {pr.active && <button type="button" className={btn} onClick={async () => { await adminService.deactivatePromo(pr.code); setOffers(await adminService.getOffers()); }}>Deactivate</button>}</li>
                   ))}
                 </ul>
               </div>
-              )}
+              </>)}
               <div className="rounded-2xl border border-red-500/50 bg-red-500/5 p-4 sm:p-5">
                 <h3 className="text-sm font-black text-red-500 flex items-center gap-2">
                   <AlertTriangle className="w-5 h-5" /> Wipe test data

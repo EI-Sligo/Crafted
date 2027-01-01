@@ -147,13 +147,48 @@ async function fetchSettings(env: Env): Promise<Record<string, any>> {
 }
 
 const FOUNDING_PRODUCTS = ['bus_tier_2','bus_tier_3','provider_public','provider_private'];
+export const OFFER_PRODUCTS = [...FOUNDING_PRODUCTS, 'apprentice_sponsor', 'master_contractor'];
+const clampPct = (v: any, d = 50) => Math.min(90, Math.max(1, Number(v) || d));
+const clampMonths = (v: any, d = 12) => Math.min(36, Math.max(1, Number(v) || d));
+// Legacy founding settings, used until supabase/offer-plans.sql is run.
 async function foundingState(env: Env) {
   const s = await fetchSettings(env);
   const places = Math.max(0, Number(s.founding_places) || 100);
   const claimed = env.SUPABASE_SERVICE_ROLE_KEY ? await sbCount(env, 'profiles', 'is_founding=eq.true') : 0;
-  return { enabled: s.founding_enabled !== false, percent: Math.min(90, Math.max(1, Number(s.founding_percent) || 50)),
-    months: Math.min(36, Math.max(1, Number(s.founding_months) || 12)), places, claimed, left: Math.max(0, places - claimed),
+  return { slug: 'founding', name: typeof s.founding_name === 'string' ? s.founding_name : 'Founding Members',
+    bannerText: typeof s.founding_banner === 'string' ? s.founding_banner : '',
+    appliesTo: FOUNDING_PRODUCTS, autoApply: true, isFounding: true,
+    enabled: s.founding_enabled !== false, percent: clampPct(s.founding_percent),
+    months: clampMonths(s.founding_months), places, claimed, left: Math.max(0, places - claimed),
     freeBoost: s.free_boost_enabled === true };
+}
+function normalizePlan(r: any, claimed: number, freeBoost: boolean) {
+  const places = Math.max(0, Number(r.places) || 0);
+  return { id: r.id ?? null, slug: r.slug, name: r.name || 'Offer', bannerText: r.banner_text || '',
+    percent: clampPct(r.percent), months: clampMonths(r.months), places, claimed,
+    left: Math.max(0, places - claimed),
+    appliesTo: Array.isArray(r.applies_to) && r.applies_to.length ? r.applies_to.filter((x: string) => OFFER_PRODUCTS.includes(x)) : FOUNDING_PRODUCTS,
+    enabled: r.enabled !== false, autoApply: r.auto_apply === true, isFounding: r.is_founding === true, freeBoost };
+}
+/** All named offer plans; founding first. Falls back to legacy settings. */
+async function offerPlans(env: Env) {
+  const s = await fetchSettings(env);
+  const freeBoost = s.free_boost_enabled === true;
+  const rows = env.SUPABASE_SERVICE_ROLE_KEY ? await sbRows(env, 'offer_plans?select=*&order=is_founding.desc,created_at.asc') : null;
+  if (!rows?.length) return { plans: [await foundingState(env)], freeBoost, tableReady: false };
+  const plans = [];
+  for (const r of rows) {
+    const claimed = r.is_founding
+      ? await sbCount(env, 'profiles', 'is_founding=eq.true')
+      : await sbCount(env, 'offer_claims', `plan_slug=eq.${encodeURIComponent(r.slug)}`);
+    plans.push(normalizePlan(r, claimed, freeBoost));
+  }
+  return { plans, freeBoost, tableReady: true };
+}
+/** The one subscription offer that auto-applies at checkout (founding default). */
+async function activeOffer(env: Env) {
+  const { plans } = await offerPlans(env);
+  return plans.find((x: any) => x.enabled && x.autoApply) || null;
 }
 async function ensureCoupon(env: Env, id: string, params: Record<string,string|number>) {
   try { return await stripeApi(env, `coupons/${id}`, undefined, 'GET'); }
@@ -450,23 +485,70 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
 
   if (sub === 'offers' && method === 'GET') {
     const promos = (await sbRows(env, 'promo_codes?select=*&order=created_at.desc&limit=100')) || [];
-    return json({ founding: await foundingState(env), promos });
+    const { plans, freeBoost } = await offerPlans(env);
+    const founding = plans.find((x: any) => x.isFounding) || plans[0];
+    return json({ founding, plans, freeBoost, promos });
   }
   if (sub === 'offers' && method === 'PUT') {
+    // Back-compat: founding fields + free-boost toggle, saved separately in UI.
     const body = await readJson(req);
-    const entries: [string, any][] = [
+    const entries: [string, any][] = [];
+    if ('free_boost_enabled' in body) entries.push(['free_boost_enabled', body.free_boost_enabled === true]);
+    const foundingKeys: [string, any][] = [
       ['founding_enabled', body.founding_enabled === true],
-      ['founding_percent', Math.min(90, Math.max(1, Number(body.founding_percent) || 50))],
-      ['founding_months', Math.min(36, Math.max(1, Number(body.founding_months) || 12))],
+      ['founding_percent', clampPct(body.founding_percent)],
+      ['founding_months', clampMonths(body.founding_months)],
       ['founding_places', Math.min(100000, Math.max(0, Number(body.founding_places) || 100))],
-      ['free_boost_enabled', body.free_boost_enabled === true],
     ];
+    if (typeof body.founding_name === 'string') foundingKeys.push(['founding_name', body.founding_name.trim().slice(0, 80) || 'Founding Members']);
+    if (typeof body.founding_banner === 'string') foundingKeys.push(['founding_banner', body.founding_banner.trim().slice(0, 280)]);
+    if ('founding_percent' in body || 'founding_enabled' in body) entries.push(...foundingKeys);
     for (const [key, value] of entries) {
       const rows = await sbRows(env, 'app_settings?on_conflict=key', { method: 'POST', body: JSON.stringify({ key, value, updated_at: new Date().toISOString() }) });
       if (!rows) return json({ error: 'Could not save offers. Has supabase/founding-offers.sql been run?' }, 500);
     }
+    // Keep the founding offer_plans row in sync when the table exists.
+    if ('founding_percent' in body || 'founding_enabled' in body) {
+      await sbRows(env, 'offer_plans?slug=eq.founding', { method: 'PATCH', body: JSON.stringify({
+        name: typeof body.founding_name === 'string' && body.founding_name.trim() ? body.founding_name.trim().slice(0, 80) : undefined,
+        banner_text: typeof body.founding_banner === 'string' ? body.founding_banner.trim().slice(0, 280) : undefined,
+        percent: clampPct(body.founding_percent), months: clampMonths(body.founding_months),
+        places: Math.min(100000, Math.max(0, Number(body.founding_places) || 100)),
+        enabled: body.founding_enabled === true, updated_at: new Date().toISOString() }) });
+    }
     await audit(env, user.id, 'offers.update', Object.fromEntries(entries));
-    return json({ success: true, founding: await foundingState(env) });
+    const { plans, freeBoost } = await offerPlans(env);
+    return json({ success: true, founding: plans.find((x: any) => x.isFounding) || plans[0], plans, freeBoost });
+  }
+  if (sub === 'offer-plans' && (method === 'POST' || method === 'PUT')) {
+    const body = await readJson(req);
+    const name = String(body.name || '').trim().slice(0, 80);
+    if (!name) return json({ error: 'Give the offer plan a name' }, 400);
+    const slug = String(body.slug || name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    if (!slug) return json({ error: 'Offer plan name needs letters or numbers' }, 400);
+    const appliesTo = Array.isArray(body.applies_to) ? body.applies_to.filter((x: string) => OFFER_PRODUCTS.includes(x)) : FOUNDING_PRODUCTS;
+    if (!appliesTo.length) return json({ error: 'Pick at least one plan this offer applies to' }, 400);
+    const row: any = { slug, name, banner_text: String(body.banner_text || '').trim().slice(0, 280),
+      percent: clampPct(body.percent), months: clampMonths(body.months),
+      places: Math.min(100000, Math.max(0, Number(body.places) || 0)), applies_to: appliesTo,
+      enabled: body.enabled !== false, auto_apply: body.auto_apply === true, updated_at: new Date().toISOString() };
+    if (slug === 'founding') row.is_founding = true;
+    const rows = await sbRows(env, 'offer_plans?on_conflict=slug', { method: 'POST', body: JSON.stringify(row) });
+    if (!rows) return json({ error: 'Could not save offer plan. Has supabase/offer-plans.sql been run?' }, 500);
+    // Only one auto-apply subscription offer at checkout.
+    if (row.auto_apply) await sbRows(env, `offer_plans?slug=neq.${encodeURIComponent(slug)}&auto_apply=eq.true`, { method: 'PATCH', body: JSON.stringify({ auto_apply: false }) });
+    await audit(env, user.id, 'offer_plan.save', row);
+    const { plans, freeBoost } = await offerPlans(env);
+    return json({ success: true, plans, freeBoost });
+  }
+  if (sub === 'offer-plans' && method === 'DELETE') {
+    const slug = String(url.searchParams.get('slug') || '');
+    if (slug === 'founding') return json({ error: 'Founding plan cannot be deleted — switch it off instead' }, 400);
+    const rows = await sbRows(env, `offer_plans?slug=eq.${encodeURIComponent(slug)}`, { method: 'PATCH', body: JSON.stringify({ enabled: false, auto_apply: false }) });
+    if (!rows?.length) return json({ error: 'Offer plan not found' }, 404);
+    await audit(env, user.id, 'offer_plan.deactivate', { slug });
+    const { plans, freeBoost } = await offerPlans(env);
+    return json({ success: true, plans, freeBoost });
   }
   if (sub === 'promos' && method === 'POST') {
     const body = await readJson(req);
@@ -585,9 +667,9 @@ export async function onRequest(context: { request: Request; env: Env; params: a
     // the app must honour these before/without a session. Defaults apply
     // until supabase/admin-dashboard.sql (§19) has been run.
     if ((path === 'offers' || path === 'offers/') && req.method === 'GET') {
-      let founding = { enabled: true, percent: 50, months: 12, places: 100, claimed: 0, left: 100, freeBoost: false };
-      try { if (env.SUPABASE_SERVICE_ROLE_KEY) founding = await foundingState(env); } catch { /* defaults */ }
-      return json({ founding });
+      let founding: any = { slug: 'founding', name: 'Founding Members', bannerText: '', appliesTo: FOUNDING_PRODUCTS, enabled: true, percent: 50, months: 12, places: 100, claimed: 0, left: 100, freeBoost: false };
+      try { if (env.SUPABASE_SERVICE_ROLE_KEY) founding = (await activeOffer(env)) || { ...founding, enabled: false }; } catch { /* defaults */ }
+      return json({ founding, activeOffer: founding });
     }
     if ((path === 'settings' || path === 'settings/') && req.method === 'GET') {
       // Whitelist only the safe public flags; never return the raw
@@ -615,6 +697,10 @@ export async function onRequest(context: { request: Request; env: Env; params: a
         if (obj.metadata?.founding === '1' && obj.metadata?.userId) {
           await sb(env, `profiles?id=eq.${obj.metadata.userId}&is_founding=eq.false`, { method: 'PATCH', body: JSON.stringify({ is_founding: true, founding_claimed_at: new Date().toISOString() }) });
           await audit(env, obj.metadata.userId, 'founding.claim', { product_id: obj.metadata.productId });
+        }
+        if (obj.metadata?.offerPlan && obj.metadata?.userId) {
+          await sb(env, 'offer_claims?on_conflict=session_id', { method: 'POST', headers: { prefer: 'return=representation,resolution=ignore-duplicates' }, body: JSON.stringify({ plan_slug: obj.metadata.offerPlan, user_id: obj.metadata.userId, session_id: obj.id }) });
+          await audit(env, obj.metadata.userId, 'offer_plan.claim', { plan: obj.metadata.offerPlan, product_id: obj.metadata.productId });
         }
         if (obj.metadata?.promo && obj.metadata?.userId) {
           const ins = await sb(env, 'promo_redemptions?on_conflict=session_id', { method: 'POST', headers: { prefer: 'return=representation,resolution=ignore-duplicates' }, body: JSON.stringify({ code: obj.metadata.promo, user_id: obj.metadata.userId, session_id: obj.id }) });
@@ -763,17 +849,21 @@ export async function onRequest(context: { request: Request; env: Env; params: a
         params['metadata[promo]'] = promoCode;
         if (product.mode === 'subscription') params['subscription_data[metadata][promo]'] = promoCode;
         offerNote = promo.free_month ? 'Promo applied — first month free' : `Promo applied — ${pct}% off`;
-      } else if (FOUNDING_PRODUCTS.includes(productId) && product.mode === 'subscription') {
-        const f = await foundingState(env);
-        const me = await sbRows(env, `profiles?id=eq.${user.id}&select=is_founding`);
-        const already = me?.[0]?.is_founding === true;
-        if (f.enabled && (already || f.left > 0)) {
-          const coupon = await ensureCoupon(env, `crafted-founding-${f.percent}-${f.months}`, {
-            percent_off: f.percent, duration: 'repeating', duration_in_months: f.months, name: `Founding ${f.percent}% off ${f.months}mo` });
-          params['discounts[0][coupon]'] = coupon.id;
-          params['metadata[founding]'] = '1';
-          params['subscription_data[metadata][founding]'] = '1';
-          offerNote = `Founding member — ${f.percent}% off for ${f.months} months`;
+      } else if (product.mode === 'subscription') {
+        const f: any = await activeOffer(env);
+        if (f && f.appliesTo.includes(productId)) {
+          let already = false;
+          if (f.isFounding) { const me = await sbRows(env, `profiles?id=eq.${user.id}&select=is_founding`); already = me?.[0]?.is_founding === true; }
+          else { const c = await sbRows(env, `offer_claims?plan_slug=eq.${encodeURIComponent(f.slug)}&user_id=eq.${user.id}&select=id`); already = Boolean(c?.length); }
+          if (already || f.left > 0) {
+            const coupon = await ensureCoupon(env, `crafted-offer-${f.slug}-${f.percent}-${f.months}`, {
+              percent_off: f.percent, duration: 'repeating', duration_in_months: f.months, name: `${f.name} ${f.percent}% off ${f.months}mo` });
+            params['discounts[0][coupon]'] = coupon.id;
+            params['metadata[offerPlan]'] = f.slug;
+            params['subscription_data[metadata][offerPlan]'] = f.slug;
+            if (f.isFounding) { params['metadata[founding]'] = '1'; params['subscription_data[metadata][founding]'] = '1'; }
+            offerNote = `${f.name} — ${f.percent}% off for ${f.months} months`;
+          }
         }
       }
       // Free first boost offer: no Stripe session, apply directly once.
