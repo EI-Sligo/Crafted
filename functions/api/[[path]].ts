@@ -276,6 +276,17 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
       if (targetId === user.id) return json({ error: `You cannot ${action} your own account` }, 403);
       if (target.is_admin) return json({ error: `Admin accounts cannot be ${action === 'delete' ? 'deleted' : 'suspended'}` }, 403);
     }
+    if (action === 'set_plans') {
+      const premium = ['none','apprentice_sponsor','master_contractor'].includes(body.premium_tier) ? body.premium_tier : target.premium_tier;
+      const business = ['standard','employer_pro','manufacturer_showcase'].includes(body.business_tier) ? body.business_tier : target.business_tier;
+      const provider = ['none','provider_public','provider_private'].includes(body.provider_plan) ? body.provider_plan : target.provider_plan;
+      const verified = body.provider_verified === true;
+      await mustPatch({ premium_tier: premium, business_tier: business });
+      const ok = await softPatch({ provider_plan: provider, provider_status: provider === 'none' ? 'none' : verified ? 'verified' : 'pending_verification', is_verified: provider !== 'none' && verified, provider_expires_at: provider === 'none' ? null : new Date(Date.now() + 30 * 86400000).toISOString() }, 'provider_plan');
+      if (!ok) return json({ error: 'Provider plan not applied', warnings }, 500);
+      await audit(env, user.id, 'user.set_plans', { target_id: targetId, premium, business, provider, verified });
+      return json({ success: true, action, id: targetId, warnings });
+    }
     switch (action) {
       case 'suspend': await mustPatch({ is_suspended: true }); break;
       case 'unsuspend': await mustPatch({ is_suspended: false }); break;
@@ -352,21 +363,49 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
     const table = CONTENT_TABLES[type];
     const id = typeof body.id === 'string' ? body.id : '';
     if (!table || !UUID_RE.test(id)) return json({ error: 'Valid type and id are required' }, 400);
-    if (body.action === 'remove') {
+    const action = body.action;
+    const patch = async (fields: any) => {
+      const rows = await sbRows(env, `${table}?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify(fields) });
+      if (!rows) return json({ error: 'Update failed. Has supabase/admin-content-manage.sql been run?' }, 500);
+      if (!rows.length) return json({ error: 'Item not found' }, 404);
+      return null;
+    };
+    let err: Response | null = null;
+    if (action === 'remove') {
       const { count, ok } = await sbDeleteCount(env, `${table}?id=eq.${id}`);
       if (!ok) return json({ error: 'Remove failed' }, 500);
       if (!count) return json({ error: 'Item not found' }, 404);
-    } else if (body.action === 'boost') {
-      if (type !== 'classifieds') return json({ error: 'Only classifieds can be boosted' }, 400);
-      const rows = await sbRows(env, `${table}?id=eq.${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ is_boosted: true, tier: 'featured', boost_expires_at: new Date(Date.now() + 7 * 86400000).toISOString(), status: 'active' }),
-      });
-      if (!rows) return json({ error: 'Boost failed' }, 500);
-      if (!rows.length) return json({ error: 'Item not found' }, 404);
-    } else return json({ error: 'action must be remove|boost' }, 400);
-    await audit(env, user.id, `content.${body.action}`, { type, id });
-    return json({ success: true, type, id, action: body.action });
+    } else if (action === 'boost' || action === 'unboost') {
+      const on = action === 'boost';
+      const until = new Date(Date.now() + 7 * 86400000).toISOString();
+      if (type === 'classifieds') err = await patch(on ? { is_boosted: true, tier: 'featured', boost_expires_at: until, status: 'active' } : { is_boosted: false, tier: 'standard', boost_expires_at: null });
+      else if (type === 'jobs') err = await patch(on ? { is_featured: true, expires_at: until, status: 'active' } : { is_featured: false });
+      else err = await patch(on ? { is_boosted: true, expires_at: until, ...(type === 'stolen' ? { status: 'ACTIVE_ALERT' } : { status: 'active' }) } : { is_boosted: false });
+    } else if (action === 'activate' || action === 'draft') {
+      const status = type === 'stolen' ? (action === 'activate' ? 'ACTIVE_ALERT' : 'draft') : (action === 'activate' ? 'active' : 'draft');
+      err = await patch({ status });
+    } else if (action === 'extend') {
+      const days = body.days === 30 ? 30 : 7;
+      const cur = await sbRows(env, `${table}?id=eq.${id}&select=*`);
+      if (!cur?.length) return json({ error: 'Item not found' }, 404);
+      const base = Math.max(Date.now(), Date.parse(cur[0].expires_at || cur[0].boost_expires_at || '') || 0);
+      const until = new Date(base + days * 86400000).toISOString();
+      err = await patch(type === 'classifieds' ? { expires_at: until, boost_expires_at: until } : { expires_at: until });
+    } else if (action === 'edit') {
+      const fields: any = {};
+      const title = typeof body.title === 'string' ? body.title.trim().slice(0, 200) : '';
+      if (title) fields[type === 'stolen' ? 'item_title' : type === 'posts' ? 'content' : 'title'] = title;
+      if (typeof body.price === 'number' && Number.isFinite(body.price) && body.price >= 0) {
+        if (type === 'classifieds') fields.price_euros = body.price;
+        else if (type === 'courses') { fields.cost_amount = body.price; fields.cost_text = `€${body.price}`; }
+        else if (type === 'jobs') fields.rate_amount = body.price;
+      }
+      if (!Object.keys(fields).length) return json({ error: 'Nothing to edit' }, 400);
+      err = await patch(fields);
+    } else return json({ error: 'Unknown action' }, 400);
+    if (err) return err;
+    await audit(env, user.id, `content.${action}`, { type, id, days: body.days ?? null, title: body.title ?? null, price: body.price ?? null });
+    return json({ success: true, type, id, action });
   }
 
   if (sub === 'verifications' && method === 'GET') {
