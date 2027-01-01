@@ -1,4 +1,4 @@
-import type { GeoLocation } from '../../types';
+import type { GeoLocation, TradeStatus } from '../../types';
 
 export type CountryCode = 'IE' | 'GB';
 
@@ -45,6 +45,12 @@ export interface CredentialDefinition {
 
 export interface ApprenticeStage { value: number; label: string; }
 
+export interface TradeStatusDefinition {
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
 export interface CountryPack {
   code: CountryCode;
   name: string;
@@ -63,6 +69,9 @@ export interface CountryPack {
   credentials: CredentialDefinition[];
   apprenticeStages: ApprenticeStage[];
   apprenticeStageLabel: string;
+  /** Local labels for the inclusive, self-declared trade-status model. */
+  tradeStatuses: Record<TradeStatus, TradeStatusDefinition>;
+  trainedViaPlaceholder: string;
   trades: string[];
   legal: { privacyLaw: string; regulator: string; privacyHook: string };
   copy: {

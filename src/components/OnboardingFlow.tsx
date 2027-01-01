@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { GraduationCap, HardHat, Briefcase, ArrowRight, MapPin } from 'lucide-react';
-import { GeoLocation, TradeType, UserProfile } from '../types';
-import { getCountryPack, selectableCountryPacks, formatLocation, type CountryCode } from '../config/countries';
+import { GraduationCap, HardHat, Briefcase, ArrowRight, MapPin, Award, Wrench, Hammer, History } from 'lucide-react';
+import { GeoLocation, TradeStatus, TradeType, UserProfile } from '../types';
+import { getCountryPack, selectableCountryPacks, formatLocation, tradeStatusLabel, tradeStatusOptions, type CountryCode } from '../config/countries';
+import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
 import { useTheme } from '../context/ThemeContext';
 import { landingTabForUserType, OnboardingUserType } from '../services/onboarding';
 import { TabType } from './TabBar';
@@ -12,11 +13,15 @@ interface OnboardingFlowProps {
   onComplete: (updated: UserProfile, landingTab: TabType) => void;
 }
 
-const USER_TYPES: { id: OnboardingUserType; label: string; blurb: string; icon: React.ElementType }[] = [
-  { id: 'apprentice', label: "I'm an apprentice", blurb: 'Courses, CV & portfolio, jobs for your phase', icon: GraduationCap },
-  { id: 'tradesperson', label: "I'm a tradesperson", blurb: 'Feed, classifieds, work near you', icon: HardHat },
-  { id: 'employer', label: "I'm an employer / business", blurb: 'Post jobs and find site crews', icon: Briefcase },
-];
+const STATUS_ICONS: Record<TradeStatus, React.ElementType> = {
+  apprentice: GraduationCap,
+  qualified_tradesperson: Award,
+  experienced_tradesperson: HardHat,
+  self_taught_handyman: Wrench,
+  labourer_general_operative: Hammer,
+  retired_tradesperson: History,
+  employer_business: Briefcase,
+};
 
 /**
  * First-run setup for new accounts only. Every step is skippable; the goal
@@ -25,9 +30,7 @@ const USER_TYPES: { id: OnboardingUserType; label: string; blurb: string; icon: 
 export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete }) => {
   const { isDark } = useTheme();
   const [step, setStep] = useState(0);
-  const [userType, setUserType] = useState<OnboardingUserType>(
-    user.accountType === 'business' ? 'employer' : user.isApprentice ? 'apprentice' : 'tradesperson',
-  );
+  const [userType, setUserType] = useState<OnboardingUserType>(tradeStatusOf(user));
   const [trade, setTrade] = useState<TradeType>(user.trade);
   const [location, setLocation] = useState<GeoLocation>(user.location || getCountryPack(user.countryCode).locations[0]);
   const [phase, setPhase] = useState<number>(user.apprenticePhase || 1);
@@ -38,18 +41,18 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete
   const finish = (skipped = false) => {
     const updated: UserProfile = skipped
       ? { ...user, onboardingCompletedAt: new Date().toISOString() }
-      : {
-          ...user,
+      : applyTradeStatus(
+          {
+            ...user,
+            trade,
+            location,
+            apprenticePhase: userType === 'apprentice' ? phase : user.apprenticePhase,
+            countryCode,
+            onboardingCompletedAt: new Date().toISOString(),
+          },
           userType,
-          trade,
-          location,
-          accountType: userType === 'employer' ? 'business' : 'personal',
-          isApprentice: userType === 'apprentice',
-          apprenticePhase: userType === 'apprentice' ? phase : undefined,
-          countryCode,
-          onboardingCompletedAt: new Date().toISOString(),
-        };
-    onComplete(updated, landingTabForUserType(skipped ? user.userType : userType));
+        );
+    onComplete(updated, landingTabForUserType(skipped ? user : userType));
   };
 
   const card = isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200';
@@ -67,8 +70,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete
         </p>
 
         {step === 0 && (
-          <div className="mt-5 space-y-2" role="radiogroup" aria-label="User type">
-            {USER_TYPES.map(({ id, label, blurb, icon: Icon }) => (
+          <div className="mt-5 max-h-[52vh] space-y-2 overflow-y-auto pr-1" role="radiogroup" aria-label="Trade status">
+            {tradeStatusOptions(pack).map(({ id, label, description }) => {
+              const Icon = STATUS_ICONS[id];
+              return (
               <button
                 key={id}
                 type="button"
@@ -80,10 +85,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete
                 <Icon className="h-6 w-6 shrink-0 text-amber-500" aria-hidden />
                 <span>
                   <span className="block text-sm font-bold">{label}</span>
-                  <span className={`block text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>{blurb}</span>
+                  <span className={`block text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>{description}</span>
                 </span>
               </button>
-            ))}
+              );
+            })}
+            <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+              Every status gets the same feed, jobs, marketplace, CV and stolen-gear alerts. Tickets are optional add-ons.
+            </p>
           </div>
         )}
 
@@ -148,7 +157,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete
 
         {step === 2 && (
           <div className={`mt-5 space-y-2 rounded-2xl border p-4 text-sm ${isDark ? 'border-slate-700 bg-slate-800/60' : 'border-slate-200 bg-slate-50'}`}>
-            <p><strong>Home tab:</strong> {userType === 'employer' ? 'Jobs — post your first role' : userType === 'apprentice' ? 'Courses — training for your phase' : 'Feed — tradespeople near you'}</p>
+            <p><strong>Home tab:</strong> {userType === 'employer_business' ? 'Jobs — post your first role' : userType === 'apprentice' ? 'Courses — training for your phase' : 'Feed — tradespeople near you'}</p>
+            <p><strong>Status:</strong> {tradeStatusLabel(pack, userType)}</p>
             <p><strong>Trade:</strong> {trade}{userType === 'apprentice' ? ` · ${pack.apprenticeStages.find(s=>s.value===phase)?.label || phase}` : ''}</p>
             <p><strong>Area:</strong> {formatLocation(pack, location)} ({pack.name})</p>
             <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>You can change all of this later in your profile.</p>

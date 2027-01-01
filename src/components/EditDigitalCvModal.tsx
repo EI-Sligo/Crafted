@@ -4,6 +4,8 @@ import {
   AvailabilityStatus,
   CredentialRecord,
   GENERATION_APPRENTICESHIP_SECTORS,
+  ProfileTestimonial,
+  TradeStatus,
   TradeType,
   UserProfile,
   WorkHistoryItem,
@@ -12,7 +14,8 @@ import { storageService } from '../services/storage';
 import { supabaseService } from '../services/supabaseService';
 import { useTheme } from '../context/ThemeContext';
 import { useCountryPack } from '../context/CountryContext';
-import { credentialsForTrades } from '../config/countries';
+import { credentialsForTrades, tradeStatusOptions } from '../config/countries';
+import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
 import { AVAILABILITY_LABELS, contactPreferencesOf, normalizeProfileCv } from '../utils/cv';
 import { PickerSheet, PickerField, SelectedChips, tradePickerGroups } from './PickerSheet';
 
@@ -41,6 +44,13 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
   const initial = useMemo(() => normalizeProfileCv(user, pack), [user, pack]);
 
   const [headline, setHeadline] = useState(initial.headline || '');
+  const [tradeStatus, setTradeStatus] = useState<TradeStatus>(tradeStatusOf(initial));
+  const [yearsExperience, setYearsExperience] = useState<number>(initial.yearsExperience || 0);
+  const [trainedVia, setTrainedVia] = useState(initial.trainedVia || '');
+  const [testimonials, setTestimonials] = useState<ProfileTestimonial[]>(initial.testimonials || []);
+  const [newTestimonialName, setNewTestimonialName] = useState('');
+  const [newTestimonialContext, setNewTestimonialContext] = useState('');
+  const [newTestimonialQuote, setNewTestimonialQuote] = useState('');
   const [showTradePicker, setShowTradePicker] = useState(false);
   const [secondaryTrades, setSecondaryTrades] = useState<TradeType[]>(initial.secondaryTrades || []);
   const [availability, setAvailability] = useState<AvailabilityStatus>(initial.availability || 'not_specified');
@@ -63,7 +73,7 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
   const [newSummary, setNewSummary] = useState('');
 
   const catalogue = credentialsForTrades(pack, [user.trade, ...secondaryTrades]);
-  const isApprentice = Boolean(user.isApprentice || user.apprenticePhase);
+  const isApprentice = tradeStatus === 'apprentice';
 
   if (!isOpen) return null;
 
@@ -119,12 +129,26 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
     setNewSummary('');
   };
 
+  const handleAddTestimonial = () => {
+    if (!newTestimonialName.trim() || !newTestimonialQuote.trim()) return;
+    setTestimonials([
+      { id: `tm_${Date.now()}`, name: newTestimonialName.trim(), context: newTestimonialContext.trim() || undefined, quote: newTestimonialQuote.trim() },
+      ...testimonials,
+    ]);
+    setNewTestimonialName('');
+    setNewTestimonialContext('');
+    setNewTestimonialQuote('');
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const siteSafety = records.find((r) => r.credentialId === 'site_safety');
-    const updated: UserProfile = {
+    const updated: UserProfile = applyTradeStatus({
       ...user,
       headline: headline.trim() || undefined,
+      yearsExperience: Math.max(0, Number(yearsExperience) || 0),
+      trainedVia: trainedVia.trim() || undefined,
+      testimonials,
       secondaryTrades,
       availability,
       contactPreferences: prefs,
@@ -145,7 +169,7 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
       apprenticeEmployer: isApprentice ? apprenticeEmployer.trim() || undefined : user.apprenticeEmployer,
       apprenticeHours: isApprentice && apprenticeHours ? Math.max(0, parseInt(apprenticeHours, 10) || 0) : user.apprenticeHours,
       apprenticePhase: isApprentice ? apprenticePhase : user.apprenticePhase,
-    };
+    }, tradeStatus);
     storageService.updateCurrentUser(updated);
     supabaseService.upsertProfile(updated).catch(() => undefined);
     onSave(updated);
@@ -177,6 +201,27 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
               className={input}
             />
           </div>
+
+          <fieldset className={`p-3.5 rounded-2xl border space-y-3 ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+            <legend className="text-xs font-bold px-1">Trade status & experience</legend>
+            <div>
+              <label className={label} htmlFor="cv-trade-status">Trade status</label>
+              <select id="cv-trade-status" value={tradeStatus} onChange={(e) => setTradeStatus(e.target.value as TradeStatus)} className={input}>
+                {tradeStatusOptions(pack).map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}
+              </select>
+              <p className="mt-1 text-[11px] text-slate-400">{tradeStatusOptions(pack).find((status) => status.id === tradeStatus)?.description}. Status is self-declared and never limits what you can do on Crafted.</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className={label} htmlFor="cv-years">Years of experience</label>
+                <input id="cv-years" type="number" min="0" max="70" value={yearsExperience} onChange={(e) => setYearsExperience(Math.max(0, Number(e.target.value) || 0))} className={input} />
+              </div>
+              <div>
+                <label className={label} htmlFor="cv-trained-via">Trained via (optional)</label>
+                <input id="cv-trained-via" type="text" placeholder={pack.trainedViaPlaceholder} value={trainedVia} onChange={(e) => setTrainedVia(e.target.value)} className={input} />
+              </div>
+            </div>
+          </fieldset>
 
           <div>
             <span className={label}>Secondary trades (up to 3)</span>
@@ -242,9 +287,9 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
           </fieldset>
 
           <fieldset className={`p-3.5 rounded-2xl border space-y-2 ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
-            <legend className="text-xs font-bold px-1">Qualifications & tickets</legend>
+            <legend className="text-xs font-bold px-1">Qualifications & tickets (optional)</legend>
             <p className="text-[11px] text-slate-400">
-              Shown for {user.trade}{secondaryTrades.length ? ` + ${secondaryTrades.join(', ')}` : ''}. Add expiry dates so renewals don't catch you out.
+              Optional add-ons shown for {user.trade}{secondaryTrades.length ? ` + ${secondaryTrades.join(', ')}` : ''}. Leaving this blank never affects your CV completeness or access. Add expiry dates so renewals don't catch you out.
             </p>
             {catalogue.map((cred) => {
               const rec = records.find((r) => r.credentialId === cred.id);
@@ -333,6 +378,23 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
               </div>
             </fieldset>
           )}
+
+          <fieldset className={`p-3.5 rounded-2xl border space-y-2.5 ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+            <legend className="text-xs font-bold px-1">References & testimonials (optional)</legend>
+            <p className="text-[11px] text-slate-400">Add a customer, employer or colleague reference. Testimonials are self-declared and shown as such.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input type="text" placeholder="Name" value={newTestimonialName} onChange={(e) => setNewTestimonialName(e.target.value)} className={input} />
+              <input type="text" placeholder="Context (e.g. Homeowner, Sligo)" value={newTestimonialContext} onChange={(e) => setNewTestimonialContext(e.target.value)} className={input} />
+            </div>
+            <textarea rows={2} placeholder="What they said about your work…" value={newTestimonialQuote} onChange={(e) => setNewTestimonialQuote(e.target.value)} className={input} />
+            <button type="button" onClick={handleAddTestimonial} className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-1.5 rounded-xl text-xs transition cursor-pointer">Add testimonial</button>
+            {testimonials.map((item) => (
+              <div key={item.id} className={`p-3 rounded-xl border flex items-start justify-between gap-2 ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                <div><div className="font-bold text-xs">{item.name}{item.context ? ` · ${item.context}` : ''}</div><p className="text-xs text-slate-400">“{item.quote}”</p></div>
+                <button type="button" aria-label={`Remove testimonial from ${item.name}`} onClick={() => setTestimonials(testimonials.filter((t) => t.id !== item.id))} className="text-slate-400 hover:text-red-400 p-1 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+              </div>
+            ))}
+          </fieldset>
 
           <div>
             <label className={label} htmlFor="cv-link">External CV link (optional)</label>

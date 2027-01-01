@@ -2,7 +2,8 @@ import { IE_PACK } from './ie';
 import { GB_PACK } from './gb';
 import type { CountryCode, CountryPack, CredentialDefinition } from './types';
 
-export type { CountryCode, CountryPack, CredentialId, CredentialDefinition } from './types';
+export type { CountryCode, CountryPack, CredentialId, CredentialDefinition, TradeStatusDefinition } from './types';
+import { TRADE_STATUSES, type TradeStatus } from '../../types';
 export { IE_PACK, GB_PACK };
 
 export const COUNTRY_PACKS: Record<CountryCode, CountryPack> = { IE: IE_PACK, GB: GB_PACK };
@@ -83,4 +84,20 @@ export function credentialsForTrades(pack: CountryPack, trades: string[]): Crede
 export function apprenticeStageLabel(pack: CountryPack, value?: number): string {
   if (!value) return '';
   return pack.apprenticeStages.find((s) => s.value === value)?.label ?? `${pack.apprenticeStageLabel} ${value}`;
+}
+
+export function tradeStatusDefinition(pack: CountryPack, status: TradeStatus) {
+  return pack.tradeStatuses[status];
+}
+
+export function tradeStatusLabel(pack: CountryPack, status: TradeStatus): string {
+  return pack.tradeStatuses[status]?.label ?? status;
+}
+
+export function tradeStatusShortLabel(pack: CountryPack, status: TradeStatus): string {
+  return pack.tradeStatuses[status]?.shortLabel ?? status;
+}
+
+export function tradeStatusOptions(pack: CountryPack): { id: TradeStatus; label: string; shortLabel: string; description: string }[] {
+  return TRADE_STATUSES.map((id) => ({ id, ...pack.tradeStatuses[id] }));
 }

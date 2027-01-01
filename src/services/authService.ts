@@ -1,4 +1,5 @@
-import { GeoLocation, TradeType, UserProfile } from '../types';
+import { GeoLocation, TradeStatus, TradeType, UserProfile } from '../types';
+import { applyTradeStatus, deriveTradeStatus, isTradeStatus } from '../utils/tradeStatus';
 import { storageService } from './storage';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import { supabaseService } from './supabaseService';
@@ -130,18 +131,21 @@ export const authService = {
               location: (data.user.user_metadata?.location as GeoLocation) || IRISH_LOCATIONS[0],
               followingUserIds: [],
               followersCount: 0,
-              bio: data.user.user_metadata?.bio || 'Qualified Irish tradesperson active on site.',
+              bio: data.user.user_metadata?.bio || 'Tradesperson active on site.',
               yearsExperience: Number(data.user.user_metadata?.yearsExperience || 0),
               certifications: [],
               portfolio: [],
               workHistory: [],
               skills: [],
+              tradeStatus: isTradeStatus(data.user.user_metadata?.tradeStatus) ? data.user.user_metadata.tradeStatus : undefined,
+              trainedVia: data.user.user_metadata?.trainedVia || undefined,
               isApprentice: Boolean(data.user.user_metadata?.isApprentice),
               apprenticePhase: data.user.user_metadata?.apprenticePhase,
               solasId: data.user.user_metadata?.solasId,
               userType: data.user.user_metadata?.userType,
               countryCode: (data.user.user_metadata?.countryCode as UserProfile['countryCode']) || 'IE',
             };
+            profile = applyTradeStatus(profile, deriveTradeStatus(profile));
             // Profile created from registration metadata (e.g. after email
             // confirmation): first-run onboarding still applies.
             if (data.user.user_metadata?.onboardingPending) markOnboardingPending(userId);
@@ -224,6 +228,8 @@ export const authService = {
       phone: string;
       location: GeoLocation;
       userType?: UserProfile['userType'];
+      tradeStatus?: TradeStatus;
+      trainedVia?: string;
       apprenticePhase?: number;
       yearsExperience?: number;
       countryCode?: UserProfile['countryCode'];
@@ -232,19 +238,27 @@ export const authService = {
   ): Promise<UserProfile> {
     const activeMode = mode || storageService.getAppMode();
     storageService.setAppMode(activeMode);
-    const isApprentice = data.userType ? data.userType === 'apprentice' : data.accountType !== 'business' && data.trade.includes('Apprentice');
+    const tradeStatus = deriveTradeStatus({
+      tradeStatus: data.tradeStatus,
+      accountType: data.accountType,
+      userType: data.userType,
+      trade: data.trade,
+      yearsExperience: data.yearsExperience,
+    });
+    const isApprentice = tradeStatus === 'apprentice';
     const userId = `usr_${Date.now()}`;
     const newUser: UserProfile = {
       id: userId,
       name: data.name,
       handle: `@${data.name.toLowerCase().replace(/\s+/g, '_')}`,
       trade: data.trade,
+      tradeStatus,
+      trainedVia: data.trainedVia,
+      testimonials: [],
       isApprentice,
       apprenticePhase: isApprentice ? (data.apprenticePhase || 1) : undefined,
       avatar: '',
-      bio: `${data.name} - Verified ${
-        data.accountType === 'business' ? 'Business Enterprise' : 'Irish Tradesperson'
-      } specializing in ${data.trade}.`,
+      bio: `${data.name} — ${data.trade}.`,
       phone: data.phone || '',
       email: data.email,
       location: data.location,
@@ -256,18 +270,18 @@ export const authService = {
           : 0,
       hasSafePass: false,
       safePassExpiry: '',
-      solasId: isApprentice ? `APP-IE-${Math.floor(100000 + Math.random() * 900000)}` : undefined,
+      solasId: undefined, // never fabricate an apprentice registration ID
       hasCifBadge: false, // granted only after verification
       portfolio: [],
       workHistory: [],
       certifications: [],
-      accountType: data.accountType,
-      businessCategory: data.businessCategory,
+      accountType: tradeStatus === 'employer_business' ? 'business' : 'personal',
+      businessCategory: tradeStatus === 'employer_business' ? data.businessCategory || 'contractor_employer' : undefined,
       businessTier: 'standard',
       premiumTier: 'none', // paid tiers come from Stripe webhook entitlements only
       followingUserIds: [],
       followersCount: 0,
-      userType: data.userType || (data.accountType === 'business' ? 'employer' : isApprentice ? 'apprentice' : 'tradesperson'),
+      userType: tradeStatus === 'employer_business' ? 'employer' : isApprentice ? 'apprentice' : 'tradesperson',
       countryCode: data.countryCode || (data.location?.countryCode as UserProfile['countryCode']) || 'IE',
     };
 
@@ -293,6 +307,9 @@ export const authService = {
             county: data.location?.county || 'Dublin',
             location: data.location,
             isApprentice,
+            tradeStatus: newUser.tradeStatus,
+            trainedVia: newUser.trainedVia,
+            yearsExperience: newUser.yearsExperience,
             userType: newUser.userType,
             apprenticePhase: newUser.apprenticePhase,
             countryCode: newUser.countryCode,

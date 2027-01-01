@@ -24,6 +24,7 @@ import { storageService } from '../services/storage';
 import { APP_CONFIG } from '../config/appConfig';
 import { useCountryPack } from '../context/CountryContext';
 import { formatDistance } from '../config/countries';
+import { tradeStatusOf } from '../utils/tradeStatus';
 
 interface NavbarProps {
   currentUser: UserProfile;
@@ -83,12 +84,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [selectedRegion, setSelectedRegion] = useState<'ALL' | 'IE' | 'UK' | 'EU' | 'US' | 'AU'>('ALL');
   const { isDark, toggleTheme } = useTheme();
 
-  const isCompany = currentUser.accountType === 'business' || Boolean(currentUser.businessCategory);
-  const isApprentice = !isCompany && (
-    currentUser.isApprentice === true ||
-    currentUser.trade.includes('Apprentice') ||
-    (currentUser.isApprentice !== false && currentUser.apprenticePhase !== undefined && currentUser.apprenticePhase > 0)
-  );
+  const isApprentice = tradeStatusOf(currentUser) === 'apprentice';
 
   // Initialize interactive notifications (only mock in demo mode, empty in live mode)
   const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
@@ -110,7 +106,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {
               id: 'notif_2',
               title: 'Complete Your CV',
-              desc: 'Add your qualifications, tickets and work photos so employers can find you.',
+              desc: 'Add your experience, skills, work photos and references so employers can find you.',
               time: '1 hour ago',
               isRead: false,
               type: 'cv' as const,

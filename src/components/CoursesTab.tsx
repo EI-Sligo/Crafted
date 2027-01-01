@@ -115,7 +115,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
         providerId: currentUser.id,
         providerName: currentUser.name,
         providerAvatar: currentUser.avatar || 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=300&q=80',
-        providerType: currentUser.trainingProviderCategory === 'government_nonprofit' ? 'Government Agency' : 'Verified Training Provider',
+        providerType: currentUser.trainingProviderCategory === 'government_nonprofit' ? 'Government Agency' : 'Training Provider',
         title: formTitle.trim(),
         category: formCategory,
         description: formDesc.trim(),
@@ -220,7 +220,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
             {[
               { id: 'all', label: 'All Courses' },
               { id: 'free', label: 'Free / State Funded' },
-              { id: 'paid', label: 'Paid / Certified' },
+              { id: 'paid', label: 'Paid courses' },
             ].map((p) => (
               <button
                 key={p.id}

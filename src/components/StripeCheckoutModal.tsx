@@ -129,7 +129,7 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
                     : item.type === 'subscription'
                     ? 'Monthly Contractor Subscription'
                     : item.type === 'job'
-                    ? 'Verified Trade Job Placement'
+                    ? 'Trade Job Placement'
                     : 'Immediate Incident Broadcast'}
                 </div>
               </div>
