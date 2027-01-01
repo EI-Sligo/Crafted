@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   AlertTriangle,
   X,
@@ -14,7 +14,11 @@ import {
   Camera,
 } from 'lucide-react';
 import { StolenGearAlert, GeoLocation, UserProfile, STOLEN_GEAR_TIERS } from '../types';
-import { storageService, compressImageFile } from '../services/storage';
+import { storageService } from '../services/storage';
+import { supabaseService } from '../services/supabaseService';
+import { uploadImageFile } from '../services/mediaUpload';
+import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
+import { LoadMoreButton } from './LoadMoreButton';
 import { calculateHaversineDistanceKm } from '../utils/calculations';
 import { IRISH_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
@@ -52,7 +56,9 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  const [alerts, setAlerts] = useState<StolenGearAlert[]>(storageService.getStolenAlerts());
+  const [alerts, setAlerts] = useState<StolenGearAlert[]>(storageService.getStolenAlerts({ limit: DEFAULT_PAGE_SIZE, offset: 0 }));
+  const [hasMoreAlerts, setHasMoreAlerts] = useState(false);
+  const [isLoadingMoreAlerts, setIsLoadingMoreAlerts] = useState(false);
   const [showBroadcastForm, setShowBroadcastForm] = useState(isReportingMode);
   const [selectedAlert, setSelectedAlert] = useState<StolenGearAlert | null>(null);
   const [sightingConfirmedId, setSightingConfirmedId] = useState<string | null>(null);
@@ -73,10 +79,43 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
   const [selectedTier, setSelectedTier] = useState<'local' | 'regional' | 'national'>('local');
   const [isCompressing, setIsCompressing] = useState(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    let isMounted = true;
+    supabaseService
+      .getStolenAlertsPage({ limit: DEFAULT_PAGE_SIZE, offset: 0 })
+      .then((page) => {
+        if (isMounted) {
+          setAlerts(page.items);
+          setHasMoreAlerts(page.hasMore);
+        }
+      })
+      .catch((err) => console.warn('Failed to fetch stolen alerts:', err));
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const refreshAlerts = () => {
-    setAlerts(storageService.getStolenAlerts());
+    const firstPage = storageService.getStolenAlerts({ limit: DEFAULT_PAGE_SIZE, offset: 0 });
+    setAlerts(firstPage);
+    setHasMoreAlerts(firstPage.length >= DEFAULT_PAGE_SIZE);
+  };
+
+  const loadMoreAlerts = async () => {
+    if (isLoadingMoreAlerts || !hasMoreAlerts) return;
+    setIsLoadingMoreAlerts(true);
+    try {
+      const page = await supabaseService.getStolenAlertsPage({ limit: DEFAULT_PAGE_SIZE, offset: alerts.length });
+      setAlerts((prev) => appendPage(prev, page.items));
+      setHasMoreAlerts(page.hasMore);
+    } catch (e) {
+      console.error('Failed to load more stolen alerts:', e);
+    } finally {
+      setIsLoadingMoreAlerts(false);
+    }
   };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -84,42 +123,49 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
     if (!files || files.length === 0) return;
     setIsCompressing(true);
     try {
-      const compressed = await compressImageFile(files[0], 1000, 0.75);
-      setFormImages([compressed]);
-    } catch (err) {
+      const uploaded = await uploadImageFile(files[0]);
+      setFormImages([uploaded.url]);
+    } catch (err: any) {
       console.error(err);
+      alert(err?.message || 'Photo upload failed. Please try again.');
     } finally {
       setIsCompressing(false);
     }
   };
 
-  const handleBroadcastAlert = (e: React.FormEvent) => {
+  const handleBroadcastAlert = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim() || !formSerial.trim()) return;
 
     const chosenLoc = IRISH_LOCATIONS.find((l) => l.town === formTown) || currentLocation;
     const tierData = STOLEN_GEAR_TIERS.find((t) => t.id === selectedTier) || STOLEN_GEAR_TIERS[0];
 
-    storageService.createStolenAlert({
-      reporterId: currentUser.id,
-      reporterName: currentUser.name,
-      reporterPhone: currentUser.phone,
-      reporterTrade: currentUser.trade,
-      itemTitle: formTitle.trim(),
-      category: formCategory,
-      serialNumbers: formSerial.trim(),
-      distinguishingMarks: formMarks.trim(),
-      theftLocation: chosenLoc,
-      stolenDate: 'Today',
-      stolenTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      rewardOffered: formReward.trim(),
-      images:
-        formImages.length > 0
-          ? formImages
-          : ['https://images.unsplash.com/photo-1504148455328-c376907d081c?auto=format&fit=crop&w=600&q=80'],
-      urgency: 'CRITICAL',
-      tier: selectedTier,
-    });
+    try {
+      await supabaseService.createStolenAlert({
+        reporterId: currentUser.id,
+        reporterName: currentUser.name,
+        reporterPhone: currentUser.phone,
+        reporterTrade: currentUser.trade,
+        itemTitle: formTitle.trim(),
+        category: formCategory,
+        serialNumbers: formSerial.trim(),
+        distinguishingMarks: formMarks.trim(),
+        theftLocation: chosenLoc,
+        stolenDate: 'Today',
+        stolenTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        rewardOffered: formReward.trim(),
+        images:
+          formImages.length > 0
+            ? formImages
+            : ['https://images.unsplash.com/photo-1504148455328-c376907d081c?auto=format&fit=crop&w=600&q=80'],
+        urgency: 'CRITICAL',
+        tier: selectedTier,
+      });
+    } catch (err: any) {
+      console.error('Failed to broadcast stolen alert:', err);
+      alert(err?.message || 'Could not broadcast the alert. Please check your connection and try again.');
+      return;
+    }
 
     if (onTriggerStripeCheckout) {
       onTriggerStripeCheckout({
@@ -591,6 +637,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                 </div>
               );
             })}
+            <LoadMoreButton hasMore={hasMoreAlerts} loading={isLoadingMoreAlerts} onClick={loadMoreAlerts} label="Load more alerts" />
           </div>
         </div>
       </div>

@@ -67,11 +67,15 @@ export async function shareContent(content: ShareContent): Promise<'shared' | 'c
 }
 
 /**
- * Take/pick a photo with the native camera. Returns a data URL, or null on
- * web / cancellation — callers should fall back to an <input type="file">.
+ * Take/pick a photo with the native camera and upload it via the media
+ * upload service. Returns the stored URL (a local data URL only in the
+ * offline demo edition), or null on web / cancellation — callers should
+ * fall back to an <input type="file">. Upload failures throw so callers
+ * can surface them instead of silently saving base64.
  */
 export async function takePhoto(): Promise<string | null> {
   if (!isNativeApp()) return null;
+  let dataUrl: string | undefined;
   try {
     const { Camera, CameraResultType, CameraSource } = await import('@capacitor/camera');
     const photo = await Camera.getPhoto({
@@ -80,8 +84,14 @@ export async function takePhoto(): Promise<string | null> {
       resultType: CameraResultType.DataUrl,
       source: CameraSource.Prompt, // camera or photo library
     });
-    return photo.dataUrl ?? null;
+    dataUrl = photo.dataUrl;
   } catch {
     return null; // user cancelled or permission denied
   }
+  if (!dataUrl) return null;
+  const blob = await (await fetch(dataUrl)).blob();
+  const file = new File([blob], `photo-${Date.now()}.jpg`, { type: blob.type || 'image/jpeg' });
+  const { uploadImageFile } = await import('./mediaUpload');
+  const uploaded = await uploadImageFile(file);
+  return uploaded.url;
 }

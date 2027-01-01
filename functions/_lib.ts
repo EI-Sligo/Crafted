@@ -1,0 +1,63 @@
+// Pure helpers for the Cloudflare Pages Functions API (unit-tested).
+export interface CatalogueProduct { name: string; amountCents: number; mode: 'payment'|'subscription'; type: 'boost'|'subscription'|'job'|'stolen'; premiumTier?: string; businessTier?: string; boostTier?: string; boostDays?: number; }
+// Server-side price catalogue: client sends only productId.
+export const PRICE_CATALOGUE: Record<string, CatalogueProduct> = {
+  stolen_tier_1: { name: 'Stolen Gear — Local Radar (50km)', amountCents: 199, mode: 'payment', type: 'stolen' },
+  stolen_tier_2: { name: 'Stolen Gear — Regional Alert (150km)', amountCents: 499, mode: 'payment', type: 'stolen' },
+  stolen_tier_3: { name: 'Stolen Gear — National Red Alert', amountCents: 999, mode: 'payment', type: 'stolen' },
+  job_tier_1: { name: 'Job Listing — Basic Site Listing', amountCents: 99, mode: 'payment', type: 'job' },
+  job_tier_2: { name: 'Job Listing — Priority Trade Hiring', amountCents: 299, mode: 'payment', type: 'job' },
+  job_tier_3: { name: 'Job Listing — Contractor Pro Blast', amountCents: 599, mode: 'payment', type: 'job' },
+  class_tier_1: { name: 'Classified — Standard', amountCents: 99, mode: 'payment', type: 'boost', boostTier: 'boosted', boostDays: 30 },
+  class_tier_2: { name: 'Classified — Boosted Listing', amountCents: 299, mode: 'payment', type: 'boost', boostTier: 'boosted', boostDays: 7 },
+  class_tier_3: { name: 'Classified — Premium Showcase', amountCents: 499, mode: 'payment', type: 'boost', boostTier: 'premium', boostDays: 14 },
+  ad_tier_1: { name: 'Single Feed Ad Campaign', amountCents: 2999, mode: 'payment', type: 'job' },
+  ad_tier_2: { name: 'National Contractor / Tool Blast', amountCents: 7999, mode: 'payment', type: 'job' },
+  bus_tier_2: { name: 'Employer Pro Subscription', amountCents: 1999, mode: 'subscription', type: 'subscription', premiumTier: 'master_contractor', businessTier: 'employer_pro' },
+  bus_tier_3: { name: 'Tool & Material Manufacturer Showcase', amountCents: 4999, mode: 'subscription', type: 'subscription', premiumTier: 'master_contractor', businessTier: 'manufacturer_showcase' },
+  apprentice_sponsor: { name: 'Apprentice Sponsor Tier Subscription', amountCents: 2900, mode: 'subscription', type: 'subscription', premiumTier: 'apprentice_sponsor' },
+  master_contractor: { name: 'Master Contractor Tier Subscription', amountCents: 7900, mode: 'subscription', type: 'subscription', premiumTier: 'master_contractor', businessTier: 'employer_pro' },
+};
+export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 15 * 1024 * 1024;
+const IMAGE_TYPES: Record<string,string> = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' };
+const VIDEO_TYPES: Record<string,string> = { 'video/mp4':'mp4', 'video/webm':'webm' };
+export function validateUpload(contentType: string, size: number): { ok: true; ext: string; kind: 'image'|'video' } | { ok: false; error: string } {
+  if (IMAGE_TYPES[contentType]) {
+    if (size > MAX_IMAGE_BYTES) return { ok: false, error: 'Image exceeds 2MB after compression. Please choose a smaller photo.' };
+    return { ok: true, ext: IMAGE_TYPES[contentType], kind: 'image' };
+  }
+  if (VIDEO_TYPES[contentType]) {
+    if (size > MAX_VIDEO_BYTES) return { ok: false, error: 'Video exceeds 15MB. Please choose a shorter or compressed clip.' };
+    return { ok: true, ext: VIDEO_TYPES[contentType], kind: 'video' };
+  }
+  return { ok: false, error: 'Unsupported file type. Use JPEG/PNG/WebP images or MP4/WebM video.' };
+}
+export function isDataUrl(v: unknown): boolean { return typeof v === 'string' && v.startsWith('data:'); }
+// Best-effort in-memory rate limiter (per isolate). Cloudflare WAF rules can
+// enforce globally; this caps abuse/cost from a single client meanwhile.
+export function rateLimit(map: Map<string,{count:number;reset:number}>, key: string, limit: number, windowMs: number, now = Date.now()): boolean {
+  const rec = map.get(key);
+  if (!rec || now > rec.reset) { map.set(key, { count: 1, reset: now + windowMs }); return true; }
+  rec.count++;
+  return rec.count <= limit;
+}
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0; for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+export async function verifyStripeSignature(payload: string, header: string, secret: string, toleranceSec = 300, nowSec = Math.floor(Date.now()/1000)): Promise<boolean> {
+  const parts = Object.fromEntries(header.split(',').map(p => { const i = p.indexOf('='); return [p.slice(0,i), p.slice(i+1)]; }));
+  const t = Number(parts.t); const v1 = parts.v1;
+  if (!t || !v1 || Math.abs(nowSec - t) > toleranceSec) return false;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${t}.${payload}`));
+  const hex = [...new Uint8Array(sig)].map(b => b.toString(16).padStart(2,'0')).join('');
+  return timingSafeEqual(hex, v1);
+}
+export function formEncode(obj: Record<string, string|number|undefined>): string {
+  const p = new URLSearchParams();
+  for (const [k,v] of Object.entries(obj)) if (v !== undefined) p.set(k, String(v));
+  return p.toString();
+}

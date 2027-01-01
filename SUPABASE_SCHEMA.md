@@ -1210,3 +1210,38 @@ Credential records are self-declared (`credential_records` jsonb:
 ids and labels come from `src/config/countries/` (IE: Safe Pass, RGII,
 F-Gas, CSCS categories, IPAF, CIF, SOLAS, …). No verification flow exists
 yet — `verified` must only ever be set server-side when one is built.
+
+## 11. Infrastructure: push tokens, pagination indexes, media bucket (PR #7)
+
+Run after §8/§10. Media files live in Cloudflare R2 (preferred) or the
+Supabase Storage bucket `media` (fallback); database rows store URLs only,
+never base64 data URLs. Migrate legacy rows with
+`scripts/migrateBase64Images.mjs` (dry-run first).
+
+```sql
+create table if not exists public.push_tokens (
+  token text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  platform text not null default 'web',
+  updated_at timestamptz not null default now()
+);
+alter table public.push_tokens enable row level security;
+-- No client policies: tokens are written/read only by the API (service role).
+
+create index if not exists idx_posts_created_at on public.posts (created_at desc);
+create index if not exists idx_jobs_created_at on public.jobs (created_at desc);
+create index if not exists idx_marketplace_created_at on public.marketplace_items (created_at desc);
+create index if not exists idx_courses_created_at on public.courses (created_at desc);
+create index if not exists idx_stolen_created_at on public.stolen_gear_alerts (created_at desc);
+create index if not exists idx_messages_conversation_created on public.messages (conversation_id, created_at desc);
+create index if not exists idx_profiles_trade on public.profiles (trade);
+
+insert into storage.buckets (id, name, public) values ('media','media',true)
+on conflict (id) do nothing;
+drop policy if exists "Users upload own media" on storage.objects;
+create policy "Users upload own media" on storage.objects for insert
+  with check (bucket_id = 'media' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Public read media" on storage.objects;
+create policy "Public read media" on storage.objects for select
+  using (bucket_id = 'media');
+```

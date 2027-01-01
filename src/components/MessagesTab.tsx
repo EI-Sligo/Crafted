@@ -14,6 +14,8 @@ import {
 import { Conversation, ChatMessage, UserProfile } from '../types';
 import { storageService } from '../services/storage';
 import { supabaseService } from '../services/supabaseService';
+import { appendPage, prependPage, DEFAULT_PAGE_SIZE, MESSAGES_PAGE_SIZE } from '../utils/pagination';
+import { LoadMoreButton } from './LoadMoreButton';
 import { useTheme } from '../context/ThemeContext';
 import { EmptyState, InviteButton } from './EmptyState';
 import { useCountryPack } from '../context/CountryContext';
@@ -71,16 +73,66 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [candidatePeople, setCandidatePeople] = useState<UserProfile[]>([]);
   const [isLoadingCandidates, setIsLoadingCandidates] = useState(false);
+  const [hasMoreCandidates, setHasMoreCandidates] = useState(false);
+  const [isLoadingMoreCandidates, setIsLoadingMoreCandidates] = useState(false);
+  const [candidateOffset, setCandidateOffset] = useState(0);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState(false);
+  const [messagesOffset, setMessagesOffset] = useState(0);
 
   const fetchPeopleForChat = async (query = '') => {
     setIsLoadingCandidates(true);
     try {
-      const results = await supabaseService.searchProfiles(query);
-      setCandidatePeople(results.filter((p) => p.id !== currentUser.id));
+      const page = await supabaseService.searchProfilesPage(query, { limit: DEFAULT_PAGE_SIZE, offset: 0 });
+      setCandidatePeople(page.items.filter((p) => p.id !== currentUser.id));
+      setHasMoreCandidates(page.hasMore);
+      setCandidateOffset(page.nextOffset);
     } catch {
-      setCandidatePeople(storageService.getUsers().filter((p) => p.id !== currentUser.id));
+      setCandidatePeople(
+        storageService.getUsers({ limit: DEFAULT_PAGE_SIZE, offset: 0 }).filter((p) => p.id !== currentUser.id)
+      );
+      setHasMoreCandidates(false);
+      setCandidateOffset(0);
     } finally {
       setIsLoadingCandidates(false);
+    }
+  };
+
+  const loadMoreCandidates = async () => {
+    if (isLoadingMoreCandidates || !hasMoreCandidates) return;
+    setIsLoadingMoreCandidates(true);
+    try {
+      const page = await supabaseService.searchProfilesPage(chatSearchQuery, {
+        limit: DEFAULT_PAGE_SIZE,
+        offset: candidateOffset,
+      });
+      setCandidatePeople((prev) =>
+        appendPage(prev, page.items.filter((p) => p.id !== currentUser.id))
+      );
+      setHasMoreCandidates(page.hasMore);
+      setCandidateOffset(page.nextOffset);
+    } catch (e) {
+      console.error('Failed to load more people:', e);
+    } finally {
+      setIsLoadingMoreCandidates(false);
+    }
+  };
+
+  const loadOlderMessages = async () => {
+    if (!selectedConvId || isLoadingOlderMessages || !hasMoreMessages) return;
+    setIsLoadingOlderMessages(true);
+    try {
+      const page = await supabaseService.getMessagesPage(selectedConvId, {
+        limit: MESSAGES_PAGE_SIZE,
+        offset: messagesOffset,
+      });
+      setMessages((prev) => prependPage(prev, page.items));
+      setHasMoreMessages(page.hasMore);
+      setMessagesOffset(page.nextOffset);
+    } catch (e) {
+      console.error('Failed to load older messages:', e);
+    } finally {
+      setIsLoadingOlderMessages(false);
     }
   };
 
@@ -101,12 +153,30 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
   }, [initialConversationId]);
 
   useEffect(() => {
-    if (selectedConvId) {
-      setMessages(storageService.getMessages(selectedConvId));
-      setTimeout(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      }, 100);
-    }
+    if (!selectedConvId) return;
+    let isMounted = true;
+    // Latest page (50) first; older messages load on demand.
+    supabaseService
+      .getMessagesPage(selectedConvId, { limit: MESSAGES_PAGE_SIZE, offset: 0 })
+      .then((page) => {
+        if (!isMounted) return;
+        setMessages(page.items);
+        setHasMoreMessages(page.hasMore);
+        setMessagesOffset(page.nextOffset);
+        setTimeout(() => {
+          messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        }, 100);
+      })
+      .catch(() => {
+        if (isMounted) {
+          setMessages(storageService.getMessages(selectedConvId, { limit: MESSAGES_PAGE_SIZE, offset: 0 }));
+          setHasMoreMessages(false);
+          setMessagesOffset(0);
+        }
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [selectedConvId]);
 
   const refreshConvList = () => {
@@ -125,9 +195,9 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
     const text = (textToSend || inputText).trim();
     if (!text || !selectedConvId) return;
 
-    storageService.sendMessage(selectedConvId, currentUser.id, text);
+    const sent = storageService.sendMessage(selectedConvId, currentUser.id, text);
     setInputText('');
-    setMessages(storageService.getMessages(selectedConvId));
+    setMessages((prev) => appendPage(prev, [sent]));
     refreshConvList();
 
     setTimeout(() => {
@@ -144,8 +214,8 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
           'Thanks for reaching out! Yes, still available and in top nick.',
         ];
         const randomReply = peerReplies[Math.floor(Math.random() * peerReplies.length)];
-        storageService.sendMessage(selectedConvId, otherUserId, randomReply);
-        setMessages(storageService.getMessages(selectedConvId));
+        const reply = storageService.sendMessage(selectedConvId, otherUserId, randomReply);
+        setMessages((prev) => appendPage(prev, [reply]));
         refreshConvList();
         setTimeout(() => {
           messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -313,6 +383,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                   </div>
                 )}
 
+                <LoadMoreButton hasMore={hasMoreMessages} loading={isLoadingOlderMessages} onClick={loadOlderMessages} label="Load older messages" />
                 {messages.map((msg) => {
                   const isMe = msg.senderId === currentUser.id;
                   return (
@@ -496,6 +567,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                   </button>
                 ))
               )}
+              <LoadMoreButton hasMore={hasMoreCandidates} loading={isLoadingMoreCandidates} onClick={loadMoreCandidates} label="Load more tradespeople" />
             </div>
           </div>
         </div>
