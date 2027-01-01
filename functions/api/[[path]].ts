@@ -748,6 +748,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       // Offers: promo code (server-validated) takes precedence; otherwise
       // founding discount auto-applies to business/provider subscriptions.
       let offerNote = '';
+      try {
       const promoCode = typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase().slice(0, 40) : '';
       if (promoCode) {
         const rows = await sbRows(env, `promo_codes?code=eq.${encodeURIComponent(promoCode)}&select=*&limit=1`);
@@ -791,6 +792,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
           }
         }
       }
+      } catch (e: any) { return json({ error: `Offer failed: ${e?.message || 'unknown'}` }, 502); }
       let session: any;
       try { session = await stripeApi(env, 'checkout/sessions', params); }
       catch (e: any) { return json({ error: `Stripe checkout failed: ${e?.message || 'unknown'}` }, 502); }
