@@ -37,3 +37,8 @@ export function foundingBannerText(f: FoundingOffer | null | undefined): string 
   }
   return `${name} — ${f.percent}% off for ${f.months} months. ${f.left} of ${f.places} places left, applied automatically at checkout.`;
 }
+
+export interface BenefitPackage { slug: string; name: string; description: string; credit_type: string; quantity: number; period: string; duration_months: number; applies_to: string[]; active: boolean; }
+export async function fetchBenefitPackages(): Promise<BenefitPackage[]> {
+  try { const r = await fetch('/api/offers', { cache: 'no-store' }); if (!r.ok) return []; const d = await r.json(); return Array.isArray(d?.benefitPackages) ? d.benefitPackages : []; } catch { return []; }
+}

@@ -69,12 +69,28 @@ export function validateTrackedBenefits(input: any): { ok: true; rows: any[] } |
 async function fetchPlanBenefits(env: Env): Promise<any[]> {
   return (await sbRows(env, 'plan_benefits?select=product_id,benefit_type,quantity,period,sort_order&order=product_id.asc,sort_order.asc')) || [];
 }
+async function fetchBenefitPackages(env: Env): Promise<any[]> {
+  return (await sbRows(env, 'benefit_packages?select=*&order=created_at.asc')) || [];
+}
 async function grantSubscriptionCredits(env: Env, userId: string, productId: string, periodEnd?: number) {
-  // Admin-editable rules win; hardcoded defaults only if table empty/missing.
-  let rules = (await fetchPlanBenefits(env)).filter(r => r.product_id === productId && ['job_basic','ad_standard','class_boost'].includes(r.benefit_type) && r.quantity > 0);
-  if (!rules.length && CREDIT_GRANTS[productId]) rules = [{ benefit_type: CREDIT_GRANTS[productId].type, quantity: CREDIT_GRANTS[productId].amount, period: 'month' }];
   const expires = periodEnd ? new Date(periodEnd * 1000) : new Date(Date.now() + 32 * 86400000);
   const period = expires.toISOString().slice(0, 10);
+  // Benefit packages: every active package applying to this plan grants; amounts sum per credit type.
+  const pkgs = (await fetchBenefitPackages(env)).filter(x => x.active && Array.isArray(x.applies_to) && x.applies_to.includes(productId) && ['job_basic','ad_standard','class_boost'].includes(x.credit_type) && x.quantity > 0);
+  if (pkgs.length) {
+    const sums: Record<string, number> = {};
+    for (const x of pkgs) {
+      if (x.duration_months > 0) {
+        const first = await sbRows(env, `credit_ledger?select=created_at&user_id=eq.${userId}&credit_type=eq.${x.credit_type}&reason=eq.grant:subscription&order=created_at.asc&limit=1`);
+        if (first?.[0] && Date.now() - Date.parse(first[0].created_at) > x.duration_months * 30.44 * 86400000) continue;
+      }
+      sums[x.credit_type] = (sums[x.credit_type] || 0) + x.quantity;
+    }
+    for (const [type, amount] of Object.entries(sums)) await rpc(env, 'grant_credits', { p_user: userId, p_type: type, p_amount: amount, p_period: period, p_expires: expires.toISOString(), p_source: 'subscription' });
+    return;
+  }
+  let rules = (await fetchPlanBenefits(env)).filter(r => r.product_id === productId && ['job_basic','ad_standard','class_boost'].includes(r.benefit_type) && r.quantity > 0);
+  if (!rules.length && CREDIT_GRANTS[productId]) rules = [{ benefit_type: CREDIT_GRANTS[productId].type, quantity: CREDIT_GRANTS[productId].amount, period: 'month' }];
   for (const g of rules) await rpc(env, 'grant_credits', { p_user: userId, p_type: g.benefit_type, p_amount: g.quantity, p_period: period, p_expires: expires.toISOString(), p_source: 'subscription' });
 }
 async function applyEntitlement(env: Env, metadata: Record<string,string>, status: string, refs: { sessionId?: string; subscriptionId?: string; customerId?: string; periodEnd?: number }) {
@@ -562,7 +578,7 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
     const promos = (await sbRows(env, 'promo_codes?select=*&order=created_at.desc&limit=100')) || [];
     const { plans, freeBoost } = await offerPlans(env);
     const founding = plans.find((x: any) => x.isFounding) || plans[0];
-    return json({ founding, plans, freeBoost, promos });
+    return json({ founding, plans, freeBoost, promos, benefitPackages: await fetchBenefitPackages(env) });
   }
   if (sub === 'offers' && method === 'PUT') {
     // Back-compat: founding fields + free-boost toggle, saved separately in UI.
@@ -624,6 +640,32 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
     await audit(env, user.id, 'offer_plan.deactivate', { slug });
     const { plans, freeBoost } = await offerPlans(env);
     return json({ success: true, plans, freeBoost });
+  }
+  if (sub === 'benefit-packages' && method === 'GET') return json({ packages: await fetchBenefitPackages(env) });
+  if (sub === 'benefit-packages' && (method === 'POST' || method === 'PUT')) {
+    const body = await readJson(req);
+    const name = String(body.name || '').trim().slice(0, 80);
+    if (!name) return json({ error: 'Give the benefit package a name' }, 400);
+    const slug = String(body.slug || name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    const creditType = BENEFIT_TYPES.includes(body.credit_type) ? body.credit_type : 'none';
+    const appliesTo = Array.isArray(body.applies_to) ? body.applies_to.filter((x: string) => OFFER_PRODUCTS.includes(x)) : [];
+    if (!appliesTo.length) return json({ error: 'Pick at least one plan/user type who gets this package' }, 400);
+    const row = { slug, name, description: String(body.description || '').trim().slice(0, 280), credit_type: creditType,
+      quantity: Math.min(1000, Math.max(0, Math.trunc(Number(body.quantity) || 0))),
+      period: body.period === 'once' ? 'once' : 'month',
+      duration_months: Math.min(120, Math.max(0, Math.trunc(Number(body.duration_months) || 0))),
+      applies_to: appliesTo, active: body.active !== false, updated_at: new Date().toISOString() };
+    const rows = await sbRows(env, 'benefit_packages?on_conflict=slug', { method: 'POST', body: JSON.stringify(row) });
+    if (!rows) return json({ error: 'Could not save benefit package. Has supabase/benefit-packages.sql been run?' }, 500);
+    await audit(env, user.id, 'benefit_package.save', row);
+    return json({ success: true, packages: await fetchBenefitPackages(env) });
+  }
+  if (sub === 'benefit-packages' && method === 'DELETE') {
+    const slug = String(url.searchParams.get('slug') || '');
+    const rows = await sbRows(env, `benefit_packages?slug=eq.${encodeURIComponent(slug)}`, { method: 'DELETE' });
+    if (!rows?.length) return json({ error: 'Benefit package not found' }, 404);
+    await audit(env, user.id, 'benefit_package.delete', { slug });
+    return json({ success: true, packages: await fetchBenefitPackages(env) });
   }
   if (sub === 'promos' && method === 'POST') {
     const body = await readJson(req);
@@ -744,7 +786,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
     if ((path === 'offers' || path === 'offers/') && req.method === 'GET') {
       let founding: any = { slug: 'founding', name: 'Founding Members', bannerText: '', appliesTo: FOUNDING_PRODUCTS, enabled: true, percent: 50, months: 12, places: 100, claimed: 0, left: 100, freeBoost: false };
       try { if (env.SUPABASE_SERVICE_ROLE_KEY) founding = (await activeOffer(env)) || { ...founding, enabled: false }; } catch { /* defaults */ }
-      return json({ founding, activeOffer: founding });
+      const benefitPackages = env.SUPABASE_SERVICE_ROLE_KEY ? (await fetchBenefitPackages(env)).filter((x:any)=>x.active) : []; return json({ founding, activeOffer: founding, benefitPackages });
     }
     if ((path === 'settings' || path === 'settings/') && req.method === 'GET') {
       // Whitelist only the safe public flags; never return the raw

@@ -197,13 +197,16 @@ export async function getPublicSettings(): Promise<AdminSettings> {
 
 export interface OfferPlan { id?: string | null; slug: string; name: string; bannerText: string; percent: number; months: number; places: number; claimed: number; left: number; appliesTo: string[]; enabled: boolean; autoApply: boolean; isFounding: boolean; freeBoost?: boolean; }
 export type FoundingState = OfferPlan & { freeBoost: boolean };
+export interface BenefitPackage { slug: string; name: string; description: string; credit_type: string; quantity: number; period: string; duration_months: number; applies_to: string[]; active: boolean; }
 export interface PromoCode { code: string; percent_off: number | null; free_month: boolean; max_uses: number | null; uses: number; expires_at: string | null; active: boolean; }
 
 export const adminService = {
-  getOffers(): Promise<{ founding: FoundingState; plans: OfferPlan[]; freeBoost: boolean; promos: PromoCode[] }> { return adminRequest('/api/admin/offers'); },
+  getOffers(): Promise<{ founding: FoundingState; plans: OfferPlan[]; freeBoost: boolean; promos: PromoCode[]; benefitPackages?: BenefitPackage[] }> { return adminRequest('/api/admin/offers'); },
   updateOffers(body: Record<string, unknown>): Promise<{ founding: FoundingState; plans: OfferPlan[]; freeBoost: boolean }> { return adminRequest('/api/admin/offers', { method: 'PUT', body }); },
   saveOfferPlan(body: Record<string, unknown>): Promise<{ plans: OfferPlan[]; freeBoost: boolean }> { return adminRequest('/api/admin/offer-plans', { method: 'POST', body }); },
   deactivateOfferPlan(slug: string): Promise<{ plans: OfferPlan[]; freeBoost: boolean }> { return adminRequest(`/api/admin/offer-plans?slug=${encodeURIComponent(slug)}`, { method: 'DELETE' }); },
+  saveBenefitPackage(body: Record<string, unknown>): Promise<{ packages: BenefitPackage[] }> { return adminRequest('/api/admin/benefit-packages', { method: 'POST', body }); },
+  deleteBenefitPackage(slug: string): Promise<{ packages: BenefitPackage[] }> { return adminRequest(`/api/admin/benefit-packages?slug=${encodeURIComponent(slug)}`, { method: 'DELETE' }); },
   createPromo(body: Record<string, unknown>): Promise<unknown> { return adminRequest('/api/admin/promos', { method: 'POST', body }); },
   deactivatePromo(code: string): Promise<unknown> { return adminRequest(`/api/admin/promos?code=${encodeURIComponent(code)}`, { method: 'DELETE' }); },
   adjustCredits(userId: string, creditType: string, delta: number): Promise<{ left: number }> {

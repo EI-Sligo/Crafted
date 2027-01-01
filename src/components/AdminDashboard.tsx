@@ -268,6 +268,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
   const [offers, setOffers] = useState<any>(null);
   const [promoDraft, setPromoDraft] = useState({ code: '', percent_off: '50', free_month: false, max_uses: '', expires_at: '' });
   const [newPlan, setNewPlan] = useState({ name: '', banner_text: '', percent: '25', months: '6', places: '50' });
+  const [newPkg, setNewPkg] = useState({ name: '', description: '', credit_type: 'job_basic', quantity: '1', period: 'month', duration_months: '0', applies_to: ['bus_tier_2'] as string[] });
 
   // Audit
   const [audit, setAudit] = useState<AdminAuditEntry[] | null>(null);
@@ -1416,6 +1417,68 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     {pr.active && <button type="button" className={btn} onClick={async () => { await adminService.deactivatePromo(pr.code); setOffers(await adminService.getOffers()); }}>Deactivate</button>}</li>
                   ))}
                 </ul>
+              </div>
+
+              <div className={card}>
+                <h3 className="text-sm font-black">4 · Benefit packages</h3>
+                <p className={`text-xs mt-1 ${muted}`}>Included extras for subscribers — e.g. free job postings. Create a package, pick <strong>who gets it</strong> (plans), how many, how often and for how long. <strong>Several packages can apply at once and their credits add up.</strong> Granted automatically when a subscription pays/renews.</p>
+                {(offers.benefitPackages || []).map((pkg: any) => (
+                  <div key={pkg.slug} className={`mt-4 rounded-xl border p-3 ${isDark ? 'border-slate-700' : 'border-slate-200'}`}>
+                    <div className="flex items-center gap-2 flex-wrap"><strong className="text-sm">{pkg.name}</strong>
+                      <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${pkg.active ? 'bg-emerald-500/15 text-emerald-500' : 'bg-slate-500/15 text-slate-400'}`}>{pkg.active ? 'ON' : 'OFF'}</span>
+                      <span className={`text-xs ${muted}`}>{pkg.quantity} × {String(pkg.credit_type).replace(/_/g,' ')} / {pkg.period}{pkg.duration_months ? ` for ${pkg.duration_months} months` : ''}</span></div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Package name</span><input defaultValue={pkg.name} id={`pkg-${pkg.slug}-name`} className={input} /></label>
+                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Description shown to users</span><input defaultValue={pkg.description || ''} id={`pkg-${pkg.slug}-desc`} className={input} /></label>
+                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Benefit type</span>
+                        <select defaultValue={pkg.credit_type} id={`pkg-${pkg.slug}-type`} className={`${inputBase} w-full min-h-[48px]`}>
+                          <option value="job_basic">Free Basic job postings</option><option value="ad_standard">Free Standard feed ads</option>
+                          <option value="class_boost">Free classified boosts</option><option value="course_unlimited">Unlimited course listings</option>
+                          <option value="badge">Badge only</option><option value="none">None</option></select></label>
+                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Quantity</span><input type="number" defaultValue={pkg.quantity} id={`pkg-${pkg.slug}-qty`} className={input} /></label>
+                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>How often</span>
+                        <select defaultValue={pkg.period} id={`pkg-${pkg.slug}-period`} className={`${inputBase} w-full min-h-[48px]`}><option value="month">Per month</option><option value="once">Once</option></select></label>
+                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Duration (months, 0 = while subscribed)</span><input type="number" defaultValue={pkg.duration_months} id={`pkg-${pkg.slug}-dur`} className={input} /></label>
+                    </div>
+                    <p className={`text-[11px] font-bold uppercase mt-3 mb-1 ${muted}`}>Who gets it</p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-2">{OFFER_PRODUCT_OPTIONS.map((o) => (
+                      <label key={o.id} className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" id={`pkg-${pkg.slug}-applies-${o.id}`} defaultChecked={(pkg.applies_to || []).includes(o.id)} className="w-5 h-5" /> {o.label}</label>))}</div>
+                    <label className="flex items-center gap-2 text-xs font-bold mt-3"><input type="checkbox" id={`pkg-${pkg.slug}-active`} defaultChecked={pkg.active} className="w-5 h-5" /> Package on</label>
+                    <div className="flex gap-2 mt-3 flex-wrap">
+                      <button type="button" className={primaryBtn} onClick={async () => { const v=(id:string)=>document.getElementById(id) as HTMLInputElement;
+                        try { const r=await adminService.saveBenefitPackage({ slug:pkg.slug, name:v(`pkg-${pkg.slug}-name`).value, description:v(`pkg-${pkg.slug}-desc`).value,
+                          credit_type:v(`pkg-${pkg.slug}-type`).value, quantity:Number(v(`pkg-${pkg.slug}-qty`).value), period:v(`pkg-${pkg.slug}-period`).value,
+                          duration_months:Number(v(`pkg-${pkg.slug}-dur`).value), applies_to:OFFER_PRODUCT_OPTIONS.filter(o=>v(`pkg-${pkg.slug}-applies-${o.id}`).checked).map(o=>o.id),
+                          active:v(`pkg-${pkg.slug}-active`).checked }); setOffers({...offers,benefitPackages:r.packages}); setNotice(`${pkg.name} saved.`); } catch(e){ setSettingsError(errMessage(e)); } }}>Save package</button>
+                      <button type="button" className={btn} onClick={async () => { try { const r=await adminService.deleteBenefitPackage(pkg.slug); setOffers({...offers,benefitPackages:r.packages}); setNotice(`${pkg.name} deleted.`); } catch(e){ setSettingsError(errMessage(e)); } }}>Delete</button>
+                    </div>
+                  </div>
+                ))}
+                <div className={`mt-4 rounded-xl border border-dashed p-3 ${isDark ? 'border-slate-700' : 'border-slate-300'}`}>
+                  <h4 className="text-xs font-black">Create a benefit package</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Package name</span><input value={newPkg.name} onChange={e=>setNewPkg({...newPkg,name:e.target.value})} placeholder="e.g. Launch job credits" className={input} /></label>
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Description shown to users</span><input value={newPkg.description} onChange={e=>setNewPkg({...newPkg,description:e.target.value})} placeholder="e.g. 2 extra free job postings every month" className={input} /></label>
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Benefit type</span>
+                      <select value={newPkg.credit_type} onChange={e=>setNewPkg({...newPkg,credit_type:e.target.value})} className={`${inputBase} w-full min-h-[48px]`}>
+                        <option value="job_basic">Free Basic job postings</option><option value="ad_standard">Free Standard feed ads</option>
+                        <option value="class_boost">Free classified boosts</option><option value="course_unlimited">Unlimited course listings</option>
+                        <option value="badge">Badge only</option><option value="none">None</option></select></label>
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Quantity</span><input type="number" value={newPkg.quantity} onChange={e=>setNewPkg({...newPkg,quantity:e.target.value})} className={input} /></label>
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>How often</span>
+                      <select value={newPkg.period} onChange={e=>setNewPkg({...newPkg,period:e.target.value})} className={`${inputBase} w-full min-h-[48px]`}><option value="month">Per month</option><option value="once">Once</option></select></label>
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Duration (months, 0 = while subscribed)</span><input type="number" value={newPkg.duration_months} onChange={e=>setNewPkg({...newPkg,duration_months:e.target.value})} className={input} /></label>
+                  </div>
+                  <p className={`text-[11px] font-bold uppercase mt-3 mb-1 ${muted}`}>Who gets it</p>
+                  <div className="flex flex-wrap gap-x-4 gap-y-2">{OFFER_PRODUCT_OPTIONS.map((o) => (
+                    <label key={o.id} className="flex items-center gap-2 text-xs font-bold"><input type="checkbox" checked={newPkg.applies_to.includes(o.id)} className="w-5 h-5"
+                      onChange={e=>setNewPkg({...newPkg,applies_to:e.target.checked?[...newPkg.applies_to,o.id]:newPkg.applies_to.filter(x=>x!==o.id)})} /> {o.label}</label>))}</div>
+                  <button type="button" className={`${primaryBtn} mt-3`} disabled={!newPkg.name.trim() || !newPkg.applies_to.length} onClick={async () => {
+                    try { const r=await adminService.saveBenefitPackage({ name:newPkg.name, description:newPkg.description, credit_type:newPkg.credit_type,
+                      quantity:Number(newPkg.quantity), period:newPkg.period, duration_months:Number(newPkg.duration_months), applies_to:newPkg.applies_to, active:true });
+                      setOffers({...offers,benefitPackages:r.packages}); setNewPkg({name:'',description:'',credit_type:'job_basic',quantity:'1',period:'month',duration_months:'0',applies_to:['bus_tier_2']});
+                      setNotice('Benefit package created and ON.'); } catch(e){ setSettingsError(errMessage(e)); } }}>Create package</button>
+                </div>
               </div>
               </>)}
               <div className="rounded-2xl border border-red-500/50 bg-red-500/5 p-4 sm:p-5">
