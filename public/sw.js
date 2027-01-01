@@ -12,8 +12,7 @@ const PRECACHE = [
   scope,
   `${scope}offline.html`,
   `${scope}manifest.webmanifest`,
-  `${scope}icons/icon-192.png`,
-  `${scope}icons/icon-512.png`,
+  `${scope}icons/icon.svg`,
 ];
 
 self.addEventListener('install', (event) => {
