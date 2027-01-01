@@ -12,6 +12,7 @@ import {
   Flame,
   ShieldCheck,
   Zap,
+  Pencil,
 } from 'lucide-react';
 import { MarketplaceItem, UserProfile, GeoLocation, CLASSIFIEDS_TIERS } from '../types';
 import { APP_CONFIG } from '../config/appConfig';
@@ -66,6 +67,8 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [selectedItemDetail, setSelectedItemDetail] = useState<MarketplaceItem | null>(null);
+  const [editingItem, setEditingItem] = useState<MarketplaceItem | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   // New item form state
   const [formTitle, setFormTitle] = useState('');
@@ -207,9 +210,61 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
     }
   };
 
+  const openCreateModal = () => {
+    setEditingItem(null);
+    setFormTitle('');
+    setFormDesc('');
+    setFormPrice(150);
+    setFormCategory('Power Tools');
+    setFormCondition('Good Working Order');
+    setFormImages([]);
+    setFormTierIndex(0);
+    setShowCreateModal(true);
+  };
+
+  const openEditModal = (item: MarketplaceItem) => {
+    setEditingItem(item);
+    setSelectedItemDetail(null);
+    setFormTitle(item.title);
+    setFormDesc(item.description);
+    setFormPrice(item.price);
+    setFormCategory(item.category);
+    setFormCondition(item.condition);
+    setFormImages(item.images || []);
+    setShowCreateModal(true);
+  };
+
   const handleCreateListing = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formTitle.trim() || formPrice <= 0) return;
+    if (!formTitle.trim() || !formDesc.trim() || formPrice <= 0) return;
+
+    if (editingItem) {
+      // Edit only: placement tier/status/boost/expiry are untouched and
+      // no payment is triggered.
+      setIsSaving(true);
+      try {
+        await supabaseService.editMarketplaceItem(editingItem.id, {
+          title: formTitle.trim(),
+          description: formDesc.trim(),
+          price: formPrice,
+          category: formCategory,
+          condition: formCondition,
+          images: formImages.length > 0 ? formImages : editingItem.images,
+        });
+        setItems((prev) => prev.map((i) => (i.id === editingItem.id
+          ? { ...i, title: formTitle.trim(), description: formDesc.trim(), price: formPrice, category: formCategory, condition: formCondition, images: formImages.length > 0 ? formImages : i.images }
+          : i)));
+        setEditingItem(null);
+        setShowCreateModal(false);
+        refreshItems();
+      } catch (err: any) {
+        console.error('Failed to edit marketplace item:', err);
+        alert(`Could not save changes: ${err.message || 'Please check connection'}`);
+      } finally {
+        setIsSaving(false);
+      }
+      return;
+    }
 
     const chosenTier = CLASSIFIEDS_TIERS[formTierIndex];
     const isBoosted = formTierIndex > 0;
@@ -299,7 +354,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
 
           <div className="pt-1">
             <button
-              onClick={() => setShowCreateModal(true)}
+              onClick={openCreateModal}
               className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-1.5 shadow-lg"
             >
               <Plus className="w-4 h-4" />
@@ -374,7 +429,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
             ? 'Got a spare drill, ladder or van gear gathering dust? List the first item — local trades are the best buyers.'
             : 'Try clearing the price cap or category to see more gear near you.'}
           actionLabel="List a tool"
-          onAction={() => setShowCreateModal(true)}
+          onAction={openCreateModal}
           secondaryLabel="Clear filters"
           onSecondary={() => { setSelectedCategory('All'); setSearchQuery(''); setMaxPrice(''); }}
           inviteUser={currentUser}
@@ -505,6 +560,13 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                             </button>
                           )}
                           <button
+                            onClick={() => openEditModal(item)}
+                            className={`${isDark ? 'bg-slate-800 hover:bg-amber-500/20 text-slate-300 border-slate-700' : 'bg-slate-100 hover:bg-amber-100 text-slate-700 border-slate-200'} hover:text-amber-600 text-xs font-bold py-1.5 px-3 rounded-xl border transition flex items-center space-x-1 cursor-pointer min-h-[44px]`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>Edit</span>
+                          </button>
+                          <button
                             onClick={() => {
                               storageService.deleteMarketplaceItem(item.id);
                               refreshItems();
@@ -581,6 +643,15 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   <div className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>{selectedItemDetail.sellerName}</div>
                   <div className={isDark ? 'text-slate-400' : 'text-slate-500'}>{selectedItemDetail.sellerTrade}</div>
                 </div>
+                {selectedItemDetail.sellerId === currentUser.id && (
+                  <button
+                    onClick={() => openEditModal(selectedItemDetail)}
+                    className="bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black px-4 py-2.5 rounded-xl transition flex items-center space-x-1.5 cursor-pointer min-h-[44px]"
+                  >
+                    <Pencil className="w-4 h-4" />
+                    <span>Edit listing</span>
+                  </button>
+                )}
                 {selectedItemDetail.sellerId !== currentUser.id && selectedItemDetail.status !== 'draft' && (
                   <button
                     onClick={() => { const it = selectedItemDetail; setSelectedItemDetail(null); handleMessageSeller(it); }}
@@ -602,10 +673,11 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
           <div className={`${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'} border rounded-2xl max-w-lg w-full p-5 shadow-2xl relative max-h-[90vh] overflow-y-auto`}>
             <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'} mb-4`}>
               <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'} flex items-center space-x-2`}>
-                <span>Post Gear or Vehicle on Classifieds</span>
+                <span>{editingItem ? 'Edit your classified' : 'Post Gear or Vehicle on Classifieds'}</span>
               </h3>
               <button
-                onClick={() => setShowCreateModal(false)}
+                onClick={() => { setShowCreateModal(false); setEditingItem(null); }}
+                aria-label="Close"
                 className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg"
               >
                 <X className="w-5 h-5" />
@@ -723,6 +795,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
               </div>
 
               {/* 3 TIERS of Pricing starting at {formatMoney(pack, 0.99)} */}
+              {!editingItem && (
               <div className="pt-2">
                 <label className="block text-xs font-bold text-amber-500 mb-1.5 uppercase tracking-wider">
                   Select Classified Placement Tier (From {formatMoney(pack, 0.99)})
@@ -767,21 +840,27 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   })}
                 </div>
               </div>
+              )}
+              {editingItem && (
+                <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  Editing is free — your placement, boost and expiry stay exactly as they are.
+                </p>
+              )}
 
               <div className={`flex items-center justify-end space-x-2 pt-2 border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
                 <button
                   type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-700 dark:hover:text-white"
+                  onClick={() => { setShowCreateModal(false); setEditingItem(null); }}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:text-slate-700 dark:hover:text-white min-h-[44px]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={!formTitle.trim() || isCompressing}
-                  className="bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md"
+                  disabled={!formTitle.trim() || !formDesc.trim() || formPrice <= 0 || isCompressing || isSaving}
+                  className="bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md min-h-[44px]"
                 >
-                  Proceed & Pay {formatMoney(pack, CLASSIFIEDS_TIERS[formTierIndex].priceEuros)}
+                  {editingItem ? (isSaving ? 'Saving…' : 'Save changes') : `Proceed & Pay ${formatMoney(pack, CLASSIFIEDS_TIERS[formTierIndex].priceEuros)}`}
                 </button>
               </div>
             </form>

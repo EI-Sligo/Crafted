@@ -684,7 +684,8 @@ export const storageService = {
     const jobs = this.getJobs();
     const idx = jobs.findIndex((j) => j.id === jobId);
     if (idx >= 0) {
-      jobs[idx] = { ...jobs[idx], ...updatedData };
+      const { status, tier, isFeatured, applicationsCount, employerId, id, createdAt, ...safe } = updatedData as any;
+      jobs[idx] = { ...jobs[idx], ...safe };
       localStorage.setItem(key, JSON.stringify(jobs));
       notifyStoreChange();
       return jobs[idx];
@@ -836,7 +837,8 @@ export const storageService = {
     const items = this.getMarketplaceItems();
     const idx = items.findIndex((i) => i.id === itemId);
     if (idx >= 0) {
-      items[idx] = { ...items[idx], ...updatedData };
+      const { status, tier, isBoosted, boostExpiresAt, sellerId, id, createdAt, ...safe } = updatedData as any;
+      items[idx] = { ...items[idx], ...safe };
       localStorage.setItem(key, JSON.stringify(items));
       notifyStoreChange();
       return items[idx];

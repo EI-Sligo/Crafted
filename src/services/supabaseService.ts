@@ -689,13 +689,18 @@ export const supabaseService = {
   },
 
   async editPost(postId: string, content: string): Promise<void> {
-    storageService.editPost(postId, content);
-    if (!isSupabaseConfigured()) return;
-    try {
-      await supabase.from('posts').update({ content }).eq('id', postId);
-    } catch (err) {
-      console.warn('[Supabase] Edit post sync note:', err);
+    if (!isSupabaseConfigured() || postId.startsWith('post_')) {
+      storageService.editPost(postId, content);
+      return;
     }
+    const { data, error } = await supabase
+      .from('posts')
+      .update({ content })
+      .eq('id', postId)
+      .select('id');
+    if (error) throw error;
+    if (!data?.length) throw new Error('Post could not be updated — it may not belong to your account.');
+    storageService.editPost(postId, content);
   },
 
   async toggleLikePost(postId: string): Promise<void> {
@@ -896,21 +901,55 @@ export const supabaseService = {
   },
 
   async editJob(jobId: string, updatedData: Partial<JobListing>): Promise<void> {
-    storageService.editJob(jobId, updatedData);
-    if (!isSupabaseConfigured()) return;
-    try {
-      await supabase
-        .from('jobs')
-        .update({
-          title: updatedData.title,
-          description: updatedData.description,
-          rate_text: updatedData.rateText,
-          rate_amount: updatedData.rateAmount,
-        })
-        .eq('id', jobId);
-    } catch (err) {
-      console.warn('[Supabase] Edit job sync note:', err);
+    // Whitelist editable fields only: status, tier, isFeatured,
+    // applicationsCount and employer identity are never client-editable
+    // (the DB trigger also preserves them on update).
+    const editable: Partial<JobListing> = {};
+    const fields = [
+      'title', 'jobType', 'trade', 'targetApprenticePhase', 'description',
+      'rateText', 'rateType', 'rateAmount', 'duration', 'employerCompany',
+      'location', 'hasSafePassRequired', 'requiredCredentialIds',
+    ] as const;
+    for (const f of fields) {
+      if (updatedData[f] !== undefined) (editable as any)[f] = updatedData[f];
     }
+    if (!isSupabaseConfigured() || jobId.startsWith('job_')) {
+      storageService.editJob(jobId, editable);
+      return;
+    }
+    const row: Record<string, any> = {};
+    if (editable.title !== undefined) row.title = editable.title;
+    if (editable.jobType !== undefined) row.job_type = editable.jobType;
+    if (editable.trade !== undefined) row.trade = editable.trade;
+    if ('targetApprenticePhase' in editable) row.target_apprentice_phase = editable.targetApprenticePhase || null;
+    if (editable.description !== undefined) row.description = editable.description;
+    if (editable.rateText !== undefined) row.rate_text = editable.rateText;
+    if (editable.rateType !== undefined) {
+      // DB check constraint uses fixed/price_work; app uses salary/piece-rate.
+      row.rate_type = editable.rateType === 'piece-rate' ? 'price_work'
+        : editable.rateType === 'salary' ? 'fixed' : editable.rateType;
+    }
+    if (editable.rateAmount !== undefined) row.rate_amount = editable.rateAmount;
+    if (editable.duration !== undefined) row.duration = editable.duration;
+    if (editable.employerCompany !== undefined) row.employer_company = editable.employerCompany || null;
+    if (editable.hasSafePassRequired !== undefined) row.has_safe_pass_required = Boolean(editable.hasSafePassRequired);
+    if (editable.requiredCredentialIds !== undefined) row.required_credential_ids = editable.requiredCredentialIds;
+    if (editable.location !== undefined) {
+      row.town = editable.location.town;
+      row.county = editable.location.county;
+      row.latitude = editable.location.latitude;
+      row.longitude = editable.location.longitude;
+    }
+    let { data, error } = await supabase.from('jobs').update(row).eq('id', jobId).select('id');
+    if (error && (error.message?.includes('required_credential_ids') || error.message?.includes('employer_company'))) {
+      const stripped = { ...row };
+      delete stripped.required_credential_ids;
+      delete stripped.employer_company;
+      ({ data, error } = await supabase.from('jobs').update(stripped).eq('id', jobId).select('id'));
+    }
+    if (error) throw error;
+    if (!data?.length) throw new Error('Job could not be updated — it may not belong to your account.');
+    storageService.editJob(jobId, editable);
   },
 
   // ==========================================
@@ -995,22 +1034,36 @@ export const supabaseService = {
 
   async editMarketplaceItem(itemId: string, updatedData: Partial<MarketplaceItem>): Promise<void> {
     if (updatedData.images !== undefined) assertLiveNoDataUrl(updatedData.images, 'marketplace images');
-    storageService.editMarketplaceItem(itemId, updatedData);
-    if (!isSupabaseConfigured()) return;
-    try {
-      await supabase
-        .from('marketplace_items')
-        .update({
-          title: updatedData.title,
-          description: updatedData.description,
-          price_euros: updatedData.price,
-          condition: updatedData.condition,
-          ...(updatedData.images !== undefined ? { images: updatedData.images } : {}),
-        })
-        .eq('id', itemId);
-    } catch (err) {
-      console.warn('[Supabase] Edit marketplace item sync note:', err);
+    // Whitelist editable fields only: status, tier, isBoosted,
+    // boostExpiresAt and seller identity are never client-editable
+    // (the DB trigger also preserves them on update).
+    const editable: Partial<MarketplaceItem> = {};
+    const fields = ['title', 'description', 'price', 'category', 'condition', 'images', 'location', 'isSold'] as const;
+    for (const f of fields) {
+      if (updatedData[f] !== undefined) (editable as any)[f] = updatedData[f];
     }
+    if (!isSupabaseConfigured() || itemId.startsWith('mkt_')) {
+      storageService.editMarketplaceItem(itemId, editable);
+      return;
+    }
+    const row: Record<string, any> = {};
+    if (editable.title !== undefined) row.title = editable.title;
+    if (editable.description !== undefined) row.description = editable.description;
+    if (editable.price !== undefined) row.price_euros = editable.price;
+    if (editable.category !== undefined) row.category = editable.category;
+    if (editable.condition !== undefined) row.condition = editable.condition;
+    if (editable.images !== undefined) row.images = editable.images;
+    if (editable.isSold !== undefined) row.is_sold = Boolean(editable.isSold);
+    if (editable.location !== undefined) {
+      row.town = editable.location.town;
+      row.county = editable.location.county;
+      row.latitude = editable.location.latitude;
+      row.longitude = editable.location.longitude;
+    }
+    const { data, error } = await supabase.from('marketplace_items').update(row).eq('id', itemId).select('id');
+    if (error) throw error;
+    if (!data?.length) throw new Error('Listing could not be updated — it may not belong to your account.');
+    storageService.editMarketplaceItem(itemId, editable);
   },
 
   // ==========================================
