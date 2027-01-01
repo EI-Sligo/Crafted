@@ -18,6 +18,7 @@
  */
 import { APP_CONFIG } from '../config/appConfig';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
+import { getFreshAccessToken } from './sessionToken';
 import {
   isDataUrl,
   assertNoDataUrl,
@@ -151,10 +152,12 @@ async function getSession(): Promise<{ accessToken: string; userId: string } | n
   if (!isSupabaseConfigured()) return null;
   try {
     const { data } = await supabase.auth.getSession();
-    if (data.session?.access_token && data.session.user?.id) {
-      return { accessToken: data.session.access_token, userId: data.session.user.id };
+    if (data.session?.user?.id) {
+      // Refresh near-expiry tokens; SessionExpiredError surfaces friendly.
+      return { accessToken: await getFreshAccessToken(), userId: data.session.user.id };
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.name === 'SessionExpiredError') throw err;
     console.warn('[mediaUpload] Could not read auth session:', err);
   }
   return null;

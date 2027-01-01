@@ -1227,10 +1227,11 @@ export const supabaseService = {
   },
 
   async deleteCourse(courseId: string): Promise<void> {
-    storageService.deleteCourse(courseId);
-    if (!isSupabaseConfigured()) return;
-    const { error } = await supabase.from('courses').delete().eq('id', courseId);
+    if (!isSupabaseConfigured()) { storageService.deleteCourse(courseId); return; }
+    const { data, error } = await supabase.from('courses').delete().eq('id', courseId).select('id');
     if (error) throw error;
+    if (!data?.length) throw new Error('Course not removed — it may not belong to your account.');
+    storageService.deleteCourse(courseId);
   },
 
   // ==========================================

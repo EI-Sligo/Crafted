@@ -111,7 +111,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
     }
 
     const user = await authUser(env, req);
-    if (!user) return json({ error: 'Missing or invalid Authorization: Bearer <supabase access token>' }, 401);
+    if (!user) return json({ error: 'Your session expired — sign in again.', code: 'session_expired' }, 401);
 
     if (path === 'uploads' && req.method === 'POST') {
       if (!env.MEDIA || !env.MEDIA_PUBLIC_BASE_URL) return json({ error: 'Media storage is not configured yet.', code: 'storage_not_configured' }, 501);

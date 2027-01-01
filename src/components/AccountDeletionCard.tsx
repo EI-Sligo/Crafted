@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Trash2, Loader2, FileText } from 'lucide-react';
 import { authService } from '../services/authService';
+import { freshAuthHeaders, throwIfSessionExpired } from '../services/sessionToken';
 import { APP_CONFIG } from '../config/appConfig';
 import { useCountryPack } from '../context/CountryContext';
 import { formatDistance } from '../config/countries';
@@ -32,13 +33,13 @@ export const AccountDeletionCard: React.FC<AccountDeletionCardProps> = ({ isDark
         onDeleted();
         return;
       }
-      const session = authService.getSession();
       const response = await fetch('/api/account', {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${session.token}` },
+        headers: await freshAuthHeaders(),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
+        throwIfSessionExpired(response.status, body.error);
         throw new Error(body.error || `Account deletion failed (${response.status})`);
       }
       await authService.logout();

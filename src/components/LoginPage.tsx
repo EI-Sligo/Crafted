@@ -46,7 +46,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [resetBusy, setResetBusy] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(() => {
+    try {
+      if (sessionStorage.getItem('crafted_session_expired')) {
+        sessionStorage.removeItem('crafted_session_expired');
+        return 'Your session expired — sign in again.';
+      }
+    } catch { /* ignore */ }
+    return null;
+  });
 
   // Registration state
   const [regName, setRegName] = useState('');
