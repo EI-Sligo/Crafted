@@ -17,7 +17,7 @@
 
 ## Declan's setup checklist
 1. Cloudflare Pages project: build `bun install --frozen-lockfile` + `bun run build`.
-2. Create R2 bucket `crafted-media`; bind as `MEDIA` (see wrangler.toml);
+2. Create R2 bucket `crafted-media` in the **EU jurisdiction** (`wrangler r2 bucket create crafted-media --jurisdiction=eu`); bind as `MEDIA` with `jurisdiction = "eu"` in wrangler.toml (without it, Pages looks in the default jurisdiction and deploy fails with "R2 bucket 'crafted-media' not found");
    enable public access via custom domain; set `MEDIA_PUBLIC_BASE_URL`.
 3. Pages secrets/vars: SUPABASE_URL, SUPABASE_ANON_KEY,
    SUPABASE_SERVICE_ROLE_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET,
