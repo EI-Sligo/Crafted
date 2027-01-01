@@ -780,6 +780,31 @@ export const storageService = {
     return item;
   },
 
+  /**
+   * After a live insert succeeds, the local copy must adopt the server id.
+   * Otherwise localStorage keeps a temp-id copy next to the synced server
+   * copy and both render (duplicate draft + public-looking card).
+   */
+  rekeyLocalMarketplaceItem(oldId: string, newId: string, status?: string): void {
+    const isLive = this.getAppMode() === 'live';
+    const key = isLive ? STORAGE_KEYS.LIVE_MARKETPLACE : STORAGE_KEYS.MARKETPLACE;
+    const items = this.getMarketplaceItems().filter((i) => i.id !== newId);
+    const idx = items.findIndex((i) => i.id === oldId);
+    if (idx >= 0) items[idx] = { ...items[idx], id: newId, ...(status ? { status: status as any } : {}) };
+    localStorage.setItem(key, JSON.stringify(items));
+    notifyStoreChange();
+  },
+
+  rekeyLocalJob(oldId: string, newId: string, status?: string): void {
+    const isLive = this.getAppMode() === 'live';
+    const key = isLive ? STORAGE_KEYS.LIVE_JOBS : STORAGE_KEYS.JOBS;
+    const jobs = this.getJobs().filter((j) => j.id !== newId);
+    const idx = jobs.findIndex((j) => j.id === oldId);
+    if (idx >= 0) jobs[idx] = { ...jobs[idx], id: newId, ...(status ? { status: status as any } : {}) };
+    localStorage.setItem(key, JSON.stringify(jobs));
+    notifyStoreChange();
+  },
+
   boostMarketplaceItem(itemId: string, tier: 'boosted' | 'premium' = 'boosted'): void {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_MARKETPLACE : STORAGE_KEYS.MARKETPLACE;

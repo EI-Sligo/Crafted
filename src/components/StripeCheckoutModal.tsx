@@ -124,8 +124,20 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
               <div>
                 <div className={`text-xs font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>{item.title}</div>
                 <div className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  {item.type === 'boost'
-                    ? '7-Day Top Placement Micro-transaction'
+                  {item.productId === 'class_tier_1'
+                    ? 'Standard Classified — 30 days active'
+                    : item.productId === 'class_tier_2'
+                    ? 'Boosted Listing — 7 days pinned'
+                    : item.productId === 'class_tier_3'
+                    ? 'Premium Showcase — 14 days pinned'
+                    : item.productId === 'job_tier_1'
+                    ? 'Basic Site Listing — 14 days active'
+                    : item.productId === 'job_tier_2'
+                    ? 'Priority Trade Hiring — 30 days active'
+                    : item.productId === 'job_tier_3'
+                    ? 'Contractor Pro Blast — 60 days active'
+                    : item.type === 'boost'
+                    ? 'Classified placement'
                     : item.type === 'subscription'
                     ? 'Monthly Contractor Subscription'
                     : item.type === 'job'
@@ -156,10 +168,13 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
               <span>
                 {isRedirecting
                   ? 'Connecting to Stripe Checkout...'
-                  : `Pay ${formatMoney(pack, item.priceEuros)} with Live Stripe Checkout`}
+                  : `Pay ${formatMoney(pack, item.priceEuros)} with Stripe Checkout`}
               </span>
               <ExternalLink className="w-3.5 h-3.5 opacity-80" />
             </button>
+            <p className={`text-[11px] text-center ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              Price includes VAT where applicable. Your listing activates once Stripe confirms payment.
+            </p>
 
             {APP_CONFIG.IS_DEMO && (<>
             <div className="flex items-center space-x-2 my-1">

@@ -53,8 +53,9 @@ export function validatePhone(pack: CountryPack, phone: string): boolean {
   return pack.phone.pattern.test(phone.replace(/[\s()-]/g, ''));
 }
 
-export function formatLocation(pack: CountryPack, loc: { town: string; county: string }): string {
-  return `${loc.town}, ${pack.regionPrefix}${loc.county}`;
+export function formatLocation(pack: CountryPack, loc?: { town?: string; county?: string } | null): string {
+  if (!loc?.town) return 'Location not set';
+  return loc.county ? `${loc.town}, ${pack.regionPrefix}${loc.county}` : loc.town;
 }
 
 export function credentialById(pack: CountryPack, id: string): CredentialDefinition | undefined {

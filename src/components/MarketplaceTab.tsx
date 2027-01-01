@@ -161,7 +161,24 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
     setTouchStartY(0);
   };
 
-  const filteredItems = items.filter((item) => {
+  // Dedupe local temp-id copies vs synced server copies of the same
+  // listing (created locally first, then inserted): keep the server-id /
+  // draft copy so a pre-payment listing never shows twice.
+  const dedupedItems = (() => {
+    const byKey = new Map<string, MarketplaceItem>();
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue;
+      const key = `${item.sellerId}|${(item.title || '').toLowerCase()}|${item.price}|${(item.description || '').toLowerCase()}`;
+      const existing = byKey.get(key);
+      if (!existing) { byKey.set(key, item); continue; }
+      const score = (i: MarketplaceItem) =>
+        (String(i.id).startsWith('mkt_') ? 0 : 2) + (i.status === 'draft' ? 1 : 0);
+      if (score(item) > score(existing)) byKey.set(key, item);
+    }
+    return [...byKey.values()];
+  })();
+
+  const filteredItems = dedupedItems.filter((item) => {
     if (item.status === 'draft' && item.sellerId !== currentUser.id) return false;
     if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
     if (maxPrice !== '' && item.price > Number(maxPrice)) return false;
@@ -352,8 +369,8 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
       {/* 2-Column Masonry Grid */}
       {filteredItems.length === 0 ? (
         <EmptyState
-          title={items.length === 0 ? 'No tools listed yet' : 'No classifieds match your criteria'}
-          description={items.length === 0
+          title={dedupedItems.length === 0 ? 'No tools listed yet' : 'No classifieds match your criteria'}
+          description={dedupedItems.length === 0
             ? 'Got a spare drill, ladder or van gear gathering dust? List the first item — local trades are the best buyers.'
             : 'Try clearing the price cap or category to see more gear near you.'}
           actionLabel="List a tool"
@@ -381,7 +398,12 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                 }`}
               >
                 {/* Image Container with Badges */}
-                <div className="relative aspect-video bg-black/60 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setSelectedItemDetail(item)}
+                  aria-label={`View details for ${item.title}`}
+                  className="relative aspect-video bg-black/60 overflow-hidden block w-full text-left cursor-pointer"
+                >
                   <img
                     src={item.images[0] || 'https://images.unsplash.com/photo-1581244277943-fe4a9c777189?auto=format&fit=crop&w=600&q=80'}
                     alt={item.title}
@@ -406,14 +428,18 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   <div className="absolute bottom-2.5 right-2.5 bg-slate-950/90 text-amber-400 font-black text-sm px-2.5 py-1 rounded-lg border border-amber-500/40 shadow-lg">
                     {formatMoney(pack, item.price, { decimals: 0 })}
                   </div>
-                </div>
+                </button>
 
                 {/* Content */}
                 <div className="p-3.5 flex-1 flex flex-col justify-between">
                   <div>
-                    <h3 className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'} text-sm line-clamp-1 mb-1`}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedItemDetail(item)}
+                      className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'} text-sm line-clamp-1 mb-1 text-left cursor-pointer hover:text-amber-500`}
+                    >
                       {item.title}
-                    </h3>
+                    </button>
                     {item.status === 'draft' && (
                       <span className="inline-block text-[10px] bg-red-500/15 text-red-500 border border-red-500/40 px-2 py-0.5 rounded-full font-black uppercase mb-1.5">
                         Draft — payment pending, not public
@@ -506,6 +532,69 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
         </div>
       )}
       <LoadMoreButton hasMore={hasMoreItems} loading={isLoadingMoreItems} onClick={loadMoreItems} label="Load more listings" />
+
+
+      {/* Modal: Classified detail */}
+      {selectedItemDetail && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label={selectedItemDetail.title}>
+          <div className={`${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'} border rounded-2xl max-w-lg w-full shadow-2xl relative max-h-[90vh] overflow-y-auto`}>
+            <div className="relative aspect-video bg-black/60 overflow-hidden rounded-t-2xl">
+              <img
+                src={selectedItemDetail.images?.[0] || 'https://images.unsplash.com/photo-1581244277943-fe4a9c777189?auto=format&fit=crop&w=600&q=80'}
+                alt={selectedItemDetail.title}
+                className="w-full h-full object-cover"
+              />
+              <button
+                onClick={() => setSelectedItemDetail(null)}
+                aria-label="Close listing details"
+                className="absolute top-2.5 right-2.5 bg-slate-950/80 text-white p-1.5 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <div className="absolute bottom-2.5 right-2.5 bg-slate-950/90 text-amber-400 font-black text-base px-3 py-1 rounded-lg border border-amber-500/40 shadow-lg">
+                {formatMoney(pack, selectedItemDetail.price, { decimals: 0 })}
+              </div>
+            </div>
+            <div className="p-5 space-y-3">
+              <h3 className={`text-base font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>{selectedItemDetail.title}</h3>
+              {selectedItemDetail.status === 'draft' && (
+                <span className="inline-block text-[10px] bg-red-500/15 text-red-500 border border-red-500/40 px-2 py-0.5 rounded-full font-black uppercase">
+                  Draft — payment pending, not public
+                </span>
+              )}
+              <div className={`flex flex-wrap gap-x-3 gap-y-1 text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                <span>{selectedItemDetail.category}</span>
+                <span>•</span>
+                <span>{selectedItemDetail.condition}</span>
+                <span>•</span>
+                <span className="flex items-center space-x-1">
+                  <MapPin className="w-3 h-3" />
+                  <span>{formatLocation(pack, selectedItemDetail.location)}</span>
+                </span>
+                {selectedItemDetail.createdAt && (<><span>•</span><span>{selectedItemDetail.createdAt}</span></>)}
+              </div>
+              <p className={`text-sm leading-relaxed whitespace-pre-wrap ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                {selectedItemDetail.description || 'No description provided.'}
+              </p>
+              <div className={`flex items-center justify-between pt-3 border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+                <div className="text-xs">
+                  <div className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>{selectedItemDetail.sellerName}</div>
+                  <div className={isDark ? 'text-slate-400' : 'text-slate-500'}>{selectedItemDetail.sellerTrade}</div>
+                </div>
+                {selectedItemDetail.sellerId !== currentUser.id && selectedItemDetail.status !== 'draft' && (
+                  <button
+                    onClick={() => { const it = selectedItemDetail; setSelectedItemDetail(null); handleMessageSeller(it); }}
+                    className="bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black px-4 py-2.5 rounded-xl transition flex items-center space-x-1.5 cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Message Seller</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal: Post New Classified Item */}
       {showCreateModal && (

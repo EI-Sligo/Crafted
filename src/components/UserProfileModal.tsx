@@ -111,7 +111,19 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const isMe = profileUser.id === currentUser.id;
   const isFollowing = storageService.isFollowing(profileUser.id);
 
-  const skills = profileUser.skills || [];
+  // Public-profile objects may carry partial/legacy shapes (skills as
+  // plain strings, missing arrays); normalize before rendering so a
+  // malformed profile can never crash the modal.
+  const safeName = profileUser.name || 'Tradesperson';
+  const skills = (Array.isArray(profileUser.skills) ? profileUser.skills : [])
+    .map((x: any) =>
+      typeof x === 'string'
+        ? { skill: x, endorserUserIds: [] as string[] }
+        : x && typeof x.skill === 'string'
+          ? { skill: x.skill, endorserUserIds: Array.isArray(x.endorserUserIds) ? x.endorserUserIds : [] }
+          : null
+    )
+    .filter(Boolean) as { skill: string; endorserUserIds: string[] }[];
   const tradeSuggestions = TRADE_SKILL_SUGGESTIONS[profileUser.trade] || [
     'Blueprint Reading',
     'Site Safety Compliance',
@@ -130,7 +142,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       setProfileUser(updated);
       const isNowEndorsed = updated.skills
         ?.find((s) => s.skill.toLowerCase() === skillName.toLowerCase())
-        ?.endorserUserIds.includes(currentUser.id);
+        ?.endorserUserIds?.includes(currentUser.id);
       setEndorseFeedback(
         isNowEndorsed
           ? `Endorsed ${skillName}!`
@@ -164,7 +176,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const handleToggleGroupMembership = (groupId: string) => {
     const grp = customGroups.find((g) => g.id === groupId);
     if (!grp) return;
-    if (grp.memberUserIds.includes(profileUser.id)) {
+    if ((grp.memberUserIds || []).includes(profileUser.id)) {
       storageService.removeUserFromCustomGroup(groupId, profileUser.id);
     } else {
       storageService.addUserToCustomGroup(groupId, profileUser.id);
@@ -332,7 +344,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             </div>
 
             <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'} leading-relaxed`}>
-              Trade skills endorsed by peers. Tap any chip to endorse {isMe ? 'your skills' : `${profileUser.name.split(' ')[0]}'s trade expertise`}.
+              Trade skills endorsed by peers. Tap any chip to endorse {isMe ? 'your skills' : `${safeName.split(' ')[0]}'s trade expertise`}.
             </p>
 
             {endorseFeedback && (
@@ -361,7 +373,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                       title={
                         isEndorsedByMe
                           ? `Endorsed by you + ${count - 1} peer(s). Tap to withdraw endorsement.`
-                          : `Tap to endorse ${profileUser.name.split(' ')[0]}'s skill in ${item.skill}`
+                          : `Tap to endorse ${safeName.split(' ')[0]}'s skill in ${item.skill}`
                       }
                       className={`group inline-flex items-center space-x-2 px-3 py-1.5 rounded-xl border text-xs transition cursor-pointer select-none ${
                         isEndorsedByMe
@@ -479,13 +491,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
               {/* Group Checkboxes */}
               <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                {customGroups.length === 0 ? (
+                {(customGroups || []).length === 0 ? (
                   <div className="text-xs text-slate-400 italic p-2">
                     No custom groups created yet. Click "New Group" above to create one.
                   </div>
                 ) : (
-                  customGroups.map((grp) => {
-                    const isMember = grp.memberUserIds.includes(user.id);
+                  (customGroups || []).map((grp) => {
+                    const isMember = (grp.memberUserIds || []).includes(user.id);
                     return (
                       <button
                         key={grp.id}

@@ -56,6 +56,44 @@ function isLiveMode(): boolean {
   return storageService.getAppMode() === 'live';
 }
 
+const DUBLIN_LAT = 53.3498;
+const DUBLIN_LNG = -6.2603;
+
+/**
+ * Resolve a row location defensively. Early signups stored the Dublin
+ * default coordinates alongside a non-Dublin town (the auth trigger never
+ * received latitude/longitude), which made e.g. a Sligo Town job read
+ * "178 km away" for a Sligo user. When the town is known and the stored
+ * coordinates are exactly the Dublin default, use the town's coordinates.
+ */
+function locationFromRow(row: any, townKey = 'town', countyKey = 'county') {
+  const town = row?.[townKey] || 'Dublin City';
+  const county = row?.[countyKey] || 'Dublin';
+  let latitude = Number(row?.latitude) || DUBLIN_LAT;
+  let longitude = Number(row?.longitude) || DUBLIN_LNG;
+  if (latitude === DUBLIN_LAT && longitude === DUBLIN_LNG && town !== 'Dublin City') {
+    const known = IRISH_LOCATIONS.find((l) => l.town === town);
+    if (known) { latitude = known.latitude; longitude = known.longitude; }
+  }
+  return { town, county, latitude, longitude };
+}
+
+const asStringArray = (v: any): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+const asObjectArray = (v: any): any[] =>
+  Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : [];
+/** Skills may be stored as plain strings or endorsement objects. */
+const normalizeSkills = (v: any) =>
+  (Array.isArray(v) ? v : [])
+    .map((x: any) =>
+      typeof x === 'string'
+        ? { skill: x, endorserUserIds: [] as string[] }
+        : x && typeof x === 'object' && typeof x.skill === 'string'
+          ? { skill: x.skill, endorserUserIds: asStringArray(x.endorserUserIds) }
+          : null
+    )
+    .filter(Boolean) as { skill: string; endorserUserIds: string[] }[];
+
 /**
  * Live guard: embedded base64 media must never reach a database row.
  * Throws a clear error so the caller can surface it; demo is untouched.
@@ -77,6 +115,7 @@ function stolenTierFromDb(tier?: string): StolenGearAlert['tier'] {
 }
 
 import { deriveTradeStatus, isTradeStatus, legacyUserTypeForStatus } from '../utils/tradeStatus';
+import { IRISH_LOCATIONS } from '../data/locations';
 
 /**
  * Helper to resolve the active authenticated Supabase user UUID,
@@ -116,9 +155,9 @@ export const supabaseMappers = {
         });
     return {
       id: row.id,
-      name: row.name,
-      handle: row.handle,
-      trade: row.trade,
+      name: row.name || 'Tradesperson',
+      handle: row.handle || '',
+      trade: row.trade || 'General Contractor',
       accountType: row.account_type === 'business' ? 'business' : 'personal',
       businessCategory: row.business_category || undefined,
       businessTier: row.business_tier || 'standard',
@@ -134,36 +173,33 @@ export const supabaseMappers = {
       avatar: row.avatar_url || '',
       bio: row.bio || '',
       location: {
-        town: row.town || 'Dublin City',
-        county: row.county || 'Dublin',
+        ...locationFromRow(row),
         country: row.country || undefined,
         countryCode: row.country_code || undefined,
-        latitude: Number(row.latitude) || 53.3498,
-        longitude: Number(row.longitude) || -6.2603,
       },
       hasCifBadge: Boolean(row.has_cif_badge),
       followersCount: row.followers_count || 0,
-      followingUserIds: Array.isArray(row.following_user_ids) ? row.following_user_ids : [],
+      followingUserIds: asStringArray(row.following_user_ids),
       phone: row.phone || '',
       email: row.email || '',
-      portfolio: Array.isArray(row.portfolio) ? row.portfolio : [],
-      workHistory: Array.isArray(row.work_history) ? row.work_history : [],
-      skills: Array.isArray(row.skills) ? row.skills : [],
+      portfolio: asObjectArray(row.portfolio),
+      workHistory: asObjectArray(row.work_history),
+      skills: normalizeSkills(row.skills),
       countryCode: row.country_code === 'GB' ? 'GB' : 'IE',
       tradeStatus,
       trainedVia: row.trained_via || undefined,
-      testimonials: Array.isArray(row.testimonials) ? row.testimonials : [],
+      testimonials: asObjectArray(row.testimonials),
       userType: legacyUserTypeForStatus(tradeStatus),
       // CV / portfolio columns (optional pre-migration; see SUPABASE_SCHEMA.md §10).
       // public_profiles exposes these but never phone/email/solas_id.
       headline: row.headline || undefined,
-      secondaryTrades: Array.isArray(row.secondary_trades) ? row.secondary_trades : [],
+      secondaryTrades: asStringArray(row.secondary_trades) as UserProfile['secondaryTrades'],
       availability: row.availability || 'not_specified',
       contactPreferences: row.contact_preferences && typeof row.contact_preferences === 'object'
         ? row.contact_preferences
         : { allowMessages: true, showPhone: false, showEmail: false },
-      cvSkills: Array.isArray(row.cv_skills) ? row.cv_skills : [],
-      credentialRecords: Array.isArray(row.credential_records) ? row.credential_records : [],
+      cvSkills: asStringArray(row.cv_skills),
+      credentialRecords: asObjectArray(row.credential_records),
       apprenticeEmployer: row.apprentice_employer || undefined,
       apprenticeHours: typeof row.apprentice_hours === 'number' ? row.apprentice_hours : undefined,
       cvLink: row.cv_link || undefined,
@@ -237,7 +273,7 @@ export const supabaseMappers = {
       userAvatar:
         authorProfile?.avatar_url ||
         row.user_avatar ||
-        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
+        '',
       userTrade: authorProfile?.trade || row.trade_tag || 'Electrician',
       userHasSafePass: authorProfile ? Boolean(authorProfile.has_safe_pass) : true,
       userApprenticePhase: authorProfile?.apprentice_phase
@@ -256,12 +292,7 @@ export const supabaseMappers = {
       createdAt: row.created_at
         ? new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         : 'Just now',
-      location: {
-        town: row.town || 'Dublin City',
-        county: row.county || 'Dublin',
-        latitude: Number(row.latitude) || 53.3498,
-        longitude: Number(row.longitude) || -6.2603,
-      },
+      location: locationFromRow(row),
     };
   },
 
@@ -291,9 +322,9 @@ export const supabaseMappers = {
       employerAvatar:
         employerProfile?.avatar_url ||
         row.employer_avatar ||
-        'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=200&q=80',
+        '',
       employerTrade: employerProfile?.trade || row.trade || 'Electrician',
-      employerCompany: employerProfile?.name || row.employer_company || 'Contracting Services',
+      employerCompany: row.employer_company || employerProfile?.name || 'Contracting Services',
       hasSafePassRequired: Boolean(row.has_safe_pass_required),
       requiredCredentialIds: Array.isArray(row.required_credential_ids)
         ? row.required_credential_ids
@@ -305,12 +336,7 @@ export const supabaseMappers = {
       trade: row.trade || 'Electrician',
       targetApprenticePhase: row.target_apprentice_phase || undefined,
       description: row.description,
-      location: {
-        town: row.town || 'Dublin City',
-        county: row.county || 'Dublin',
-        latitude: Number(row.latitude) || 53.3498,
-        longitude: Number(row.longitude) || -6.2603,
-      },
+      location: locationFromRow(row),
       rateText: row.rate_text || 'Competitive Site Rate',
       rateType: row.rate_type || 'hourly',
       rateAmount: Number(row.rate_amount) || 0,
@@ -325,6 +351,7 @@ export const supabaseMappers = {
   jobToRow(job: Omit<JobListing, 'id' | 'createdAt' | 'applicationsCount'>): Record<string, any> {
     return {
       employer_id: job.employerId,
+      employer_company: job.employerCompany || null,
       title: job.title,
       job_type: job.jobType || 'Experienced Hire',
       trade: job.trade || 'Electrician',
@@ -353,7 +380,7 @@ export const supabaseMappers = {
       sellerName: sellerProfile?.name || 'Trader',
       sellerAvatar:
         sellerProfile?.avatar_url ||
-        'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
+        '',
       sellerTrade: sellerProfile?.trade || 'Electrician',
       sellerPhone: sellerProfile?.phone || '',
       title: row.title,
@@ -361,12 +388,7 @@ export const supabaseMappers = {
       price: Number(row.price_euros ?? row.price ?? 0),
       category: row.category || 'Tools',
       condition: row.condition || 'Good Working Order',
-      location: {
-        town: row.town || 'Dublin City',
-        county: row.county || 'Dublin',
-        latitude: Number(row.latitude) || 53.3498,
-        longitude: Number(row.longitude) || -6.2603,
-      },
+      location: locationFromRow(row),
       images: Array.isArray(row.images) ? row.images : row.image_url ? [row.image_url] : [],
       tier: row.tier || 'standard',
       isBoosted: Boolean(row.is_boosted),
@@ -730,7 +752,7 @@ export const supabaseService = {
           userName: authors.get(r.user_id)?.name || 'Tradesperson',
           userAvatar:
             authors.get(r.user_id)?.avatar_url ||
-            'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
+            '',
           userTrade: authors.get(r.user_id)?.trade || 'Electrician',
           text: r.content || r.text,
           createdAt: new Date(r.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -799,7 +821,7 @@ export const supabaseService = {
       return slicePage(storageService.getJobs(), { limit, offset });
     }
     // required_credential_ids exists only after its migration; retry without.
-    for (const columns of [`${JOB_COLUMNS},required_credential_ids,status`, `${JOB_COLUMNS},status`, JOB_COLUMNS]) {
+    for (const columns of [`${JOB_COLUMNS},required_credential_ids,status,employer_company`, `${JOB_COLUMNS},required_credential_ids,status`, `${JOB_COLUMNS},status`, JOB_COLUMNS]) {
       try {
         const { data, error } = await supabase
           .from('jobs')
@@ -838,15 +860,20 @@ export const supabaseService = {
       };
 
       let { data, error } = await supabase.from('jobs').insert(row).select().single();
-      if (error && (error.message?.includes('required_credential_ids') || error.message?.includes('status'))) {
+      if (error && (error.message?.includes('required_credential_ids') || error.message?.includes('status') || error.message?.includes('employer_company'))) {
         const stripped = { ...row };
         delete stripped.required_credential_ids;
         delete stripped.status;
+        delete stripped.employer_company;
         ({ data, error } = await supabase.from('jobs').insert(stripped).select().single());
       }
       if (error) {
         console.warn('[Supabase RLS Note] Job created locally; Supabase sync skipped:', error.message);
       } else if (data) {
+        // Rekey the local copy to the server id, otherwise the stale
+        // local-id copy and the synced server copy both render (duplicate
+        // draft + public-looking card before payment).
+        storageService.rekeyLocalJob(localJob.id, data.id, localJob.status);
         localJob.id = data.id;
       }
     } catch (err: any) {
@@ -944,6 +971,7 @@ export const supabaseService = {
       if (error) {
         console.warn('[Supabase RLS Note] Classified created locally; Supabase sync skipped:', error.message);
       } else if (data) {
+        storageService.rekeyLocalMarketplaceItem(localItem.id, data.id, localItem.status);
         localItem.id = data.id;
       }
     } catch (err: any) {
@@ -1015,12 +1043,7 @@ export const supabaseService = {
           durationText: r.duration_text || '2 Days',
           costText: r.cost_text || '€250',
           costAmount: Number(r.cost_amount) || Number(String(r.cost_text || '250').replace(/[^0-9.]/g, '')) || 250,
-          location: {
-            town: r.town || 'Dublin City',
-            county: r.county || 'Dublin',
-            latitude: Number(r.latitude) || 53.3498,
-            longitude: Number(r.longitude) || -6.2603,
-          },
+          location: locationFromRow(r),
           startDate: r.start_date || 'Upcoming',
           contactEmail: r.contact_email || '',
           contactPhone: r.contact_phone || '',
@@ -1163,7 +1186,7 @@ export const supabaseService = {
             senderName: senders.get(m.sender_id)?.name || 'Trader',
             senderAvatar:
               senders.get(m.sender_id)?.avatar_url ||
-              'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
+              '',
             text: m.text,
             createdAt: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             isRead: true,
@@ -1266,12 +1289,11 @@ export const supabaseService = {
           category: 'Power Tools' as StolenGearAlert['category'],
           serialNumbers: r.serial_numbers || '',
           distinguishingMarks: r.distinguishing_marks || r.item_description || '',
-          theftLocation: {
-            town: r.theft_location_town || 'Dublin City',
-            county: r.theft_location_county || r.county || 'Dublin',
-            latitude: Number(r.latitude) || 53.3498,
-            longitude: Number(r.longitude) || -6.2603,
-          },
+          theftLocation: locationFromRow(
+            { ...r, theft_location_county: r.theft_location_county || r.county },
+            'theft_location_town',
+            'theft_location_county'
+          ),
           stolenDate: r.date_stolen
             ? new Date(r.date_stolen).toLocaleDateString()
             : new Date(r.created_at).toLocaleDateString(),
