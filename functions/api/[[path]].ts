@@ -49,12 +49,33 @@ async function rpc(env: Env, fn: string, args: any): Promise<any> {
   if (!r.ok) return null;
   return r.json().catch(() => null);
 }
+export const BENEFIT_TYPES = ['job_basic','ad_standard','class_boost','course_unlimited','badge','none'];
+export function validateTrackedBenefits(input: any): { ok: true; rows: any[] } | { ok: false; error: string } {
+  if (input === undefined) return { ok: true, rows: [] };
+  if (!Array.isArray(input) || input.length > 6) return { ok: false, error: 'tracked_benefits must be an array of up to 6 rules' };
+  const seen = new Set<string>(); const rows: any[] = [];
+  for (const [i, r] of input.entries()) {
+    const type = String(r?.benefit_type || '');
+    if (!BENEFIT_TYPES.includes(type)) return { ok: false, error: `Unknown benefit type: ${type}` };
+    if (seen.has(type)) return { ok: false, error: `Duplicate benefit type: ${type}` };
+    seen.add(type);
+    const quantity = Math.trunc(Number(r?.quantity) || 0);
+    if (quantity < 0 || quantity > 1000) return { ok: false, error: 'Benefit quantity must be 0-1000' };
+    const period = ['month','year','once'].includes(r?.period) ? r.period : 'month';
+    rows.push({ benefit_type: type, quantity, period, sort_order: i });
+  }
+  return { ok: true, rows };
+}
+async function fetchPlanBenefits(env: Env): Promise<any[]> {
+  return (await sbRows(env, 'plan_benefits?select=product_id,benefit_type,quantity,period,sort_order&order=product_id.asc,sort_order.asc')) || [];
+}
 async function grantSubscriptionCredits(env: Env, userId: string, productId: string, periodEnd?: number) {
-  const g = CREDIT_GRANTS[productId];
-  if (!g) return;
+  // Admin-editable rules win; hardcoded defaults only if table empty/missing.
+  let rules = (await fetchPlanBenefits(env)).filter(r => r.product_id === productId && ['job_basic','ad_standard','class_boost'].includes(r.benefit_type) && r.quantity > 0);
+  if (!rules.length && CREDIT_GRANTS[productId]) rules = [{ benefit_type: CREDIT_GRANTS[productId].type, quantity: CREDIT_GRANTS[productId].amount, period: 'month' }];
   const expires = periodEnd ? new Date(periodEnd * 1000) : new Date(Date.now() + 32 * 86400000);
   const period = expires.toISOString().slice(0, 10);
-  await rpc(env, 'grant_credits', { p_user: userId, p_type: g.type, p_amount: g.amount, p_period: period, p_expires: expires.toISOString(), p_source: 'subscription' });
+  for (const g of rules) await rpc(env, 'grant_credits', { p_user: userId, p_type: g.benefit_type, p_amount: g.quantity, p_period: period, p_expires: expires.toISOString(), p_source: 'subscription' });
 }
 async function applyEntitlement(env: Env, metadata: Record<string,string>, status: string, refs: { sessionId?: string; subscriptionId?: string; customerId?: string; periodEnd?: number }) {
   const { userId, productId, itemId } = metadata || {};
@@ -300,10 +321,17 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
     });
   }
 
-  if (sub === 'pricing' && method === 'GET') return json({ pricing: await fetchPricing(env) });
+  if (sub === 'pricing' && method === 'GET') {
+    const [pricing, benefits] = await Promise.all([fetchPricing(env), fetchPlanBenefits(env)]);
+    for (const row of pricing as any[]) row.tracked_benefits = benefits.filter(b => b.product_id === row.product_id);
+    return json({ pricing });
+  }
   if (sub === 'pricing' && method === 'PUT') {
-    const check = validatePricingInput(await readJson(req));
+    const body = await readJson(req);
+    const check = validatePricingInput(body);
     if (!check.ok) return json({ error: check.error }, 400);
+    const tracked = validateTrackedBenefits(body.tracked_benefits);
+    if (!tracked.ok) return json({ error: tracked.error }, 400);
     const product = PRICE_CATALOGUE[check.product_id];
     const row = {
       product_id: check.product_id, label: check.label, amount_cents: check.amount_cents,
@@ -313,8 +341,15 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
     };
     const rows = await sbRows(env, 'pricing?on_conflict=product_id', { method: 'POST', body: JSON.stringify(row) });
     if (!rows) return json({ error: 'Could not save pricing. Has supabase/admin-dashboard.sql (§19) been run?' }, 500);
-    await audit(env, user.id, 'pricing.update', { product_id: row.product_id, label: row.label, amount_cents: row.amount_cents, active: row.active });
-    return json({ success: true, pricing: rows[0] || row });
+    if (body.tracked_benefits !== undefined) {
+      await sb(env, `plan_benefits?product_id=eq.${encodeURIComponent(row.product_id)}`, { method: 'DELETE' });
+      if (tracked.rows.length) {
+        const ins = await sbRows(env, 'plan_benefits', { method: 'POST', body: JSON.stringify(tracked.rows.map(r => ({ ...r, product_id: row.product_id }))) });
+        if (!ins) return json({ error: 'Price saved but benefit rules failed. Has supabase/plan-benefits.sql been run?' }, 500);
+      }
+    }
+    await audit(env, user.id, 'pricing.update', { product_id: row.product_id, label: row.label, amount_cents: row.amount_cents, active: row.active, tracked_benefits: tracked.rows });
+    return json({ success: true, pricing: { ...(rows[0] || row), tracked_benefits: tracked.rows } });
   }
 
   if (sub === 'users' && method === 'GET') {
@@ -326,7 +361,7 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
       u.credits = { job_basic: 0, ad_standard: 0, class_boost: 0 };
       for (const c of creditRows) if (c.user_id === u.id && (!c.expires_at || Date.parse(c.expires_at) > Date.now())) u.credits[c.credit_type] = (u.credits[c.credit_type] || 0) + (c.remaining || 0);
     }
-    return json({ users });
+    return json({ users, plan_benefits: await fetchPlanBenefits(env) });
   }
 
   const userAction = sub.match(/^users\/([^/]+)\/action$/);
