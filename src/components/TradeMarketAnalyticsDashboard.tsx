@@ -403,7 +403,7 @@ export const TradeMarketAnalyticsDashboard: React.FC<TradeMarketAnalyticsDashboa
             <button
               key={r}
               onClick={() => setSelectedRegion(r)}
-              className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${
+              className={`min-h-[44px] px-3 py-2 rounded-lg border text-xs font-semibold transition cursor-pointer ${
                 selectedRegion === r
                   ? 'bg-amber-500 border-amber-500 text-slate-950'
                   : isDark

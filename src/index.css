@@ -45,3 +45,19 @@ html, body {
   outline: 2px solid #f59e0b;
   outline-offset: 2px;
 }
+
+/* Mobile UX: form controls are always comfortable tap targets */
+input, select, textarea {
+  min-height: 44px;
+}
+input[type="checkbox"], input[type="radio"] {
+  min-height: 20px;
+  min-width: 20px;
+}
+/* Long words / URLs in cards must not force horizontal scroll on phones */
+p, span, h1, h2, h3, h4, li, td {
+  overflow-wrap: break-word;
+}
+img, video {
+  max-width: 100%;
+}

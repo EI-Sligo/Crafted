@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { Sparkles, X, Camera, ShieldCheck, CheckCircle, ExternalLink, Tag, DollarSign } from 'lucide-react';
-import { UserProfile, PricingTier, AD_TIERS, TradeType, GENERATION_APPRENTICESHIP_SECTORS } from '../types';
+import { UserProfile, PricingTier, AD_TIERS, TradeType } from '../types';
 import { APP_CONFIG } from '../config/appConfig';
 import { compressImageFile } from '../services/storage';
 import { stripeSubscriptionManager } from '../services/stripeSubscriptionManager';
 import { useTheme } from '../context/ThemeContext';
 import { useCountryPack } from '../context/CountryContext';
 import { formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { PickerSheet, PickerField, tradePickerGroups } from './PickerSheet';
 
 interface AdCreatorModalProps {
   isOpen: boolean;
@@ -27,6 +28,7 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
   const [adTitle, setAdTitle] = useState('');
   const [adContent, setAdContent] = useState('');
   const [targetTrade, setTargetTrade] = useState<TradeType>(currentUser.trade);
+  const [showTradePicker, setShowTradePicker] = useState(false);
   const [ctaLabel, setCtaLabel] = useState('Shop Now / Enquire');
   const [ctaUrl, setCtaUrl] = useState('');
   const [imageUrl, setImageUrl] = useState<string>('');
@@ -82,7 +84,7 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
       <div
         className={`border rounded-3xl max-w-2xl w-full p-6 shadow-2xl relative my-8 max-h-[90vh] flex flex-col ${
           isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -181,19 +183,20 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-semibold mb-1">Target Trade / Discipline Tag</label>
-                <select
-                  value={targetTrade}
-                  onChange={(e) => setTargetTrade(e.target.value as TradeType)}
-                  className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
-                    isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
-                  }`}
-                >
-                  {GENERATION_APPRENTICESHIP_SECTORS.flatMap((s) => s.trades).map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
+                <PickerField
+                  ariaLabel="Target trade"
+                  valueLabel={targetTrade}
+                  onClick={() => setShowTradePicker(true)}
+                />
+                <PickerSheet
+                  open={showTradePicker}
+                  onClose={() => setShowTradePicker(false)}
+                  title="Target trade"
+                  groups={tradePickerGroups()}
+                  selected={[targetTrade]}
+                  searchPlaceholder="Search trades…"
+                  onApply={(v) => { if (v[0]) setTargetTrade(v[0] as TradeType); }}
+                />
               </div>
 
               <div>

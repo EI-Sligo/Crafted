@@ -258,7 +258,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               setShowLocationMenu(!showLocationMenu);
               setShowNotifMenu(false);
             }}
-            className={`flex items-center space-x-1 px-2 sm:px-3 py-1.5 rounded-xl border text-[11px] sm:text-xs font-medium transition cursor-pointer max-w-[140px] sm:max-w-none ${
+            className={`flex min-h-[44px] items-center space-x-1 px-2.5 sm:px-3 py-2 rounded-xl border text-xs font-medium transition cursor-pointer max-w-[150px] sm:max-w-none ${
               isDark
                 ? 'bg-slate-800/80 hover:bg-slate-800 text-slate-200 border-slate-700/60'
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'
@@ -362,7 +362,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       if (onDetectGpsLocation) onDetectGpsLocation();
                     }}
                     disabled={gpsLoading}
-                    className="w-full flex items-center justify-center space-x-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-2 px-3 rounded-xl text-xs transition cursor-pointer shadow-md disabled:opacity-50"
+                    className="flex min-h-[48px] w-full items-center justify-center space-x-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-2.5 px-3 rounded-xl text-sm transition cursor-pointer shadow-md disabled:opacity-50"
                   >
                     {gpsLoading ? (
                       <>
@@ -407,7 +407,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         key={reg.id}
                         type="button"
                         onClick={() => setSelectedRegion(reg.id)}
-                        className={`px-2 py-1 rounded-lg font-bold shrink-0 transition cursor-pointer ${
+                        className={`min-h-[44px] px-3 py-2 rounded-lg font-bold shrink-0 transition cursor-pointer ${
                           selectedRegion === reg.id
                             ? 'bg-amber-500 text-slate-950 shadow-sm'
                             : isDark
@@ -430,7 +430,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   >
                     Quick Major Trade Hubs:
                   </div>
-                  <div className="grid grid-cols-5 gap-1 text-[11px]">
+                  <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5 text-xs">
                     {(selectedRegion === 'IE'
                       ? [
                           { town: 'Dublin City', county: 'Dublin', country: 'Ireland', lat: 53.3498, lon: -6.2603 },
@@ -492,7 +492,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                           });
                           setShowLocationMenu(false);
                         }}
-                        className={`py-1 px-1 rounded-lg font-bold text-center transition cursor-pointer truncate ${
+                        className={`min-h-[44px] py-2 px-1.5 rounded-lg font-bold text-center transition cursor-pointer ${
                           currentLocation.town === hub.town
                             ? 'bg-amber-500 text-slate-950 shadow-sm'
                             : isDark
@@ -528,7 +528,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </div>
 
                 {/* List of towns */}
-                <div className="max-h-44 overflow-y-auto mt-2 space-y-0.5 pr-1">
+                <div className="max-h-[45dvh] overflow-y-auto mt-2 space-y-1 pr-1">
                   {filteredLocations.length === 0 ? (
                     <div className="py-4 text-center text-xs text-slate-400">
                       No locations found matching &quot;{searchTown}&quot;.
@@ -544,7 +544,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                             onLocationChange(loc);
                             setShowLocationMenu(false);
                           }}
-                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition cursor-pointer ${
+                          className={`flex min-h-[48px] w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition cursor-pointer ${
                             isSelected
                               ? 'bg-amber-500/15 text-amber-500 font-bold'
                               : isDark
@@ -581,7 +581,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 setShowNotifMenu(!showNotifMenu);
                 setShowLocationMenu(false);
               }}
-              className={`p-1.5 sm:p-2 rounded-xl border transition cursor-pointer relative ${
+              className={`flex h-11 w-11 items-center justify-center rounded-xl border transition cursor-pointer relative ${
                 isDark
                   ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-amber-400'
                   : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-700'

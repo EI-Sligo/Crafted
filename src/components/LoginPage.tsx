@@ -26,12 +26,13 @@ import {
 } from 'lucide-react';
 import { authService } from '../services/authService';
 import { storageService } from '../services/storage';
-import { UserProfile, TradeType, GENERATION_APPRENTICESHIP_SECTORS, GeoLocation } from '../types';
+import { UserProfile, TradeType, GeoLocation } from '../types';
 import { IRISH_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
 import { autoDetectLocation } from '../services/locationService';
 import { APP_CONFIG } from '../config/appConfig';
 import { getCountryPack, selectableCountryPacks, formatLocation, type CountryCode } from '../config/countries';
+import { PickerSheet, PickerField, tradePickerGroups, locationPickerGroups } from './PickerSheet';
 
 interface LoginPageProps {
   onLoginSuccess: (user: UserProfile) => void;
@@ -51,6 +52,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [regPassword, setRegPassword] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regTrade, setRegTrade] = useState<TradeType | ''>('');
+  const [picker, setPicker] = useState<null | 'trade' | 'location'>(null);
   const [regUserType, setRegUserType] = useState<'apprentice' | 'tradesperson' | 'employer'>('tradesperson');
   const regAccountType: 'personal' | 'business' = regUserType === 'employer' ? 'business' : 'personal';
   const [regPhase, setRegPhase] = useState(1);
@@ -146,7 +148,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         </div>
 
         {/* Card */}
-        <div className={`rounded-3xl p-6 sm:p-8 border shadow-xl ${
+        <div className={`rounded-3xl p-4 sm:p-8 border shadow-xl ${
           isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
         }`}>
           {/* Tab Switcher */}
@@ -340,20 +342,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
                 <div>
                   <label className="block text-xs font-semibold mb-1">Trade Discipline</label>
-                  <select
-                    value={regTrade}
-                    onChange={(e) => setRegTrade(e.target.value as TradeType)}
-                    className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${
-                      isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                    }`}
-                  >
-                    <option value="" disabled>Select your trade</option>
-                    {GENERATION_APPRENTICESHIP_SECTORS.flatMap((s) => s.trades).map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
+                  <PickerField
+                    ariaLabel="Trade discipline"
+                    valueLabel={regTrade || 'Select your trade'}
+                    placeholder={!regTrade}
+                    onClick={() => setPicker('trade')}
+                  />
+                  <PickerSheet
+                    open={picker === 'trade'}
+                    onClose={() => setPicker(null)}
+                    title="Your trade"
+                    groups={tradePickerGroups()}
+                    selected={regTrade ? [regTrade] : []}
+                    searchPlaceholder="Search trades…"
+                    onApply={(v) => { if (v[0]) setRegTrade(v[0] as TradeType); }}
+                  />
                 </div>
               </div>
 
@@ -441,23 +444,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                     <option key={pack.code} value={pack.code}>{pack.name}</option>
                   ))}
                 </select>
-                <select
-                  value={`${regLocation.town}|${regLocation.county}`}
-                  onChange={(e) => {
-                    const [town, county] = e.target.value.split('|');
+                <PickerField
+                  ariaLabel="Location / base of operations"
+                  valueLabel={`${formatLocation(regPack, regLocation)} (${regPack.name})`}
+                  onClick={() => setPicker('location')}
+                />
+                <PickerSheet
+                  open={picker === 'location'}
+                  onClose={() => setPicker(null)}
+                  title="Your area"
+                  subtitle="Search by town or county."
+                  groups={locationPickerGroups(regPack.locations)}
+                  selected={[`${regLocation.town}|${regLocation.county}`]}
+                  searchPlaceholder="Search town or county…"
+                  onApply={(v) => {
+                    if (!v[0]) return;
+                    const [town, county] = v[0].split('|');
                     const found = regPack.locations.find((l) => l.town === town && l.county === county);
                     if (found) setRegLocation(found);
                   }}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${
-                    isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                  }`}
-                >
-                  {regPack.locations.map((loc) => (
-                    <option key={`${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
-                      {formatLocation(regPack, loc)} ({regPack.name})
-                    </option>
-                  ))}
-                </select>
+                />
 
                 <div className="flex items-center space-x-1.5 text-[11px] text-slate-400 pt-0.5">
                   <MapPin className="w-3 h-3 text-amber-500 shrink-0" />

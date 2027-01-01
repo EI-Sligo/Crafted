@@ -23,6 +23,7 @@ import { shareContent } from '../services/native';
 import { inviteUrlForUser } from '../services/onboarding';
 import { useCountryPack } from '../context/CountryContext';
 import { formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { PickerSheet, PickerField, locationPickerGroups } from './PickerSheet';
 
 interface StolenGearAlertModalProps {
   isOpen: boolean;
@@ -67,6 +68,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
   const [formMarks, setFormMarks] = useState('');
   const [formReward, setFormReward] = useState(() => `${formatMoney(pack, 500, { decimals: 0 })} CASH REWARD`);
   const [formTown, setFormTown] = useState(currentLocation.town);
+  const [showTownPicker, setShowTownPicker] = useState(false);
   const [formImages, setFormImages] = useState<string[]>([]);
   const [selectedTier, setSelectedTier] = useState<'local' | 'regional' | 'national'>('local');
   const [isCompressing, setIsCompressing] = useState(false);
@@ -156,7 +158,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className={`${isDark ? 'bg-slate-900 border-red-600' : 'bg-white border-red-500'} border-2 rounded-3xl max-w-2xl w-full p-5 shadow-2xl relative max-h-[92vh] flex flex-col overflow-hidden`}>
         {/* Header */}
         <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
@@ -285,7 +287,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Theft Category
@@ -307,17 +309,21 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
                     Theft Location (Town/Hub)
                   </label>
-                  <select
-                    value={formTown}
-                    onChange={(e) => setFormTown(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-red-500"
-                  >
-                    {IRISH_LOCATIONS.map((loc) => (
-                      <option key={loc.town} value={loc.town}>
-                        {formatLocation(pack, loc)}
-                      </option>
-                    ))}
-                  </select>
+                  <PickerField
+                    ariaLabel="Theft location"
+                    valueLabel={(() => { const loc = pack.locations.find((l) => l.town === formTown); return loc ? formatLocation(pack, loc) : formTown; })()}
+                    onClick={() => setShowTownPicker(true)}
+                  />
+                  <PickerSheet
+                    open={showTownPicker}
+                    onClose={() => setShowTownPicker(false)}
+                    title="Theft location"
+                    subtitle="Search by town or county."
+                    groups={locationPickerGroups(pack.locations)}
+                    selected={[`${formTown}|${pack.locations.find((l) => l.town === formTown)?.county ?? ''}`]}
+                    searchPlaceholder="Search town or county…"
+                    onApply={(v) => { if (v[0]) setFormTown(v[0].split('|')[0]); }}
+                  />
                 </div>
               </div>
 

@@ -14,6 +14,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useCountryPack } from '../context/CountryContext';
 import { credentialsForTrades } from '../config/countries';
 import { AVAILABILITY_LABELS, contactPreferencesOf, normalizeProfileCv } from '../utils/cv';
+import { PickerSheet, PickerField, SelectedChips, tradePickerGroups } from './PickerSheet';
 
 interface EditDigitalCvModalProps {
   isOpen: boolean;
@@ -22,7 +23,6 @@ interface EditDigitalCvModalProps {
   onSave: (updated: UserProfile) => void;
 }
 
-const ALL_TRADES = GENERATION_APPRENTICESHIP_SECTORS.flatMap((s) => s.trades);
 
 /**
  * Full CV editor for every trade: headline, secondary trades, availability,
@@ -41,6 +41,7 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
   const initial = useMemo(() => normalizeProfileCv(user, pack), [user, pack]);
 
   const [headline, setHeadline] = useState(initial.headline || '');
+  const [showTradePicker, setShowTradePicker] = useState(false);
   const [secondaryTrades, setSecondaryTrades] = useState<TradeType[]>(initial.secondaryTrades || []);
   const [availability, setAvailability] = useState<AvailabilityStatus>(initial.availability || 'not_specified');
   const [prefs, setPrefs] = useState(contactPreferencesOf(initial));
@@ -152,7 +153,7 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
       <div className={`border rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[92vh] flex flex-col ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
         <div className="flex items-center justify-between pb-3 border-b border-slate-700/40 mb-3">
           <h3 className="text-base font-black flex items-center space-x-2">
@@ -179,25 +180,31 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
 
           <div>
             <span className={label}>Secondary trades (up to 3)</span>
-            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-1">
-              {ALL_TRADES.filter((t) => t !== user.trade).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  aria-pressed={secondaryTrades.includes(t)}
-                  onClick={() => toggleSecondaryTrade(t)}
-                  className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
-                    secondaryTrades.includes(t)
-                      ? 'bg-amber-500 text-slate-950 border-amber-400'
-                      : isDark
-                        ? 'bg-slate-800 border-slate-700 text-slate-300 hover:border-amber-500/50'
-                        : 'bg-slate-50 border-slate-300 text-slate-700 hover:border-amber-400'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
+            <PickerField
+              ariaLabel="Choose secondary trades"
+              valueLabel={secondaryTrades.length ? `${secondaryTrades.length} of 3 chosen` : 'Add secondary trades'}
+              placeholder={secondaryTrades.length === 0}
+              onClick={() => setShowTradePicker(true)}
+            />
+            <div className="pt-2">
+              <SelectedChips
+                values={secondaryTrades}
+                onRemove={(t) => toggleSecondaryTrade(t as typeof secondaryTrades[number])}
+                emptyLabel="Optional — other trades you also work in."
+              />
             </div>
+            <PickerSheet
+              open={showTradePicker}
+              onClose={() => setShowTradePicker(false)}
+              title="Secondary trades"
+              subtitle="Pick up to 3 other trades you work in."
+              groups={tradePickerGroups([user.trade])}
+              selected={secondaryTrades}
+              multi
+              max={3}
+              searchPlaceholder="Search trades…"
+              onApply={(values) => setSecondaryTrades(values as typeof secondaryTrades)}
+            />
           </div>
 
           <div>
@@ -227,7 +234,7 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
                   type="checkbox"
                   checked={prefs[key]}
                   onChange={(e) => setPrefs({ ...prefs, [key]: e.target.checked })}
-                  className="rounded text-amber-500 focus:ring-amber-400"
+                  className="h-5 w-5 shrink-0 rounded text-amber-500 focus:ring-amber-400"
                 />
                 <span>{text}</span>
               </label>
@@ -242,13 +249,13 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
             {catalogue.map((cred) => {
               const rec = records.find((r) => r.credentialId === cred.id);
               return (
-                <div key={cred.id} className="flex items-center gap-2 flex-wrap">
+                <div key={cred.id} className="flex min-h-[44px] items-center gap-2 flex-wrap">
                   <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-[180px]">
                     <input
                       type="checkbox"
                       checked={Boolean(rec)}
                       onChange={() => toggleCredential(cred.id)}
-                      className="rounded text-amber-500 focus:ring-amber-400"
+                      className="h-5 w-5 shrink-0 rounded text-amber-500 focus:ring-amber-400"
                     />
                     <span className="font-semibold">{cred.label}</span>
                   </label>
@@ -306,7 +313,7 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
           {isApprentice && (
             <fieldset className={`p-3.5 rounded-2xl border space-y-2.5 ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
               <legend className="text-xs font-bold px-1">Apprentice details</legend>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <label className={label} htmlFor="cv-phase">{pack.apprenticeStageLabel}</label>
                   <select id="cv-phase" value={apprenticePhase} onChange={(e) => setApprenticePhase(Number(e.target.value))} className={input}>
@@ -343,7 +350,7 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
             <h4 className="font-bold text-xs flex items-center gap-1.5">
               <Plus className="w-4 h-4 text-amber-500" /> Add work history
             </h4>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input type="text" placeholder="Role / job title" value={newRole} onChange={(e) => setNewRole(e.target.value)} className={input} />
               <input type="text" placeholder="Company / contractor" value={newCompany} onChange={(e) => setNewCompany(e.target.value)} className={input} />
               <input type="text" placeholder="Period (e.g. 2024 - Present)" value={newPeriod} onChange={(e) => setNewPeriod(e.target.value)} className={input} />
@@ -375,11 +382,11 @@ export const EditDigitalCvModal: React.FC<EditDigitalCvModalProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-700/40">
-            <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white cursor-pointer">
+          <div className={`sticky bottom-0 flex items-center justify-end gap-2 border-t border-slate-700/40 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-3 ${isDark ? 'bg-slate-900' : 'bg-white'}`}>
+            <button type="button" onClick={onClose} className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white cursor-pointer">
               Cancel
             </button>
-            <button type="submit" className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-5 py-2 rounded-xl text-xs transition cursor-pointer shadow-md">
+            <button type="submit" className="min-h-[44px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-5 py-2 rounded-xl text-xs transition cursor-pointer shadow-md">
               Save CV
             </button>
           </div>

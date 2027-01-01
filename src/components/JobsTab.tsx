@@ -39,6 +39,7 @@ import { TradeMarketAnalyticsDashboard } from './TradeMarketAnalyticsDashboard';
 import { useCountryPack } from '../context/CountryContext';
 import { credentialById, credentialShortLabel, credentialsForTrades, formatMoney, formatDistance, formatLocation } from '../config/countries';
 import { profileMeetsCredentials } from '../utils/cv';
+import { PickerSheet, PickerField, SelectedChips, tradePickerGroups, locationPickerGroups } from './PickerSheet';
 
 interface JobsTabProps {
   currentUser: UserProfile;
@@ -72,6 +73,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [showDemandRadar, setShowDemandRadar] = useState(false);
   const [showPostJobModal, setShowPostJobModal] = useState(false);
+  const [picker, setPicker] = useState<null | 'filterTrade' | 'formTrade' | 'formTown' | 'formCredentials'>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -218,7 +220,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   return (
     <div className="pb-16 max-w-4xl mx-auto px-3 sm:px-4 py-4 space-y-4">
       {/* Top Banner */}
-      <div className={`rounded-3xl p-6 sm:p-8 border relative overflow-hidden shadow-xl ${
+      <div className={`rounded-3xl p-4 sm:p-8 border relative overflow-hidden shadow-xl ${
         isDark ? 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/40 border-slate-800' : 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-900 text-white border-slate-800'
       }`}>
         <div className="absolute right-4 top-1/2 -translate-y-1/2 opacity-10 hidden sm:block">
@@ -306,13 +308,36 @@ export const JobsTab: React.FC<JobsTabProps> = ({
           </div>
         </div>
 
+        <div className="flex items-center gap-2">
+          <PickerField
+            className="flex-1"
+            ariaLabel="Filter jobs by trade"
+            valueLabel={selectedTrade === 'All' ? 'All trades' : selectedTrade}
+            onClick={() => setPicker('filterTrade')}
+          />
+          {selectedTrade !== 'All' && (
+            <button type="button" onClick={() => setSelectedTrade('All')} className="min-h-[44px] px-2 text-xs font-bold text-amber-500 cursor-pointer shrink-0">
+              Clear
+            </button>
+          )}
+        </div>
+        <PickerSheet
+          open={picker === 'filterTrade'}
+          onClose={() => setPicker(null)}
+          title="Filter by trade"
+          groups={[{ options: [{ value: 'All', label: 'All trades' }] }, ...tradePickerGroups()]}
+          selected={[selectedTrade]}
+          searchPlaceholder="Search trades…"
+          onApply={(v) => setSelectedTrade((v[0] as 'All' | TradeType) ?? 'All')}
+        />
+
         {/* Role Type Filter Tabs */}
         <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 scrollbar-none">
           {(['All', 'Apprentice', 'Qualified Hire', 'Subcontract'] as Array<'All' | JobType>).map((type) => (
             <button
               key={type}
               onClick={() => setSelectedType(type)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
                 selectedType === type
                   ? 'bg-amber-500 text-slate-950 shadow-sm'
                   : isDark
@@ -530,7 +555,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
 
       {/* Modal: Post New Job (Starts at {formatMoney(pack, 0.99)}) */}
       {showPostJobModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             className={`border rounded-3xl max-w-lg w-full p-5 shadow-2xl relative max-h-[92vh] flex flex-col ${
               isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -566,7 +591,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">
                     Role Category
@@ -588,23 +613,11 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   <label className="block text-xs font-semibold mb-1">
                     Trade Discipline (Generation Apprenticeship)
                   </label>
-                  <select
-                    value={formTrade}
-                    onChange={(e) => setFormTrade(e.target.value as TradeType)}
-                    className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
-                      isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
-                    }`}
-                  >
-                    {GENERATION_APPRENTICESHIP_SECTORS.map((sector) => (
-                      <optgroup key={sector.sector} label={sector.sector}>
-                        {sector.trades.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
+                  <PickerField
+                    ariaLabel="Trade discipline"
+                    valueLabel={formTrade}
+                    onClick={() => setPicker('formTrade')}
+                  />
                 </div>
               </div>
 
@@ -628,7 +641,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">
                     Rate Amount ({pack.currency.symbol})
@@ -664,7 +677,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">
                     Hiring Company Name
@@ -684,19 +697,11 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   <label className="block text-xs font-semibold mb-1">
                     Job Location (Hub)
                   </label>
-                  <select
-                    value={formTown}
-                    onChange={(e) => setFormTown(e.target.value)}
-                    className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
-                      isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
-                    }`}
-                  >
-                    {IRISH_LOCATIONS.map((loc) => (
-                      <option key={loc.town} value={loc.town}>
-                        {formatLocation(pack, loc)}
-                      </option>
-                    ))}
-                  </select>
+                  <PickerField
+                    ariaLabel="Job location"
+                    valueLabel={(() => { const loc = pack.locations.find((l) => l.town === formTown); return loc ? formatLocation(pack, loc) : formTown; })()}
+                    onClick={() => setPicker('formTown')}
+                  />
                 </div>
               </div>
 
@@ -718,33 +723,50 @@ export const JobsTab: React.FC<JobsTabProps> = ({
 
               <fieldset className={`p-3 rounded-2xl border space-y-2 ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
                 <legend className="text-xs font-bold px-1">Required qualifications & tickets</legend>
-                <div className="flex flex-wrap gap-1.5">
-                  {credentialsForTrades(pack, [formTrade]).map((cred) => {
-                    const selected = formRequiredCredentials.includes(cred.id);
-                    return (
-                      <button
-                        key={cred.id}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() =>
-                          setFormRequiredCredentials((prev) =>
-                            selected ? prev.filter((c) => c !== cred.id) : [...prev, cred.id],
-                          )
-                        }
-                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer transition ${
-                          selected
-                            ? 'bg-emerald-500 text-slate-950 border-emerald-400'
-                            : isDark
-                              ? 'bg-slate-900 border-slate-700 text-slate-300 hover:border-emerald-500/50'
-                              : 'bg-white border-slate-300 text-slate-700 hover:border-emerald-400'
-                        }`}
-                      >
-                        {cred.shortLabel}
-                      </button>
-                    );
-                  })}
+                <PickerField
+                  ariaLabel="Required qualifications and tickets"
+                  valueLabel={formRequiredCredentials.length ? `${formRequiredCredentials.length} ticket${formRequiredCredentials.length > 1 ? 's' : ''} required` : 'Add required tickets (optional)'}
+                  placeholder={formRequiredCredentials.length === 0}
+                  onClick={() => setPicker('formCredentials')}
+                />
+                <div className="pt-1">
+                  <SelectedChips
+                    values={formRequiredCredentials.map((id) => credentialShortLabel(pack, id))}
+                    onRemove={(label) => setFormRequiredCredentials((prev) => prev.filter((id) => credentialShortLabel(pack, id) !== label))}
+                  />
                 </div>
               </fieldset>
+
+              <PickerSheet
+                open={picker === 'formTrade'}
+                onClose={() => setPicker(null)}
+                title="Trade discipline"
+                groups={tradePickerGroups()}
+                selected={[formTrade]}
+                searchPlaceholder="Search trades…"
+                onApply={(v) => { if (v[0]) { setFormTrade(v[0] as TradeType); setFormRequiredCredentials([]); } }}
+              />
+              <PickerSheet
+                open={picker === 'formTown'}
+                onClose={() => setPicker(null)}
+                title="Job location"
+                subtitle="Search by town or county."
+                groups={locationPickerGroups(pack.locations)}
+                selected={[`${formTown}|${pack.locations.find((l) => l.town === formTown)?.county ?? ''}`]}
+                searchPlaceholder="Search town or county…"
+                onApply={(v) => { if (v[0]) setFormTown(v[0].split('|')[0]); }}
+              />
+              <PickerSheet
+                open={picker === 'formCredentials'}
+                onClose={() => setPicker(null)}
+                title="Required tickets"
+                subtitle={`Tickets relevant to ${formTrade}.`}
+                groups={[{ options: credentialsForTrades(pack, [formTrade]).map((c) => ({ value: c.id, label: c.label, sublabel: c.shortLabel })) }]}
+                selected={formRequiredCredentials}
+                multi
+                searchPlaceholder="Search tickets…"
+                onApply={setFormRequiredCredentials}
+              />
 
               {/* 3-Tier Job Posting Selector Starting at {formatMoney(pack, 0.99)} */}
               <div>

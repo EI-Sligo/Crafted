@@ -8,8 +8,6 @@ import {
   ShieldCheck,
   Send,
   MapPin,
-  ChevronLeft,
-  ChevronRight,
   Sparkles,
   Clock,
   AlertCircle,
@@ -39,6 +37,7 @@ import { IRISH_LOCATIONS } from '../data/locations';
 import { useCountryPack } from '../context/CountryContext';
 import { credentialById, credentialShortLabel, formatMoney, formatDistance, formatLocation } from '../config/countries';
 import { AVAILABILITY_LABELS, migrateLegacyCredentials } from '../utils/cv';
+import { PickerSheet, PickerField, SelectedChips, tradePickerGroups, flatPickerGroup } from './PickerSheet';
 
 interface FeedTabProps {
   currentUser: UserProfile;
@@ -46,8 +45,6 @@ interface FeedTabProps {
   onOpenUserProfile: (user: UserProfile) => void;
   onOpenConversation?: (conversationId: string) => void;
 }
-
-const TRADE_FILTERS: Array<'All' | TradeType> = ['All', ...GENERATION_APPRENTICESHIP_SECTORS.flatMap((s) => s.trades)];
 
 export const FeedTab: React.FC<FeedTabProps> = ({
   currentUser,
@@ -142,16 +139,8 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   const [expandedCommentsPostId, setExpandedCommentsPostId] = useState<string | null>(null);
   const [commentInputs, setCommentInputs] = useState<{ [postId: string]: string }>({});
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [showFiltersExpanded, setShowFiltersExpanded] = useState(false);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-
-  const [showAllTradesModal, setShowAllTradesModal] = useState(false);
-  const [tradeSearchQuery, setTradeSearchQuery] = useState('');
-  const [isDragging, setIsDragging] = useState(false);
-  const dragStartX = useRef(0);
-  const dragScrollLeft = useRef(0);
-
-  const tradeScrollRef = useRef<HTMLDivElement>(null);
+  const [picker, setPicker] = useState<null | 'feedTrades' | 'peopleTrade' | 'peopleCounty' | 'peopleCredential' | 'postTrade'>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
@@ -270,53 +259,6 @@ export const FeedTab: React.FC<FeedTabProps> = ({
     setTouchStartY(0);
   };
 
-  const scrollTrades = (direction: 'left' | 'right') => {
-    if (!tradeScrollRef.current) return;
-    const amount = direction === 'left' ? -240 : 240;
-    tradeScrollRef.current.scrollBy({ left: amount, behavior: 'smooth' });
-  };
-
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (!tradeScrollRef.current) return;
-    setIsDragging(true);
-    dragStartX.current = e.pageX - tradeScrollRef.current.offsetLeft;
-    dragScrollLeft.current = tradeScrollRef.current.scrollLeft;
-  };
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDragging || !tradeScrollRef.current) return;
-    e.preventDefault();
-    const x = e.pageX - tradeScrollRef.current.offsetLeft;
-    const walk = (x - dragStartX.current) * 1.5;
-    tradeScrollRef.current.scrollLeft = dragScrollLeft.current - walk;
-  };
-
-  const handleMouseUpOrLeave = () => {
-    setIsDragging(false);
-  };
-
-  const handleWheel = (e: React.WheelEvent) => {
-    if (!tradeScrollRef.current) return;
-    if (e.deltaY !== 0) {
-      tradeScrollRef.current.scrollLeft += e.deltaY;
-    }
-  };
-
-  const handleToggleTrade = (trade: string) => {
-    if (trade === 'All') {
-      setSelectedTrades(['All']);
-      return;
-    }
-    setSelectedTrades((prev) => {
-      const withoutAll = prev.filter((t) => t !== 'All');
-      if (withoutAll.includes(trade)) {
-        const next = withoutAll.filter((t) => t !== trade);
-        return next.length === 0 ? ['All'] : next;
-      } else {
-        return [...withoutAll, trade];
-      }
-    });
-  };
 
   const filteredPosts = posts.filter((post) => {
     if (feedMode === 'following') {
@@ -498,7 +440,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             </div>
           )}
       {/* Top Banner */}
-      <div className={`rounded-3xl p-6 sm:p-8 border relative overflow-hidden shadow-xl ${
+      <div className={`rounded-3xl p-4 sm:p-8 border relative overflow-hidden shadow-xl ${
         isDark ? 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/40 border-slate-800' : 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-900 text-white border-slate-800'
       }`}>
         <div className="absolute right-4 top-1/2 -translate-y-1/2 opacity-10 hidden sm:block">
@@ -585,8 +527,8 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             </button>
 
             <button
-              onClick={() => setShowFiltersExpanded(!showFiltersExpanded)}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition flex items-center space-x-1 cursor-pointer ${
+              onClick={() => setPicker('feedTrades')}
+              className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-bold transition flex items-center space-x-1 cursor-pointer ${
                 !selectedTrades.includes('All')
                   ? 'bg-amber-500 text-slate-950 border-amber-500'
                   : isDark ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-200 text-slate-700'
@@ -607,208 +549,38 @@ export const FeedTab: React.FC<FeedTabProps> = ({
           </div>
         </div>
 
-        {/* Expandable Trade Filter Multi-Select Pill Bar */}
-        {showFiltersExpanded && (
-          <div className={`pt-2 border-t space-y-2 animate-fadeIn ${isDark ? 'border-slate-800/80' : 'border-slate-100'}`}>
-            <div className="flex items-center justify-between text-[11px]">
-              <span className={`font-bold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                Select multiple trades to filter simultaneously:
-              </span>
-              <button
-                onClick={() => setSelectedTrades(['All'])}
-                className="text-amber-500 font-semibold hover:underline cursor-pointer"
-              >
-                Reset Trades
-              </button>
-            </div>
-
-            <div className="relative flex items-center">
-              <button
-                type="button"
-                onClick={() => scrollTrades('left')}
-                className={`p-1 rounded-xl border transition shrink-0 z-10 cursor-pointer mr-1 ${
-                  isDark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-700 border-slate-200'
-                }`}
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-
-              <div
-                ref={tradeScrollRef}
-                onWheel={handleWheel}
-                onMouseDown={handleMouseDown}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUpOrLeave}
-                onMouseLeave={handleMouseUpOrLeave}
-                className={`flex-1 flex items-center space-x-1.5 overflow-x-auto py-1 scroll-smooth select-none no-scrollbar scrollbar-none touch-pan-x overscroll-x-contain ${
-                  isDragging ? 'cursor-grabbing' : 'cursor-grab'
-                }`}
-              >
-                {TRADE_FILTERS.map((trade) => {
-                  const isChosen = selectedTrades.includes(trade) || (trade === 'All' && selectedTrades.includes('All'));
-                  return (
-                    <button
-                      key={trade}
-                      onClick={() => handleToggleTrade(trade)}
-                      className={`shrink-0 px-2.5 py-1 rounded-full text-xs font-semibold transition cursor-pointer whitespace-nowrap flex items-center space-x-1 ${
-                        isChosen
-                          ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                          : isDark
-                          ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700/60'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-                      }`}
-                    >
-                      <span>{trade}</span>
-                      {isChosen && trade !== 'All' && <Check className="w-3 h-3 stroke-[3]" />}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => scrollTrades('right')}
-                className={`p-1 rounded-xl border transition shrink-0 z-10 cursor-pointer ml-1 ${
-                  isDark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-700 border-slate-200'
-                }`}
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-
         {!selectedTrades.includes('All') && (
-          <div className={`flex items-center justify-between pt-2 border-t ${isDark ? 'border-slate-800/80' : 'border-slate-100'} text-xs`}>
-            <span className={`flex items-center space-x-1.5 flex-wrap ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-              <span>Active multi-trade filter:</span>
-              <strong className="text-amber-500 font-bold bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/30">
-                {selectedTrades.join(', ')}
-              </strong>
-            </span>
+          <div className={`flex items-start justify-between gap-2 pt-2 border-t ${isDark ? 'border-slate-800/80' : 'border-slate-100'} text-xs`}>
+            <SelectedChips
+              values={selectedTrades}
+              onRemove={(t) => {
+                const next = selectedTrades.filter((x) => x !== t);
+                setSelectedTrades(next.length ? next : ['All']);
+              }}
+            />
             <button
               onClick={() => setSelectedTrades(['All'])}
-              className="text-slate-400 hover:text-amber-500 font-semibold cursor-pointer flex items-center space-x-1 shrink-0"
+              className="min-h-[44px] text-slate-400 hover:text-amber-500 font-semibold cursor-pointer flex items-center space-x-1 shrink-0 px-1"
             >
               <X className="w-3.5 h-3.5" />
-              <span>Clear Filter</span>
+              <span>Clear</span>
             </button>
           </div>
         )}
       </div>
 
-      {/* MODAL: SEE ALL TRADES ORGANIZED BY SOLAS SECTORS */}
-      {showAllTradesModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
-          <div
-            className={`border rounded-3xl max-w-xl w-full p-5 shadow-2xl relative max-h-[90vh] flex flex-col overflow-hidden ${
-              isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
-            }`}
-          >
-            <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
-              <div>
-                <h3 className={`text-base font-black ${isDark ? 'text-white' : 'text-slate-900'} flex items-center space-x-2`}>
-                  <span>Generation Apprenticeship Trades (Multi-Select)</span>
-                  <span className="text-[10px] bg-amber-500/20 text-amber-500 font-bold px-2 py-0.5 rounded">
-                    National Framework
-                  </span>
-                </h3>
-                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Select multiple trades to filter site activity and questions simultaneously
-                </p>
-              </div>
-              <button
-                onClick={() => setShowAllTradesModal(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-white p-1 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="pt-3">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="Search Electrician, Plumber, Carpentry, Welding..."
-                  value={tradeSearchQuery}
-                  onChange={(e) => setTradeSearchQuery(e.target.value)}
-                  className={`w-full border rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
-                    isDark ? 'bg-slate-800 border-slate-700 text-white placeholder-slate-400' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
-                  }`}
-                />
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto py-3 space-y-4 pr-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedTrades(['All']);
-                  setShowAllTradesModal(false);
-                }}
-                className={`w-full text-left p-3 rounded-xl border text-xs font-bold transition cursor-pointer flex items-center justify-between ${
-                  selectedTrades.includes('All')
-                    ? 'bg-amber-500 text-slate-950 font-black'
-                    : isDark ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white' : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-900'
-                }`}
-              >
-                <span>All Trades (Show Everything)</span>
-                {selectedTrades.includes('All') && <Check className="w-4 h-4" />}
-              </button>
-
-              {GENERATION_APPRENTICESHIP_SECTORS.map((sector) => {
-                const matchingTrades = sector.trades.filter((t) =>
-                  tradeSearchQuery.trim()
-                    ? t.toLowerCase().includes(tradeSearchQuery.toLowerCase())
-                    : true
-                );
-
-                if (matchingTrades.length === 0) return null;
-
-                return (
-                  <div key={sector.sector} className="space-y-1.5">
-                    <h4 className="text-xs font-bold text-amber-500 uppercase tracking-wider">
-                      {sector.sector}
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {matchingTrades.map((t) => {
-                        const isChosen = selectedTrades.includes(t);
-                        return (
-                          <button
-                            key={t}
-                            type="button"
-                            onClick={() => handleToggleTrade(t)}
-                            className={`text-left p-2.5 rounded-xl border text-xs transition cursor-pointer flex items-center justify-between ${
-                              isChosen
-                                ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                                : isDark
-                                ? 'bg-slate-800/70 hover:bg-slate-800 border-slate-700 text-slate-200'
-                                : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-800'
-                            }`}
-                          >
-                            <span className="truncate">{t}</span>
-                            {isChosen && <Check className="w-3.5 h-3.5 shrink-0 ml-1 font-bold" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <div className={`pt-3 border-t flex justify-end ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
-              <button
-                onClick={() => setShowAllTradesModal(false)}
-                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs cursor-pointer"
-              >
-                Apply Filters ({selectedTrades.includes('All') ? 'All' : selectedTrades.length} selected)
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
+      <PickerSheet
+        open={picker === 'feedTrades'}
+        onClose={() => setPicker(null)}
+        title="Filter by trade"
+        subtitle="Pick one or more trades. Nothing selected shows everything."
+        groups={tradePickerGroups()}
+        selected={selectedTrades.filter((t) => t !== 'All')}
+        multi
+        searchPlaceholder="Search trades…"
+        clearLabel="Show all"
+        onApply={(values) => setSelectedTrades(values.length ? values : ['All'])}
+      />
 
       {/* Post List */}
       <div className="space-y-4">
@@ -1263,49 +1035,22 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                 <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                   Trade Discipline
                 </label>
-                <select
-                  value={peopleSelectedTrade}
-                  onChange={(e) => setPeopleSelectedTrade(e.target.value)}
-                  className={`w-full text-xs py-1.5 px-2.5 rounded-xl border focus:outline-none focus:border-amber-500 cursor-pointer ${
-                    isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                  }`}
-                >
-                  <option value="All">All Trades & Disciplines</option>
-                  <option value="Electrical">Electrical / Electrician</option>
-                  <option value="Plumbing">Plumbing & Heating</option>
-                  <option value="Carpentry">Carpentry & Joinery</option>
-                  <option value="Bricklaying">Bricklaying / Masonry</option>
-                  <option value="Plastering">Plastering & Drylining</option>
-                  <option value="Painting">Painting & Decorating</option>
-                  <option value="Roofing">Roofing & Cladding</option>
-                  <option value="Mechanical">Mechanical Automation</option>
-                  <option value="Refrigeration">Refrigeration & AC</option>
-                  <option value="Scaffolding">Scaffolding</option>
-                  <option value="General Operative">General Operative</option>
-                  <option value="Tiling">Tiling</option>
-                  <option value="Flooring">Flooring</option>
-                  <option value="Groundworks">Groundworks</option>
-                  <option value="Landscaping">Landscaping</option>
-                  <option value="Glazing">Glazing</option>
-                </select>
+                <PickerField
+                  ariaLabel="Trade discipline"
+                  valueLabel={peopleSelectedTrade === 'All' ? 'All trades' : peopleSelectedTrade}
+                  onClick={() => setPicker('peopleTrade')}
+                />
               </div>
 
               <div>
                 <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                   Irish County
                 </label>
-                <select
-                  value={peopleSelectedCounty}
-                  onChange={(e) => setPeopleSelectedCounty(e.target.value)}
-                  className={`w-full text-xs py-1.5 px-2.5 rounded-xl border focus:outline-none focus:border-amber-500 cursor-pointer ${
-                    isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                  }`}
-                >
-                  <option value="All">{pack.copy.allCountry === 'All Ireland' ? pack.allRegionsLabel : pack.allRegionsLabel}</option>
-                  {['Dublin', 'Cork', 'Galway', 'Limerick', 'Waterford', 'Kildare', 'Meath', 'Wicklow', 'Louth', 'Wexford', 'Kilkenny', 'Carlow', 'Laois', 'Offaly', 'Westmeath', 'Longford', 'Tipperary', 'Clare', 'Kerry', 'Mayo', 'Roscommon', 'Sligo', 'Leitrim', 'Donegal', 'Cavan', 'Monaghan'].map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
+                <PickerField
+                  ariaLabel="County"
+                  valueLabel={peopleSelectedCounty === 'All' ? pack.allRegionsLabel : peopleSelectedCounty}
+                  onClick={() => setPicker('peopleCounty')}
+                />
               </div>
             </div>
 
@@ -1314,18 +1059,11 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                 <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                   Qualification / Ticket
                 </label>
-                <select
-                  value={peopleSelectedCredential}
-                  onChange={(e) => setPeopleSelectedCredential(e.target.value)}
-                  className={`w-full text-xs py-1.5 px-2.5 rounded-xl border focus:outline-none focus:border-amber-500 cursor-pointer ${
-                    isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
-                  }`}
-                >
-                  <option value="All">Any ticket</option>
-                  {pack.credentials.map((c) => (
-                    <option key={c.id} value={c.id}>{c.label}</option>
-                  ))}
-                </select>
+                <PickerField
+                  ariaLabel="Qualification or ticket"
+                  valueLabel={peopleSelectedCredential === 'All' ? 'Any ticket' : (credentialById(pack, peopleSelectedCredential)?.label ?? peopleSelectedCredential)}
+                  onClick={() => setPicker('peopleCredential')}
+                />
               </div>
               <div>
                 <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
@@ -1357,7 +1095,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                 <button
                   key={r.id}
                   onClick={() => setPeopleSelectedRole(r.id as any)}
-                  className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                  className={`min-h-[44px] px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
                     peopleSelectedRole === r.id
                       ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
                       : isDark
@@ -1370,6 +1108,34 @@ export const FeedTab: React.FC<FeedTabProps> = ({
               ))}
             </div>
           </div>
+
+          <PickerSheet
+            open={picker === 'peopleTrade'}
+            onClose={() => setPicker(null)}
+            title="Trade discipline"
+            groups={[{ options: [{ value: 'All', label: 'All trades & disciplines' }] }, ...tradePickerGroups()]}
+            selected={[peopleSelectedTrade]}
+            searchPlaceholder="Search trades…"
+            onApply={(v) => setPeopleSelectedTrade(v[0] ?? 'All')}
+          />
+          <PickerSheet
+            open={picker === 'peopleCounty'}
+            onClose={() => setPicker(null)}
+            title={pack.regionLabel}
+            groups={[{ options: [{ value: 'All', label: pack.allRegionsLabel }] }, ...flatPickerGroup([...new Set(pack.locations.map((l) => l.county))].sort())]}
+            selected={[peopleSelectedCounty]}
+            searchPlaceholder={`Search ${pack.regionLabel.toLowerCase()}s…`}
+            onApply={(v) => setPeopleSelectedCounty(v[0] ?? 'All')}
+          />
+          <PickerSheet
+            open={picker === 'peopleCredential'}
+            onClose={() => setPicker(null)}
+            title="Qualification / ticket"
+            groups={[{ options: [{ value: 'All', label: 'Any ticket' }, ...pack.credentials.map((c) => ({ value: c.id, label: c.label }))] }]}
+            selected={[peopleSelectedCredential]}
+            searchPlaceholder="Search tickets…"
+            onApply={(v) => setPeopleSelectedCredential(v[0] ?? 'All')}
+          />
 
           {/* Results Header */}
           <div className="flex items-center justify-between px-1">
@@ -1551,7 +1317,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
 
       {/* Modal: Create Post */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             className={`border rounded-3xl max-w-lg w-full p-5 shadow-2xl relative max-h-[90vh] flex flex-col ${
               isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -1575,23 +1341,20 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                 <label className="block text-xs font-semibold mb-1">
                   Tag Generation Apprenticeship Discipline
                 </label>
-                <select
-                  value={newTradeTag}
-                  onChange={(e) => setNewTradeTag(e.target.value as TradeType)}
-                  className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
-                    isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
-                  }`}
-                >
-                  {GENERATION_APPRENTICESHIP_SECTORS.map((sector) => (
-                    <optgroup key={sector.sector} label={sector.sector}>
-                      {sector.trades.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
+                <PickerField
+                  ariaLabel="Tag trade discipline"
+                  valueLabel={newTradeTag}
+                  onClick={() => setPicker('postTrade')}
+                />
+                <PickerSheet
+                  open={picker === 'postTrade'}
+                  onClose={() => setPicker(null)}
+                  title="Tag a trade"
+                  groups={tradePickerGroups()}
+                  selected={[newTradeTag]}
+                  searchPlaceholder="Search trades…"
+                  onApply={(v) => { if (v[0]) setNewTradeTag(v[0] as TradeType); }}
+                />
               </div>
 
               <div>

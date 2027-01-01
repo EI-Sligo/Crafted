@@ -22,6 +22,7 @@ import { useTheme } from '../context/ThemeContext';
 import { EmptyState } from './EmptyState';
 import { useCountryPack } from '../context/CountryContext';
 import { formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { PickerSheet, PickerField, flatPickerGroup } from './PickerSheet';
 
 interface MarketplaceTabProps {
   currentUser: UserProfile;
@@ -58,6 +59,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [maxPrice, setMaxPrice] = useState<number | ''>('');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [selectedItemDetail, setSelectedItemDetail] = useState<MarketplaceItem | null>(null);
 
   // New item form state
@@ -236,7 +238,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
         </div>
       )}
       {/* Top Banner */}
-      <div className={`rounded-3xl p-6 sm:p-8 border relative overflow-hidden shadow-xl ${
+      <div className={`rounded-3xl p-4 sm:p-8 border relative overflow-hidden shadow-xl ${
         isDark ? 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/40 border-slate-800' : 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-900 text-white border-slate-800'
       }`}>
         <div className="absolute right-4 top-1/2 -translate-y-1/2 opacity-10 hidden sm:block">
@@ -299,24 +301,28 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
           </div>
         </div>
 
-        {/* Category Pills */}
-        <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 scrollbar-none no-scrollbar">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium transition cursor-pointer ${
-                selectedCategory === cat
-                  ? 'bg-amber-500 text-slate-950 font-bold'
-                  : isDark
-                  ? 'bg-slate-800/80 hover:bg-slate-800 text-slate-300 border border-slate-700/60'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
-              }`}
-            >
-              {cat}
+        {/* Category picker (pop-up list instead of a cramped pill row) */}
+        <div className="flex items-center gap-2">
+          <PickerField
+            className="flex-1"
+            ariaLabel="Filter classifieds by category"
+            valueLabel={selectedCategory === 'All' ? 'All categories' : selectedCategory}
+            onClick={() => setShowCategoryPicker(true)}
+          />
+          {selectedCategory !== 'All' && (
+            <button type="button" onClick={() => setSelectedCategory('All')} className="min-h-[44px] px-2 text-xs font-bold text-amber-500 cursor-pointer shrink-0">
+              Clear
             </button>
-          ))}
+          )}
         </div>
+        <PickerSheet
+          open={showCategoryPicker}
+          onClose={() => setShowCategoryPicker(false)}
+          title="Category"
+          groups={flatPickerGroup(CATEGORIES.map((c) => (c === 'All' ? 'All categories' : c)))}
+          selected={[selectedCategory === 'All' ? 'All categories' : selectedCategory]}
+          onApply={(v) => setSelectedCategory(v[0] === 'All categories' ? 'All' : (v[0] ?? 'All'))}
+        />
       </div>
 
       {/* 2-Column Masonry Grid */}
@@ -459,7 +465,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
 
       {/* Modal: Post New Classified Item */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className={`${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'} border rounded-2xl max-w-lg w-full p-5 shadow-2xl relative max-h-[90vh] overflow-y-auto`}>
             <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'} mb-4`}>
               <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'} flex items-center space-x-2`}>
@@ -488,7 +494,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className={`block text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'} mb-1`}>
                     Category
