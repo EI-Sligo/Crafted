@@ -236,6 +236,9 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
   const [openPriceGroups, setOpenPriceGroups] = useState<Record<string, boolean>>({ Subscriptions: true });
   const [savedWas, setSavedWas] = useState<Record<string, number>>({});
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [planDraft, setPlanDraft] = useState<Record<string, { premium_tier: string; business_tier: string; provider_plan: string; provider_verified: boolean }>>({});
+  const [openContent, setOpenContent] = useState<string | null>(null);
+  const [contentEdit, setContentEdit] = useState<Record<string, { title: string; price: string }>>({});
 
   // Content
   const [contentType, setContentType] = useState<AdminContentType>('posts');
@@ -474,12 +477,30 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
     }
   };
 
-  const runContentAction = async (item: AdminContentItem, action: 'remove' | 'boost') => {
+  const userSummary = (user: AdminUser): string => {
+    const parts: string[] = [];
+    if (user.business_tier && user.business_tier !== 'standard') parts.push(`${planLabel(user.business_tier)} (business)`);
+    if (user.premium_tier && user.premium_tier !== 'none') parts.push(`${planLabel(user.premium_tier)} (premium)`);
+    if (user.provider_plan && user.provider_plan !== 'none') parts.push(`${planLabel(user.provider_plan)}${user.provider_status === 'verified' ? ' (verified)' : ' (verification pending)'}`);
+    return parts.length ? parts.join(' + ') : 'Free user';
+  };
+
+  const savePlans = async (user: AdminUser) => {
+    const draft = planDraft[user.id] || { premium_tier: user.premium_tier || 'none', business_tier: user.business_tier || 'standard', provider_plan: user.provider_plan || 'none', provider_verified: user.provider_status === 'verified' };
+    setBusy(`user:${user.id}:set_plans`);
+    try {
+      await adminService.setPlans(user.id, draft);
+      setNotice(`Plans updated for ${user.name || user.email}.`);
+      await loadUsers(userQuery); setProviders(null);
+    } catch (err) { setUsersError(errMessage(err)); } finally { setBusy(null); }
+  };
+
+  const runContentAction = async (item: AdminContentItem, action: string, extra?: { days?: number; title?: string; price?: number }) => {
     setBusy(`content:${String(item.id)}:${action}`);
     setContentError(null);
     try {
-      await adminService.contentAction(contentType, item.id, action);
-      setNotice(action === 'remove' ? 'Content removed.' : 'Classified boosted.');
+      await adminService.contentAction(contentType, item.id, action, extra);
+      setNotice(`Content ${action} done.`);
       await loadContent(contentType);
     } catch (err) {
       setContentError(errMessage(err));
@@ -919,10 +940,8 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                         <div className={`text-xs mt-1 ${muted}`}>
                           {[user.trade, user.town, user.county, humanize(user.trade_status)].filter(Boolean).join(' · ') || 'No profile details'}
                         </div>
-                        <div className={`text-[11px] mt-1 ${muted}`}>
-                          Premium: {planLabel(user.premium_tier === 'none' ? null : user.premium_tier)} · Business: {user.business_tier === 'standard' || !user.business_tier ? 'Standard' : planLabel(user.business_tier)} · Provider:{' '}
-                          {planLabel(user.provider_plan === 'none' ? null : user.provider_plan)} ({humanize(user.provider_status) || 'n/a'}) · Joined {formatDate(user.created_at)}
-                        </div>
+                        <div className="text-sm font-bold mt-1 text-amber-500">{userSummary(user)}</div>
+                        <div className={`text-[11px] mt-0.5 ${muted}`}>{humanize(user.trade_status) || 'Tradesperson'} · Joined {formatDate(user.created_at)}</div>
                       </div>
                       <button type="button" aria-expanded={openUser === user.id} onClick={() => setOpenUser(openUser === user.id ? null : user.id)} className={btn}>
                         {openUser === user.id ? 'Close' : 'Manage'}
@@ -930,85 +949,43 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     </div>
                     {openUser === user.id && (
                     <>
-                    <div className="flex justify-start mt-3">
-                      <label className="block shrink-0 max-w-full">
-                        <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Plan to grant free</span>
-                        <select
-                          value={selectedPlan}
-                          onChange={(e) => setPlanByUser((prev) => ({ ...prev, [user.id]: e.target.value }))}
-                          className={`${inputBase} w-auto max-w-full`}
-                          aria-label={`Plan to grant ${user.name || user.id}`}
-                        >
-                          {PLAN_GROUPS.map((g) => (
-                            <optgroup key={g.label} label={g.label}>
-                              {g.plans.map((p) => (
-                                <option key={p.value} value={p.value}>{p.label}</option>
-                              ))}
-                            </optgroup>
-                          ))}
-                        </select>
-                        <span className={`block text-[11px] mt-1 max-w-[260px] ${muted}`}>
-                          Choose a plan, then tap Grant premium / Grant business / Grant provider below — it gives that plan free, with no Stripe charge.
-                        </span>
-                      </label>
-                    </div>
-
+                    {(() => {
+                      const draft = planDraft[user.id] || { premium_tier: user.premium_tier || 'none', business_tier: user.business_tier || 'standard', provider_plan: user.provider_plan || 'none', provider_verified: user.provider_status === 'verified' };
+                      const setDraft = (patch: Partial<typeof draft>) => setPlanDraft((prev) => ({ ...prev, [user.id]: { ...draft, ...patch } }));
+                      const sel = (label: string, value: string, onChange: (v: string) => void, options: [string, string][]) => (
+                        <label className="block flex-1 min-w-[150px]">
+                          <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>{label}</span>
+                          <select value={value} onChange={(e) => onChange(e.target.value)} className={`${inputBase} w-full min-h-[48px]`} aria-label={`${label} for ${user.name || user.id}`}>
+                            {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                          </select>
+                        </label>
+                      );
+                      return (
+                        <div className="mt-3 space-y-3">
+                          <p className={`text-[11px] ${muted}`}>Set plans directly — free, no Stripe charge. Save applies all three.</p>
+                          <div className="flex flex-wrap gap-3">
+                            {sel('Premium plan', draft.premium_tier, (v) => setDraft({ premium_tier: v }), [['none','None'],['apprentice_sponsor','Apprentice Sponsor'],['master_contractor','Master Contractor']])}
+                            {sel('Business plan', draft.business_tier === 'provider_public' || draft.business_tier === 'provider_private' ? 'standard' : draft.business_tier, (v) => setDraft({ business_tier: v }), [['standard','Standard'],['employer_pro','Employer Pro'],['manufacturer_showcase','Manufacturer Showcase']])}
+                            {sel('Provider plan', draft.provider_plan, (v) => setDraft({ provider_plan: v }), [['none','None'],['provider_public','Public / Reduced Rate'],['provider_private','Private']])}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3">
+                            <label className="flex items-center gap-2 text-xs font-bold min-h-[44px]">
+                              <input type="checkbox" checked={draft.provider_verified} disabled={draft.provider_plan === 'none'} onChange={(e) => setDraft({ provider_verified: e.target.checked })} className="w-5 h-5" />
+                              Provider verified
+                            </label>
+                            <button type="button" disabled={userBusy} onClick={() => void savePlans(user)} className={primaryBtn}>Save plans</button>
+                          </div>
+                        </div>
+                      );
+                    })()}
                     <div className="flex flex-wrap gap-2 mt-3">
                       {!user.is_admin && (user.is_suspended ? (
-                        <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'unsuspend').catch(() => undefined)} className={btn}>
-                          Unsuspend
-                        </button>
+                        <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'unsuspend').catch(() => undefined)} className={btn}>Unsuspend</button>
                       ) : (
-                        <button
-                          type="button"
-                          disabled={userBusy}
-                          onClick={() =>
-                            openConfirm({
-                              title: 'Suspend user?',
-                              body: `${user.name || user.email || user.id} will be suspended and unable to use Crafted until unsuspended.`,
-                              confirmLabel: 'Suspend',
-                              action: () => runUserAction(user, 'suspend'),
-                            })
-                          }
-                          className={btn}
-                        >
+                        <button type="button" disabled={userBusy} onClick={() => openConfirm({ title: 'Suspend user?', body: `${user.name || user.email || user.id} will be suspended until unsuspended.`, confirmLabel: 'Suspend', action: () => runUserAction(user, 'suspend') })} className={btn}>
                           <Ban className="w-4 h-4" /> Suspend
                         </button>
                       ))}
-                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'grant_premium').catch(() => undefined)} className={btn}>
-                        <Crown className="w-4 h-4" /> Grant premium
-                      </button>
-                      {user.premium_tier && user.premium_tier !== 'none' && (
-                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'revoke_premium').catch(() => undefined)} className={btn}>
-                        Revoke premium
-                      </button>
-                      )}
-                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'grant_business').catch(() => undefined)} className={btn}>
-                        Grant business
-                      </button>
-                      {user.business_tier && user.business_tier !== 'standard' && (
-                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'revoke_business').catch(() => undefined)} className={btn}>
-                        Revoke business
-                      </button>
-                      )}
-                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'grant_provider').catch(() => undefined)} className={btn}>
-                        Grant provider
-                      </button>
-                      {user.provider_plan && user.provider_plan !== 'none' && (
-                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'revoke_provider').catch(() => undefined)} className={btn}>
-                        Revoke provider
-                      </button>
-                      )}
-                      {user.provider_plan && user.provider_plan !== 'none' && user.provider_status !== 'verified' && (
-                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'verify_provider').catch(() => undefined)} className={btn}>
-                        <BadgeCheck className="w-4 h-4" /> Verify provider
-                      </button>
-                      )}
-                      {user.provider_status === 'pending_verification' && (
-                      <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'reject_provider').catch(() => undefined)} className={btn}>
-                        Reject provider
-                      </button>
-                      )}
                       {!user.is_admin && (
                       <div className={`w-full border-t pt-3 mt-1 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
                       <button
@@ -1072,35 +1049,58 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             <div className={card}><p className={`text-sm ${muted}`}>Nothing here.</p></div>
           ) : (
             <div className="space-y-3">
-              {(contentItems || []).map((item) => (
-                <div key={String(item.id)} className={card}>
-                  <div className="font-bold text-sm break-words">{contentTitle(item)}</div>
-                  <div className={`text-[11px] mt-1 ${muted}`}>{contentMeta(item).join(' · ')}</div>
-                  <div className="flex flex-wrap gap-2 mt-3">
-                    {contentType === 'classifieds' && (
-                      <button
-                        type="button"
-                        disabled={busy === `content:${String(item.id)}:boost`}
-                        onClick={() => void runContentAction(item, 'boost').catch(() => undefined)}
-                        className={btn}
-                      >
-                        <Rocket className="w-4 h-4" /> Boost
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={busy === `content:${String(item.id)}:remove`}
-                      onClick={() => {
-                        if (confirmRemoveId === String(item.id)) { setConfirmRemoveId(null); void runContentAction(item, 'remove').catch(() => undefined); }
-                        else setConfirmRemoveId(String(item.id));
-                      }}
-                      className={dangerBtn}
-                    >
-                      <Trash2 className="w-4 h-4" /> {confirmRemoveId === String(item.id) ? 'Tap again to confirm remove' : 'Remove'}
-                    </button>
+              {(contentItems || []).map((item) => {
+                const id = String(item.id);
+                const open = openContent === id;
+                const boosted = item.is_boosted === true || item.is_featured === true;
+                const isDraft = item.status === 'draft';
+                const priceVal = item.price_euros ?? item.cost_amount ?? item.rate_amount;
+                const edit = contentEdit[id] || { title: contentTitle(item), price: priceVal !== undefined && priceVal !== null ? String(priceVal) : '' };
+                const act = (a: string, extra?: { days?: number; title?: string; price?: number }) => void runContentAction(item, a, extra).catch(() => undefined);
+                return (
+                <div key={id} className={card}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm break-words">{contentTitle(item)}{boosted ? ' 🚀' : ''}{isDraft ? ' (draft)' : ''}</div>
+                      <div className={`text-[11px] mt-1 ${muted}`}>{contentMeta(item).join(' · ')}{(item.expires_at || item.boost_expires_at) ? ` · Expires ${formatDate(String(item.expires_at || item.boost_expires_at))}` : ''}</div>
+                    </div>
+                    <button type="button" aria-expanded={open} onClick={() => setOpenContent(open ? null : id)} className={btn}>{open ? 'Close' : 'Manage'}</button>
                   </div>
+                  {open && (
+                    <div className="mt-3 space-y-3">
+                      <div className="flex flex-wrap gap-2">
+                        {boosted
+                          ? <button type="button" onClick={() => act('unboost')} className={btn}>Unboost</button>
+                          : <button type="button" onClick={() => act('boost')} className={btn}><Rocket className="w-4 h-4" /> Boost now (7 days)</button>}
+                        {isDraft
+                          ? <button type="button" onClick={() => act('activate')} className={btn}>Activate / Publish</button>
+                          : <button type="button" onClick={() => act('draft')} className={btn}>Mark draft</button>}
+                        <button type="button" onClick={() => act('extend', { days: 7 })} className={btn}>Extend expiry +7d</button>
+                        <button type="button" onClick={() => act('extend', { days: 30 })} className={btn}>Extend expiry +30d</button>
+                      </div>
+                      <div className="flex flex-wrap gap-2 items-end">
+                        <label className="block flex-1 min-w-[180px]">
+                          <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Title</span>
+                          <input value={edit.title} onChange={(e) => setContentEdit((prev) => ({ ...prev, [id]: { ...edit, title: e.target.value } }))} className={input} />
+                        </label>
+                        {contentType !== 'posts' && contentType !== 'stolen' && (
+                          <label className="block w-32">
+                            <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Price (€)</span>
+                            <input value={edit.price} inputMode="decimal" onChange={(e) => setContentEdit((prev) => ({ ...prev, [id]: { ...edit, price: e.target.value } }))} className={input} />
+                          </label>
+                        )}
+                        <button type="button" onClick={() => act('edit', { title: edit.title, price: edit.price === '' ? undefined : Number(edit.price) })} className={primaryBtn}>Save edit</button>
+                      </div>
+                      <div className={`border-t pt-3 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+                        <button type="button" onClick={() => { if (confirmRemoveId === id) { setConfirmRemoveId(null); act('remove'); } else setConfirmRemoveId(id); }} className={dangerBtn}>
+                          <Trash2 className="w-4 h-4" /> {confirmRemoveId === id ? 'Tap again to confirm delete' : 'Delete'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

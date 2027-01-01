@@ -228,10 +228,17 @@ export const adminService = {
     return Array.isArray(data?.items) ? data.items : [];
   },
 
-  contentAction(type: AdminContentType, id: string | number, action: 'remove' | 'boost'): Promise<unknown> {
+  contentAction(type: AdminContentType, id: string | number, action: string, extra?: { days?: number; title?: string; price?: number }): Promise<unknown> {
     return adminRequest('/api/admin/content/action', {
       method: 'POST',
-      body: { type, id, action },
+      body: { type, id, action, ...(extra || {}) },
+    });
+  },
+
+  setPlans(userId: string, plans: { premium_tier: string; business_tier: string; provider_plan: string; provider_verified: boolean }): Promise<unknown> {
+    return adminRequest(`/api/admin/users/${encodeURIComponent(userId)}/action`, {
+      method: 'POST',
+      body: { action: 'set_plans', ...plans },
     });
   },
 
