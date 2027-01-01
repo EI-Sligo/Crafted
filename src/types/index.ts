@@ -166,6 +166,8 @@ export interface UserProfile {
   accountType?: 'personal' | 'business' | 'training_provider';
   userType?: 'apprentice' | 'tradesperson' | 'employer';
   onboardingCompletedAt?: string;
+  /** ISO country pack code; existing users default to 'IE'. */
+  countryCode?: 'IE' | 'GB';
   businessCategory?: 'contractor_employer' | 'tool_manufacturer' | 'material_supplier';
   businessTier?: 'standard' | 'employer_pro' | 'manufacturer_showcase';
   trainingProviderCategory?: 'government_nonprofit' | 'etb' | 'technological_university' | 'private_provider';

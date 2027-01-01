@@ -13,6 +13,7 @@ import { initPushNotifications } from './services/pushNotifications';
 import { captureReferralFromUrl, landingTabForUserType, markOnboardingComplete, needsOnboarding } from './services/onboarding';
 import { supabaseService } from './services/supabaseService';
 import { isSupabaseConfigured } from './services/supabaseClient';
+import { CountryProvider } from './context/CountryContext';
 
 // Lazy-loaded major tab components for effective bundle splitting & faster load times
 const FeedTab = lazy(() => import('./components/FeedTab').then((m) => ({ default: m.FeedTab })));
@@ -228,6 +229,7 @@ export default function App() {
   // If not authenticated, render Login & Registration screen
   if (!isAuthenticated) {
     return (
+      <CountryProvider countryCode={currentUser.countryCode || currentUser.location?.countryCode}>
       <Suspense fallback={<TabLoadingFallback />}>
         <LoginPage
           onLoginSuccess={(user) => {
@@ -238,11 +240,13 @@ export default function App() {
           }}
         />
       </Suspense>
+      </CountryProvider>
     );
   }
 
   if (showOnboarding) {
     return (
+      <CountryProvider countryCode={currentUser.countryCode || currentUser.location?.countryCode}>
       <Suspense fallback={<TabLoadingFallback />}>
         <OnboardingFlow
           user={currentUser}
@@ -259,6 +263,7 @@ export default function App() {
           }}
         />
       </Suspense>
+      </CountryProvider>
     );
   }
 
@@ -340,6 +345,7 @@ export default function App() {
   };
 
   return (
+    <CountryProvider countryCode={currentUser.countryCode || currentUser.location?.countryCode}>
     <div
       className={`min-h-screen flex flex-col font-sans selection:bg-amber-500 selection:text-slate-950 transition-colors pb-[calc(5rem+env(safe-area-inset-bottom))] ${
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
@@ -469,5 +475,6 @@ export default function App() {
         )}
       </Suspense>
     </div>
+    </CountryProvider>
   );
 }

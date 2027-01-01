@@ -5,6 +5,8 @@ import { stripeSubscriptionManager } from '../services/stripeSubscriptionManager
 import { stripeService } from '../services/stripeService';
 import { useTheme } from '../context/ThemeContext';
 import { APP_CONFIG } from '../config/appConfig';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface StripeCheckoutModalProps {
   isOpen: boolean;
@@ -25,6 +27,7 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
   item,
   onSuccess,
 }) => {
+  const pack = useCountryPack();
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
@@ -131,7 +134,7 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
                 </div>
               </div>
               <div className="text-xl font-black text-amber-500 font-mono">
-                €{item.priceEuros.toFixed(2)}
+                {formatMoney(pack, item.priceEuros)}
               </div>
             </div>
 
@@ -153,7 +156,7 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
               <span>
                 {isRedirecting
                   ? 'Connecting to Stripe Checkout...'
-                  : `Pay €${item.priceEuros.toFixed(2)} with Live Stripe Checkout`}
+                  : `Pay ${formatMoney(pack, item.priceEuros)} with Live Stripe Checkout`}
               </span>
               <ExternalLink className="w-3.5 h-3.5 opacity-80" />
             </button>
@@ -226,7 +229,7 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
               disabled={isProcessing}
               className="w-full bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-black py-3 rounded-xl text-xs transition cursor-pointer shadow-lg shadow-amber-500/20 disabled:opacity-50"
             >
-              {isProcessing ? 'Processing with Stripe...' : `Pay €${item.priceEuros.toFixed(2)} Securely`}
+              {isProcessing ? 'Processing with Stripe...' : `Pay ${formatMoney(pack, item.priceEuros)} Securely`}
             </button>
             </>)}
           </form>

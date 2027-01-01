@@ -3,6 +3,8 @@ import { X, Award, Plus, Trash2, ShieldCheck } from 'lucide-react';
 import { UserProfile } from '../types';
 import { storageService } from '../services/storage';
 import { useTheme } from '../context/ThemeContext';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface ManageCertificationsModalProps {
   isOpen: boolean;
@@ -17,6 +19,7 @@ export const ManageCertificationsModal: React.FC<ManageCertificationsModalProps>
   user,
   onSave,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
   const [hasSafePass, setHasSafePass] = useState(user.hasSafePass);
   const [safePassExpiry, setSafePassExpiry] = useState(user.safePassExpiry || '2028-09-15');
@@ -34,7 +37,7 @@ export const ManageCertificationsModal: React.FC<ManageCertificationsModalProps>
     user.trackSolasLogbook !== false
   );
   const [certifications, setCertifications] = useState<string[]>(
-    user.certifications || ['Safe Pass', 'Manual Handling', 'Abrasive Wheels', 'MEWP IPAF']
+    user.certifications || pack.defaultCertifications
   );
   const [newCert, setNewCert] = useState('');
 
@@ -95,12 +98,12 @@ export const ManageCertificationsModal: React.FC<ManageCertificationsModalProps>
                 className="w-4 h-4 rounded border-slate-700 text-amber-500 focus:ring-amber-500"
               />
               <label htmlFor="modal-safepass" className="font-bold text-xs cursor-pointer">
-                Safe Pass Card Valid
+                {pack.credentials.site_safety.label} Card Valid
               </label>
             </div>
             {hasSafePass && (
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Safe Pass Expiry Date</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{pack.credentials.site_safety.shortLabel} Expiry Date</label>
                 <input
                   type="date"
                   value={safePassExpiry}

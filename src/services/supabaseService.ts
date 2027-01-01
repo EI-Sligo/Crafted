@@ -72,6 +72,7 @@ export const supabaseMappers = {
       portfolio: Array.isArray(row.portfolio) ? row.portfolio : [],
       workHistory: Array.isArray(row.work_history) ? row.work_history : [],
       skills: Array.isArray(row.skills) ? row.skills : [],
+      countryCode: row.country_code === 'GB' ? 'GB' : 'IE',
     };
   },
 
@@ -111,9 +112,10 @@ export const supabaseMappers = {
     if (profile.location?.country !== undefined) {
       row.country = profile.location.country;
     }
-    if (profile.location?.countryCode !== undefined) {
-      row.country_code = profile.location.countryCode;
-    }
+    // Optional column (see SUPABASE_SCHEMA.md country-pack section):
+    // only sent when known, so pre-migration databases keep working.
+    const cc = profile.countryCode || profile.location?.countryCode;
+    if (cc !== undefined) row.country_code = cc;
 
     return row;
   },

@@ -20,6 +20,8 @@ import {
 import { UserProfile, CustomUserGroup } from '../types';
 import { storageService } from '../services/storage';
 import { useTheme } from '../context/ThemeContext';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 const TRADE_SKILL_SUGGESTIONS: Record<string, string[]> = {
   Electrician: [
@@ -73,6 +75,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   currentUser,
   onOpenDirectMessage,
 }) => {
+  const pack = useCountryPack();
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
@@ -211,7 +214,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 <span>•</span>
                 <span className="text-slate-400 flex items-center space-x-1">
                   <MapPin className="w-3 h-3 text-slate-400" />
-                  <span>{profileUser.location.town}, Co. {profileUser.location.county}</span>
+                  <span>{formatLocation(pack, profileUser.location)}</span>
                 </span>
               </div>
 
@@ -226,7 +229,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             {profileUser.hasSafePass && (
               <span className="inline-flex items-center space-x-1 bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Safe Pass Valid (Expires: {profileUser.safePassExpiry})</span>
+                <span>{pack.credentials.site_safety.shortLabel} Valid (Expires: {profileUser.safePassExpiry})</span>
               </span>
             )}
             {profileUser.accountType !== 'business' && (profileUser.isApprentice || profileUser.trade.includes('Apprentice')) && profileUser.apprenticePhase && (
@@ -238,7 +241,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             {profileUser.hasCifBadge && (
               <span className="inline-flex items-center space-x-1 bg-purple-500/15 text-purple-500 border border-purple-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                 <Award className="w-3.5 h-3.5" />
-                <span>CIF Registered</span>
+                <span>{pack.credentials.industry_body.description}</span>
               </span>
             )}
           </div>

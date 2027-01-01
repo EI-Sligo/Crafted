@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { Trash2, Loader2, FileText } from 'lucide-react';
 import { authService } from '../services/authService';
 import { APP_CONFIG } from '../config/appConfig';
+import { useCountryPack } from '../context/CountryContext';
+import { formatDistance } from '../config/countries';
 
 interface AccountDeletionCardProps {
   isDark: boolean;
@@ -15,6 +17,7 @@ interface AccountDeletionCardProps {
  * Demo edition: clears local demo data only.
  */
 export const AccountDeletionCard: React.FC<AccountDeletionCardProps> = ({ isDark, onDeleted }) => {
+  const pack = useCountryPack();
   const [confirming, setConfirming] = useState(false);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -55,6 +58,7 @@ export const AccountDeletionCard: React.FC<AccountDeletionCardProps> = ({ isDark
       <h3 className={`text-sm font-bold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
         <FileText className="w-4 h-4 text-amber-500" />
         <span>Privacy, Terms &amp; Your Data</span>
+        <span className="block text-[11px] opacity-70">{pack.legal.privacyHook}</span>
       </h3>
       <div className="flex flex-wrap gap-3 text-xs font-bold">
         <a href="./privacy.html" target="_blank" rel="noreferrer" className="text-amber-500 underline min-h-[44px] inline-flex items-center">

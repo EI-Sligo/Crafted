@@ -45,6 +45,8 @@ import { ManageCertificationsModal } from './ManageCertificationsModal';
 import { AdCreatorModal } from './AdCreatorModal';
 import { SolasLogbookModal } from './SolasLogbookModal';
 import { AccountDeletionCard } from './AccountDeletionCard';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface ProfileTabProps {
   currentUser: UserProfile;
@@ -71,6 +73,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   locationMethodDesc = '',
   onLogout,
 }) => {
+  const pack = useCountryPack();
   const { isDark, theme, toggleTheme, setTheme } = useTheme();
   const [user, setUser] = useState<UserProfile>(currentUser);
 
@@ -245,13 +248,13 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         <div className="relative z-10 space-y-3 max-w-2xl">
           <div className="inline-flex items-center space-x-2 bg-amber-500/20 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider">
             <Award className="w-3.5 h-3.5" />
-            <span>Irish Trade Credentials & Digital CV</span>
+            <span>{pack.adjective} Trade Credentials & Digital CV</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
             Tradesperson Profile
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Manage your verified Safe Pass, Solas logbook, trade qualifications, and portfolio projects.
+            Manage your verified {pack.credentials.site_safety.shortLabel}, {pack.logbookLabel}, trade qualifications, and portfolio projects.
           </p>
 
           <div className="pt-1">
@@ -333,7 +336,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               <span>•</span>
               <span className="flex items-center space-x-1">
                 <MapPin className="w-3 h-3 text-slate-400" />
-                <span>{user.location.town}, Co. {user.location.county}</span>
+                <span>{formatLocation(pack, user.location)}</span>
               </span>
               <span>•</span>
               <span>{user.yearsExperience} yrs on site</span>
@@ -346,7 +349,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               {user.hasSafePass && (
                 <span className="inline-flex items-center space-x-1 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                   <ShieldCheck className="w-3 h-3" />
-                  <span>Safe Pass Valid (Expires: {user.safePassExpiry})</span>
+                  <span>{pack.credentials.site_safety.shortLabel} Valid (Expires: {user.safePassExpiry})</span>
                 </span>
               )}
 
@@ -359,7 +362,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               {user.hasCifBadge && (
                 <span className="inline-flex items-center space-x-1 bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                   <Award className="w-3 h-3" />
-                  <span>CIF Registered</span>
+                  <span>{pack.credentials.industry_body.description}</span>
                 </span>
               )}
             </div>
@@ -429,7 +432,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             }`}
           >
             <MapPin className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-            <span className="truncate">{user.location.town}, Co. {user.location.county}</span>
+            <span className="truncate">{formatLocation(pack, user.location)}</span>
           </div>
         </div>
       </div>
@@ -610,7 +613,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-              Irish Trade Cards & Site Safety Credentials
+              {pack.adjective} Trade Cards & Site Safety Credentials
             </h3>
             <button
               onClick={() => setShowManageCertsModal(true)}
@@ -634,7 +637,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>Safe Pass Card (Site Safety)</h4>
+                  <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>{pack.credentials.site_safety.label} Card (Site Safety)</h4>
                   <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${
                     user.hasSafePass
                       ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
@@ -644,7 +647,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   </span>
                 </div>
                 <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                  {user.hasSafePass ? `Verified Safe Pass (Expires: ${user.safePassExpiry || '2028-09-15'})` : 'Toggle on to display Safe Pass verified status on your posts & profile.'}
+                  {user.hasSafePass ? `Verified ${pack.credentials.site_safety.shortLabel} (Expires: ${user.safePassExpiry || '2028-09-15'})` : `Toggle on to display ${pack.credentials.site_safety.shortLabel} verified status on your posts & profile.`}
                 </p>
               </div>
             </div>
@@ -669,7 +672,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               }`}
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>{user.hasSafePass ? 'Safe Pass Enabled ✓' : 'Enable Safe Pass'}</span>
+              <span>{user.hasSafePass ? '{pack.credentials.site_safety.shortLabel} Enabled ✓' : 'Enable {pack.credentials.site_safety.shortLabel}'}</span>
             </button>
           </div>
 
@@ -689,7 +692,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                     </span>
                   </div>
                   <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                    Active hiring contractor / subcontractor firm registered in Ireland.
+                    Active hiring contractor / subcontractor firm registered in {pack.name}.
                   </p>
                 </div>
               </div>
@@ -775,7 +778,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                     </span>
                   </div>
                   <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                    Fully Qualified {user.trade} • {user.yearsExperience} years on-site experience across Ireland.
+                    Fully Qualified {user.trade} • {user.yearsExperience} years on-site experience {pack.copy.acrossCountry}.
                   </p>
                 </div>
               </div>
@@ -794,7 +797,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 </div>
                 <div className="space-y-1">
                   <div className="flex items-center space-x-2">
-                    <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>Safe Pass Card</h4>
+                    <h4 className={`font-bold text-xs ${isDark ? 'text-white' : 'text-slate-900'}`}>{pack.credentials.site_safety.label} Card</h4>
                     <span className="bg-emerald-500/20 text-emerald-500 text-[10px] font-bold px-1.5 py-0.2 rounded">
                       VALID
                     </span>
@@ -1141,7 +1144,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   <span>Automatic GPS Geolocation & Radius</span>
                 </h3>
                 <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Current town: <strong>{currentLocation.town}, Co. {currentLocation.county}</strong> •{' '}
+                  Current town: <strong>{formatLocation(pack, currentLocation)}</strong> •{' '}
                   <span className={`font-semibold ${isGpsAuto ? 'text-emerald-400' : 'text-amber-500'}`}>
                     {isGpsAuto ? 'Auto-Detected (Active)' : 'Manually Set'}
                   </span>
@@ -1240,7 +1243,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 >
                   <span className="font-bold text-xs">Training Provider</span>
                   <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    ETB, Technological University, SOLAS, or Private Provider
+                    {pack.credentials.apprenticeship_authority.shortLabel}, college, university, or private provider
                   </span>
                 </button>
               </div>
@@ -1272,8 +1275,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                       }`}
                     >
                       <option value="standard">Standard Business Profile (Free)</option>
-                      <option value="employer_pro">Employer Pro Subscription (€19.99/mo)</option>
-                      <option value="manufacturer_showcase">Tool & Material Manufacturer Showcase (€49.99/mo)</option>
+                      <option value="employer_pro">Employer Pro Subscription ({formatMoney(pack, 19.99)}/mo)</option>
+                      <option value="manufacturer_showcase">Tool & Material Manufacturer Showcase ({formatMoney(pack, 49.99)}/mo)</option>
                     </select>
                   </div>
                 </div>
@@ -1290,7 +1293,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                         isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
                       }`}
                     >
-                      <option value="government_nonprofit">Government Non-Profit Agency (SOLAS - Free)</option>
+                      <option value="government_nonprofit">Government Non-Profit Agency ({pack.credentials.apprenticeship_authority.shortLabel} - Free)</option>
                       <option value="etb">ETB / Education and Training Board (Free)</option>
                       <option value="technological_university">Technological University / College (Free)</option>
                       <option value="private_provider">Private Certified Training Provider (Paid Monthly)</option>
@@ -1325,7 +1328,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   <span>Business Feed Advertisements Manager</span>
                 </h3>
                 <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  As a registered business profile, you can purchase and instantly broadcast sponsored advertisements, special tool offers, or recruitment drives directly to the All-Ireland Trade Feed.
+                  As a registered business profile, you can purchase and instantly broadcast sponsored advertisements, special tool offers, or recruitment drives directly to the {pack.copy.allCountry} Trade Feed.
                 </p>
               </div>
 
@@ -1335,7 +1338,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 className="bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md flex items-center space-x-2"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>Create & Purchase Sponsored Feed Ad (€49)</span>
+                <span>Create & Purchase Sponsored Feed Ad ({formatMoney(pack, 49)})</span>
               </button>
             </div>
           )}
@@ -1365,7 +1368,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 <div>
                   <div className="text-xs font-bold text-amber-500">Apprentice Sponsor</div>
                   <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                    €29 <span className="text-xs font-normal text-slate-400">/ month</span>
+                    {formatMoney(pack, 29)} <span className="text-xs font-normal text-slate-400">/ month</span>
                   </div>
                   <ul className={`text-[11px] space-y-1 mt-2.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                     <li>• Direct apprentice applicant reviews</li>
@@ -1384,7 +1387,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   }
                   className="mt-4 w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2 rounded-xl text-xs transition cursor-pointer shadow-sm"
                 >
-                  Upgrade via Stripe (€29/mo)
+                  Upgrade via Stripe ({formatMoney(pack, 29)}/mo)
                 </button>
               </div>
 
@@ -1401,12 +1404,12 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                     </span>
                   </div>
                   <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                    €79 <span className="text-xs font-normal text-slate-400">/ month</span>
+                    {formatMoney(pack, 79)} <span className="text-xs font-normal text-slate-400">/ month</span>
                   </div>
                   <ul className={`text-[11px] space-y-1 mt-2.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                     <li>• Priority placement on Classifieds & Feed</li>
                     <li>• Subcontractor dispatch & team accounts</li>
-                    <li>• Instant 50km Stolen Gear radar broadcasts</li>
+                    <li>• Instant {formatDistance(pack, 50)} Stolen Gear radar broadcasts</li>
                   </ul>
                 </div>
                 <button
@@ -1420,7 +1423,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   }
                   className="mt-4 w-full bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-bold py-2 rounded-xl text-xs transition cursor-pointer shadow-md"
                 >
-                  Upgrade via Stripe (€79/mo)
+                  Upgrade via Stripe ({formatMoney(pack, 79)}/mo)
                 </button>
               </div>
             </div>
@@ -1597,7 +1600,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold mb-1">
-                  Location (Irish Town / County)
+                  Location ({pack.adjective} Town / {pack.regionLabel})
                 </label>
                 <input
                   type="text"

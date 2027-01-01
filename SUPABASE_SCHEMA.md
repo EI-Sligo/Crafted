@@ -1114,3 +1114,22 @@ create policy "Owners read own entitlements" on public.stripe_entitlements
   for select using (auth.uid() = user_id);
 -- No insert/update/delete policies: only the service role (webhook) writes.
 ```
+
+## 9. Country packs (optional, non-breaking)
+
+The app reads `profiles.country_code` (`'IE'` default for existing users;
+`'GB'` reserved for the unlaunched UK pack). The column already exists in
+the schema above; on older databases run:
+
+```sql
+alter table public.profiles
+  add column if not exists country_code text default 'IE';
+update public.profiles set country_code = 'IE' where country_code is null;
+```
+
+No other schema change is required for the country-pack refactor: currency
+display, credential labels (Safe Pass/CIF/SOLAS vs CSCS/CITB/ECS-JIB),
+locations, phone/date/distance formatting all come from
+`src/config/countries/`. Stripe amounts remain server-side in the product
+catalogue; a GBP catalogue is required before enabling the UK pack
+(`VITE_ENABLE_UK=true`).

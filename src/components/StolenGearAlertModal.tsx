@@ -21,6 +21,8 @@ import { useTheme } from '../context/ThemeContext';
 import { EmptyState } from './EmptyState';
 import { shareContent } from '../services/native';
 import { inviteUrlForUser } from '../services/onboarding';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface StolenGearAlertModalProps {
   isOpen: boolean;
@@ -45,6 +47,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
   onCloseReportMode,
   onTriggerStripeCheckout,
 }) => {
+  const pack = useCountryPack();
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
@@ -62,7 +65,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
   const [formCategory, setFormCategory] = useState<StolenGearAlert['category']>('Van Break-in');
   const [formSerial, setFormSerial] = useState('');
   const [formMarks, setFormMarks] = useState('');
-  const [formReward, setFormReward] = useState('€500 CASH REWARD');
+  const [formReward, setFormReward] = useState(() => `${formatMoney(pack, 500, { decimals: 0 })} CASH REWARD`);
   const [formTown, setFormTown] = useState(currentLocation.town);
   const [formImages, setFormImages] = useState<string[]>([]);
   const [selectedTier, setSelectedTier] = useState<'local' | 'regional' | 'national'>('local');
@@ -188,7 +191,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
             <div className={`${isDark ? 'bg-red-950/40 border-red-700/60 text-red-200' : 'bg-red-50 border-red-200 text-red-800'} border rounded-2xl p-3.5 flex items-center justify-between flex-wrap gap-2`}>
               <div className="flex items-center space-x-2 text-xs">
                 <Radio className="w-4 h-4 text-red-500 shrink-0 animate-spin" />
-                <span>Have your tools or van been broken into? Sound the alarm starting at €1.99.</span>
+                <span>Have your tools or van been broken into? Sound the alarm starting at {formatMoney(pack, 1.99)}.</span>
               </div>
               <button
                 onClick={() => setShowBroadcastForm(true)}
@@ -219,7 +222,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
               {/* 3-Tier Broadcast Pricing Selector */}
               <div>
                 <label className={`block text-xs font-bold ${isDark ? 'text-white' : 'text-slate-900'} mb-1.5`}>
-                  Choose Broadcast Coverage Tier (Starts at €1.99)
+                  Choose Broadcast Coverage Tier (Starts at {formatMoney(pack, 1.99)})
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {STOLEN_GEAR_TIERS.map((tier) => {
@@ -242,7 +245,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                           <div className="flex items-center justify-between">
                             <span className={`text-xs font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>{tier.name}</span>
                             <span className="text-sm font-black text-amber-500 font-mono">
-                              €{tier.priceEuros.toFixed(2)}
+                              {formatMoney(pack, tier.priceEuros)}
                             </span>
                           </div>
                           <div className="text-[10px] text-slate-400 mt-0.5">{tier.durationText}</div>
@@ -311,7 +314,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                   >
                     {IRISH_LOCATIONS.map((loc) => (
                       <option key={loc.town} value={loc.town}>
-                        {loc.town}, Co. {loc.county}
+                        {formatLocation(pack, loc)}
                       </option>
                     ))}
                   </select>
@@ -396,7 +399,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                   disabled={!formTitle.trim() || isCompressing}
                   className="bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-black px-5 py-2 rounded-xl text-xs transition cursor-pointer shadow-lg shadow-red-600/30"
                 >
-                  Transmit Red Alert (€
+                  Transmit Red Alert ({pack.currency.symbol}
                   {(STOLEN_GEAR_TIERS.find((t) => t.id === selectedTier) || STOLEN_GEAR_TIERS[0]).priceEuros.toFixed(2)})
                 </button>
               </div>
@@ -431,7 +434,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                   }`}
                 >
                   <option value={25}>Within 25 km</option>
-                  <option value={50}>Within 50 km (Jobsite)</option>
+                  <option value={50}>Within {formatDistance(pack, 50)} (Jobsite)</option>
                   <option value={100}>Within 100 km</option>
                   <option value="all">All Ireland (National)</option>
                 </select>
@@ -506,7 +509,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                         {isWithin50 ? '⚠️ WITHIN 50KM RADAR' : 'REGIONAL ALERT'}
                       </span>
                       <span className="text-xs font-bold text-amber-500">
-                        {distanceKm} km away
+                        {formatDistance(pack, distanceKm)} away
                       </span>
                     </div>
 
@@ -525,7 +528,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                     <span>•</span>
                     <span className="flex items-center space-x-1">
                       <MapPin className="w-3 h-3 text-red-500" />
-                      <span>{alert.theftLocation.town}, Co. {alert.theftLocation.county}</span>
+                      <span>{formatLocation(pack, alert.theftLocation)}</span>
                     </span>
                     <span>•</span>
                     <span className="flex items-center space-x-1">

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { GraduationCap, HardHat, Briefcase, ArrowRight, MapPin } from 'lucide-react';
-import { GENERATION_APPRENTICESHIP_SECTORS, GeoLocation, TradeType, UserProfile } from '../types';
-import { IRISH_LOCATIONS } from '../data/locations';
+import { GeoLocation, TradeType, UserProfile } from '../types';
+import { getCountryPack, selectableCountryPacks, formatLocation, type CountryCode } from '../config/countries';
 import { useTheme } from '../context/ThemeContext';
 import { landingTabForUserType, OnboardingUserType } from '../services/onboarding';
 import { TabType } from './TabBar';
@@ -28,8 +28,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete
     user.accountType === 'business' ? 'employer' : user.isApprentice ? 'apprentice' : 'tradesperson',
   );
   const [trade, setTrade] = useState<TradeType>(user.trade);
-  const [location, setLocation] = useState<GeoLocation>(user.location || IRISH_LOCATIONS[0]);
+  const [location, setLocation] = useState<GeoLocation>(user.location || getCountryPack(user.countryCode).locations[0]);
   const [phase, setPhase] = useState<number>(user.apprenticePhase || 1);
+  const [countryCode, setCountryCode] = useState<CountryCode>(user.countryCode || 'IE');
+  const pack = getCountryPack(countryCode);
 
   const finish = (skipped = false) => {
     const updated: UserProfile = skipped
@@ -43,6 +45,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete
           isApprentice: userType === 'apprentice',
           apprenticePhase: userType === 'apprentice' ? phase : undefined,
           trackSolasLogbook: userType === 'apprentice' ? true : user.trackSolasLogbook,
+          countryCode,
           onboardingCompletedAt: new Date().toISOString(),
         };
     onComplete(updated, landingTabForUserType(skipped ? user.userType : userType));
@@ -86,28 +89,34 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete
         {step === 1 && (
           <div className="mt-5 space-y-4">
             <div>
+              <label htmlFor="onboarding-country" className="mb-1 block text-xs font-semibold">Country</label>
+              <select id="onboarding-country" value={countryCode} onChange={(e) => { const c = e.target.value as CountryCode; setCountryCode(c); setLocation(getCountryPack(c).locations[0]); }} className={input}>
+                {selectableCountryPacks(import.meta.env as any).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}
+              </select>
+            </div>
+            <div>
               <label htmlFor="onboarding-trade" className="mb-1 block text-xs font-semibold">Trade</label>
               <select id="onboarding-trade" value={trade} onChange={(e) => setTrade(e.target.value as TradeType)} className={input}>
-                {GENERATION_APPRENTICESHIP_SECTORS.flatMap((s) => s.trades).map((t) => (
+                {pack.trades.map((t) => (
                   <option key={t} value={t}>{t}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label htmlFor="onboarding-location" className="mb-1 block text-xs font-semibold">County / area</label>
+              <label htmlFor="onboarding-location" className="mb-1 block text-xs font-semibold">{pack.regionLabel} / area</label>
               <select
                 id="onboarding-location"
                 value={`${location.town}|${location.county}`}
                 onChange={(e) => {
                   const [town, county] = e.target.value.split('|');
-                  const found = IRISH_LOCATIONS.find((l) => l.town === town && l.county === county);
+                  const found = pack.locations.find((l) => l.town === town && l.county === county);
                   if (found) setLocation(found);
                 }}
                 className={input}
               >
-                {IRISH_LOCATIONS.map((loc) => (
+                {pack.locations.map((loc) => (
                   <option key={`${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
-                    {loc.town}, Co. {loc.county}
+                    {formatLocation(pack, loc)}
                   </option>
                 ))}
               </select>
@@ -118,9 +127,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete
             </div>
             {userType === 'apprentice' && (
               <div>
-                <label htmlFor="onboarding-phase" className="mb-1 block text-xs font-semibold">Apprentice phase</label>
+                <label htmlFor="onboarding-phase" className="mb-1 block text-xs font-semibold">{pack.apprenticeStageLabel}</label>
                 <select id="onboarding-phase" value={phase} onChange={(e) => setPhase(Number(e.target.value))} className={input}>
-                  {[1, 2, 3, 4, 5, 6, 7].map((p) => <option key={p} value={p}>Phase {p}</option>)}
+                  {pack.apprenticeStages.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                 </select>
               </div>
             )}
@@ -130,8 +139,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete
         {step === 2 && (
           <div className={`mt-5 space-y-2 rounded-2xl border p-4 text-sm ${isDark ? 'border-slate-700 bg-slate-800/60' : 'border-slate-200 bg-slate-50'}`}>
             <p><strong>Home tab:</strong> {userType === 'employer' ? 'Jobs — post your first role' : userType === 'apprentice' ? 'Courses — training for your phase' : 'Feed — tradespeople near you'}</p>
-            <p><strong>Trade:</strong> {trade}{userType === 'apprentice' ? ` · Phase ${phase}` : ''}</p>
-            <p><strong>Area:</strong> {location.town}, Co. {location.county}</p>
+            <p><strong>Trade:</strong> {trade}{userType === 'apprentice' ? ` · ${pack.apprenticeStages.find(s=>s.value===phase)?.label || phase}` : ''}</p>
+            <p><strong>Area:</strong> {formatLocation(pack, location)} ({pack.name})</p>
             <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>You can change all of this later in your profile.</p>
           </div>
         )}

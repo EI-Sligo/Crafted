@@ -20,6 +20,8 @@ import { supabaseService } from '../services/supabaseService';
 import { calculateHaversineDistanceKm } from '../utils/calculations';
 import { useTheme } from '../context/ThemeContext';
 import { EmptyState } from './EmptyState';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface MarketplaceTabProps {
   currentUser: UserProfile;
@@ -46,6 +48,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   onOpenUserProfile,
   onTriggerStripeCheckout,
 }) => {
+  const pack = useCountryPack();
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
@@ -64,7 +67,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   const [formCategory, setFormCategory] = useState<MarketplaceItem['category']>('Power Tools');
   const [formCondition, setFormCondition] = useState<MarketplaceItem['condition']>('Good Working Order');
   const [formImages, setFormImages] = useState<string[]>([]);
-  const [formTierIndex, setFormTierIndex] = useState<number>(0); // 0 = €0.99, 1 = €2.99, 2 = €4.99
+  const [formTierIndex, setFormTierIndex] = useState<number>(0); // tier indexes 0/1/2 (amounts from server catalogue)
   const [isCompressing, setIsCompressing] = useState<boolean>(false);
 
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -193,7 +196,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
         isSold: false,
       });
 
-      // Trigger Stripe SaaS checkout for the selected tier (€0.99 / €2.99 / €4.99)
+      // Trigger Stripe SaaS checkout for the selected tier ({formatMoney(pack, 0.99)} / {formatMoney(pack, 2.99)} / {formatMoney(pack, 4.99)})
       onTriggerStripeCheckout({
         title: `${chosenTier.name} for "${newItem.title}"`,
         priceEuros: chosenTier.priceEuros,
@@ -282,7 +285,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
 
           <div className="relative">
             <span className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'} absolute left-3 top-1/2 -translate-y-1/2`}>
-              Max €
+              Max {pack.currency.symbol}
             </span>
             <input
               type="number"
@@ -360,7 +363,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   {item.isBoosted && (
                     <div className="absolute top-2.5 left-2.5 bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full flex items-center space-x-1 shadow-md">
                       <Sparkles className="w-3 h-3 fill-slate-950" />
-                      <span>FEATURED (€5 BOOST)</span>
+                      <span>FEATURED ({formatMoney(pack, 5)} BOOST)</span>
                     </div>
                   )}
 
@@ -371,7 +374,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
 
                   {/* Price Tag */}
                   <div className="absolute bottom-2.5 right-2.5 bg-slate-950/90 text-amber-400 font-black text-sm px-2.5 py-1 rounded-lg border border-amber-500/40 shadow-lg">
-                    €{item.price.toLocaleString()}
+                    {formatMoney(pack, item.price, { decimals: 0 })}
                   </div>
                 </div>
 
@@ -391,7 +394,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                     <div className={`flex items-center justify-between text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                       <span className="flex items-center space-x-1 truncate">
                         <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span className="truncate">{item.location.town} ({distanceKm} km)</span>
+                        <span className="truncate">{item.location.town} ({formatDistance(pack, distanceKm)})</span>
                       </span>
                       <button
                         onClick={() => {
@@ -423,7 +426,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                               className="flex-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-500 border border-amber-500/40 text-xs font-bold py-1.5 rounded-xl transition flex items-center justify-center space-x-1 cursor-pointer"
                             >
                               <Flame className="w-3.5 h-3.5 text-amber-500" />
-                              <span>Boost (€2.99)</span>
+                              <span>Boost ({formatMoney(pack, 2.99)})</span>
                             </button>
                           )}
                           <button
@@ -523,7 +526,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
 
               <div>
                 <label className={`block text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'} mb-1`}>
-                  Price in Euros (€)
+                  Price ({pack.currency.code} {pack.currency.symbol})
                 </label>
                 <input
                   type="number"
@@ -580,10 +583,10 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                 )}
               </div>
 
-              {/* 3 TIERS of Pricing starting at €0.99 */}
+              {/* 3 TIERS of Pricing starting at {formatMoney(pack, 0.99)} */}
               <div className="pt-2">
                 <label className="block text-xs font-bold text-amber-500 mb-1.5 uppercase tracking-wider">
-                  Select Classified Placement Tier (From €0.99)
+                  Select Classified Placement Tier (From {formatMoney(pack, 0.99)})
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {CLASSIFIEDS_TIERS.map((tier, idx) => {
@@ -611,7 +614,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                             )}
                           </div>
                           <div className="text-base font-black text-amber-500 font-mono mt-1">
-                            €{tier.priceEuros.toFixed(2)}
+                            {formatMoney(pack, tier.priceEuros)}
                           </div>
                           <div className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{tier.durationText}</div>
                         </div>
@@ -639,7 +642,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   disabled={!formTitle.trim() || isCompressing}
                   className="bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md"
                 >
-                  Proceed & Pay €{CLASSIFIEDS_TIERS[formTierIndex].priceEuros.toFixed(2)}
+                  Proceed & Pay {formatMoney(pack, CLASSIFIEDS_TIERS[formTierIndex].priceEuros)}
                 </button>
               </div>
             </form>

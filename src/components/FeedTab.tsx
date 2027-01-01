@@ -36,6 +36,8 @@ import { calculateHaversineDistanceKm, matchesTradeFilter } from '../utils/calcu
 import { useTheme } from '../context/ThemeContext';
 import { EmptyState } from './EmptyState';
 import { IRISH_LOCATIONS } from '../data/locations';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface FeedTabProps {
   currentUser: UserProfile;
@@ -90,6 +92,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   onOpenUserProfile,
   onOpenConversation,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
   const [activeMainTab, setActiveMainTab] = useState<'feed' | 'people'>('feed');
 
@@ -530,13 +533,13 @@ export const FeedTab: React.FC<FeedTabProps> = ({
         <div className="relative z-10 space-y-3 max-w-2xl">
           <div className="inline-flex items-center space-x-2 bg-amber-500/20 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Irish Trades Community & Site Feed</span>
+            <span>{pack.copy.community}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
             Site Feed & Updates
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Real-time updates, photos, and site notes from qualified tradespeople across Ireland.
+            Real-time updates, photos, and site notes from qualified tradespeople {pack.copy.acrossCountry}.
           </p>
 
           <div className="pt-1">
@@ -924,10 +927,10 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                         {post.hasSafePass && (
                           <span
                             className="inline-flex items-center space-x-0.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-1.5 py-0.2 rounded"
-                            title="Safe Pass Certified & Validated"
+                            title={`${pack.credentials.site_safety.shortLabel} Certified & Validated`}
                           >
                             <ShieldCheck className="w-3 h-3" />
-                            <span>Safe Pass</span>
+                            <span>{pack.credentials.site_safety.shortLabel}</span>
                           </span>
                         )}
                         {post.userPhase && (
@@ -949,7 +952,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                         <span className="flex items-center space-x-1">
                           <MapPin className="w-3 h-3 text-slate-400" />
                           <span>
-                            {post.location.town} ({distanceKm} km away)
+                            {post.location.town} ({formatDistance(pack, distanceKm)} away)
                           </span>
                         </span>
                       </div>
@@ -1319,7 +1322,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                     isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                   }`}
                 >
-                  <option value="All">All 32 Irish Counties</option>
+                  <option value="All">{pack.copy.allCountry === 'All Ireland' ? pack.allRegionsLabel : pack.allRegionsLabel}</option>
                   {['Dublin', 'Cork', 'Galway', 'Limerick', 'Waterford', 'Kildare', 'Meath', 'Wicklow', 'Louth', 'Wexford', 'Kilkenny', 'Carlow', 'Laois', 'Offaly', 'Westmeath', 'Longford', 'Tipperary', 'Clare', 'Kerry', 'Mayo', 'Roscommon', 'Sligo', 'Leitrim', 'Donegal', 'Cavan', 'Monaghan'].map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
@@ -1378,7 +1381,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             <div className={`p-8 text-center rounded-2xl border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
               <div className="animate-spin text-2xl text-amber-500 mb-2">⚡</div>
               <p className={`text-xs font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Searching verified tradespeople across Ireland...
+                Searching verified tradespeople {pack.copy.acrossCountry}...
               </p>
             </div>
           ) : filteredPeople.length === 0 ? (
@@ -1433,11 +1436,11 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                             </span>
                             {person.hasSafePass && (
                               <span
-                                title="Safe Pass Verified"
+                                title={`${pack.credentials.site_safety.shortLabel} Verified`}
                                 className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 shrink-0"
                               >
                                 <ShieldCheck className="w-3 h-3 mr-0.5" />
-                                Safe Pass
+                                {pack.credentials.site_safety.shortLabel}
                               </span>
                             )}
                           </div>

@@ -22,6 +22,8 @@ import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
 import { storageService } from '../services/storage';
 import { APP_CONFIG } from '../config/appConfig';
+import { useCountryPack } from '../context/CountryContext';
+import { formatDistance } from '../config/countries';
 
 interface NavbarProps {
   currentUser: UserProfile;
@@ -76,6 +78,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenSolasLogbook,
   onLogout,
 }) => {
+  const pack = useCountryPack();
   const [showLocationMenu, setShowLocationMenu] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const [searchTown, setSearchTown] = useState('');
@@ -219,7 +222,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="flex items-center space-x-2 truncate">
             <AlertTriangle className="w-4 h-4 shrink-0 text-yellow-300" />
             <span className="truncate">
-              RED ALERT: {nearbyAlertsCount} stolen tool/van incident(s) reported within 50km of {currentLocation.town}!
+              RED ALERT: {nearbyAlertsCount} stolen tool/van incident(s) reported within {formatDistance(pack, 50)} of {currentLocation.town}!
             </span>
           </div>
           <button
@@ -266,7 +269,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ? 'bg-slate-800/80 hover:bg-slate-800 text-slate-200 border-slate-700/60'
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'
             }`}
-            title="Auto-detect or set your Irish town / location"
+            title={`Auto-detect or set your ${pack.adjective} town / location`}
           >
             {isGpsAuto ? (
               <Navigation className="w-3 h-3 text-emerald-500 shrink-0 animate-pulse" />
