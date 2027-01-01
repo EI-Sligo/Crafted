@@ -145,7 +145,7 @@ export const supabaseMappers = {
     const tradeStatus = isTradeStatus(row.trade_status)
       ? row.trade_status
       : deriveTradeStatus({
-          accountType: row.account_type === 'business' ? 'business' : 'personal',
+          accountType: row.training_provider_category ? 'training_provider' : row.account_type === 'business' ? 'business' : 'personal',
           businessCategory: row.business_category || undefined,
           trade: row.trade,
           isApprentice: Boolean(row.is_apprentice),
@@ -160,8 +160,12 @@ export const supabaseMappers = {
       name: row.name || 'Tradesperson',
       handle: row.handle || '',
       trade: row.trade || 'General Contractor',
-      accountType: row.account_type === 'business' ? 'business' : 'personal',
+      accountType: row.training_provider_category ? 'training_provider' : row.account_type === 'business' ? 'business' : 'personal',
       businessCategory: row.business_category || undefined,
+      trainingProviderCategory: row.training_provider_category || undefined,
+      providerPlan: row.provider_plan || 'none',
+      providerStatus: row.provider_status || 'none',
+      providerExpiresAt: row.provider_expires_at || undefined,
       businessTier: row.business_tier || 'standard',
       premiumTier: row.premium_tier || 'none',
       hasSafePass: Boolean(row.has_safe_pass),
@@ -218,7 +222,14 @@ export const supabaseMappers = {
       name: profile.name,
       handle: profile.handle,
       trade: profile.trade || 'Electrician',
-      account_type: profile.accountType === 'business' ? 'business' : 'individual',
+      // account_type enum has no training_provider; provider category
+      // column (§18) distinguishes them. Plan/expiry/verified are
+      // server-only and deliberately never sent from the client.
+      account_type: profile.accountType === 'business' || profile.accountType === 'training_provider' ? 'business' : 'individual',
+      training_provider_category: profile.accountType === 'training_provider' ? (profile.trainingProviderCategory || 'private_provider') : null,
+      provider_status: profile.accountType === 'training_provider'
+        ? (profile.providerStatus === 'verified' ? 'pending_verification' : profile.trainingProviderCategory && profile.trainingProviderCategory !== 'private_provider' ? 'pending_verification' : 'none')
+        : 'none',
       business_category: profile.businessCategory || null,
       has_safe_pass: Boolean(profile.hasSafePass),
       safe_pass_expiry: profile.safePassExpiry || 'May 2028',
@@ -547,14 +558,15 @@ export const supabaseService = {
       const isOwn = authData?.user?.id === userId;
       const table = isOwn ? 'profiles' : 'public_profiles';
       // phone/email/solas_id exist only on the owner-only profiles table.
-      const privateColumns = isOwn ? ',phone,email,solas_id' : '';
+      const privateColumns = isOwn ? ',phone,email,solas_id,provider_plan,provider_expires_at' : '';
       for (const columns of [
+        `${PROFILE_COLUMNS},${PROFILE_CV_COLUMNS},training_provider_category,provider_status${privateColumns}`,
         `${PROFILE_COLUMNS},${PROFILE_CV_COLUMNS}${privateColumns}`,
         `${PROFILE_COLUMNS}${privateColumns}`,
       ]) {
         const { data, error } = await supabase.from(table).select(columns).eq('id', userId).single();
         if (!error && data) return supabaseMappers.profileFromRow(data);
-        if (columns.startsWith(PROFILE_COLUMNS + ',' + PROFILE_CV_COLUMNS)) continue;
+        if (columns !== `${PROFILE_COLUMNS}${privateColumns}`) continue;
         if (error) throw error;
       }
     } catch (err) {
@@ -590,7 +602,7 @@ export const supabaseService = {
       if (error) {
         // Pre-migration database without CV columns: retry without them so
         // the rest of the profile still syncs (CV stays local-first).
-        const optional = ['headline','secondary_trades','availability','contact_preferences','cv_skills','credential_records','apprentice_employer','apprentice_hours','cv_link','country_code','trade_status','trained_via','testimonials'];
+        const optional = ['headline','secondary_trades','availability','contact_preferences','cv_skills','credential_records','apprentice_employer','apprentice_hours','cv_link','country_code','trade_status','trained_via','testimonials','training_provider_category','provider_status'];
         if (optional.some((c) => error.message?.includes(c))) {
           const stripped = { ...row };
           optional.forEach((c) => delete stripped[c]);

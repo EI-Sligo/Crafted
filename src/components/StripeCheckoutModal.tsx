@@ -138,8 +138,12 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
                     ? 'Contractor Pro Blast — 60 days active'
                     : item.type === 'boost'
                     ? 'Classified placement'
+                    : item.productId === 'provider_public'
+                    ? 'Training provider subscription — reduced rate (state/ETB/TU), monthly'
+                    : item.productId === 'provider_private'
+                    ? 'Training provider subscription — private provider, monthly'
                     : item.type === 'subscription'
-                    ? 'Monthly Contractor Subscription'
+                    ? 'Monthly subscription'
                     : item.type === 'job'
                     ? 'Trade Job Placement'
                     : 'Immediate Incident Broadcast'}
@@ -173,7 +177,7 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
               <ExternalLink className="w-3.5 h-3.5 opacity-80" />
             </button>
             <p className={`text-[11px] text-center ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              Price includes VAT where applicable. Your listing activates once Stripe confirms payment.
+              Price includes VAT where applicable. Activates once Stripe confirms payment.
             </p>
 
             {APP_CONFIG.IS_DEMO && (<>

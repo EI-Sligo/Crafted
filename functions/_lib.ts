@@ -1,5 +1,5 @@
 // Pure helpers for the Cloudflare Pages Functions API (unit-tested).
-export interface CatalogueProduct { name: string; amountCents: number; mode: 'payment'|'subscription'; type: 'boost'|'subscription'|'job'|'stolen'; premiumTier?: string; businessTier?: string; boostTier?: string; boostDays?: number; }
+export interface CatalogueProduct { name: string; amountCents: number; mode: 'payment'|'subscription'; type: 'boost'|'subscription'|'job'|'stolen'; premiumTier?: string; businessTier?: string; providerPlan?: string; boostTier?: string; boostDays?: number; }
 // Server-side price catalogue: client sends only productId.
 export const PRICE_CATALOGUE: Record<string, CatalogueProduct> = {
   stolen_tier_1: { name: 'Stolen Gear — Local Radar (50km)', amountCents: 199, mode: 'payment', type: 'stolen' },
@@ -16,6 +16,8 @@ export const PRICE_CATALOGUE: Record<string, CatalogueProduct> = {
   bus_tier_2: { name: 'Employer Pro Subscription', amountCents: 1999, mode: 'subscription', type: 'subscription', premiumTier: 'master_contractor', businessTier: 'employer_pro' },
   bus_tier_3: { name: 'Tool & Material Manufacturer Showcase', amountCents: 4999, mode: 'subscription', type: 'subscription', premiumTier: 'master_contractor', businessTier: 'manufacturer_showcase' },
   apprentice_sponsor: { name: 'Apprentice Sponsor Tier Subscription', amountCents: 2900, mode: 'subscription', type: 'subscription', premiumTier: 'apprentice_sponsor' },
+  provider_public: { name: 'Training Provider — Public / Reduced Rate Subscription', amountCents: 1999, mode: 'subscription', type: 'subscription', providerPlan: 'provider_public' },
+  provider_private: { name: 'Training Provider — Private Subscription', amountCents: 4999, mode: 'subscription', type: 'subscription', providerPlan: 'provider_private' },
   master_contractor: { name: 'Master Contractor Tier Subscription', amountCents: 7900, mode: 'subscription', type: 'subscription', premiumTier: 'master_contractor', businessTier: 'employer_pro' },
 };
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;

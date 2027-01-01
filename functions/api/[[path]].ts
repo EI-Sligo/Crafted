@@ -38,7 +38,7 @@ async function readJson(req: Request): Promise<any> {
   if (text.length > 1_000_000) throw new Error('body_too_large');
   return text ? JSON.parse(text) : {};
 }
-async function applyEntitlement(env: Env, metadata: Record<string,string>, status: string, refs: { sessionId?: string; subscriptionId?: string; customerId?: string }) {
+async function applyEntitlement(env: Env, metadata: Record<string,string>, status: string, refs: { sessionId?: string; subscriptionId?: string; customerId?: string; periodEnd?: number }) {
   const { userId, productId, itemId } = metadata || {};
   const product = PRICE_CATALOGUE[productId];
   if (!userId || !product) return;
@@ -53,9 +53,28 @@ async function applyEntitlement(env: Env, metadata: Record<string,string>, statu
   if (!r.ok) throw new Error(`Entitlement upsert failed: ${await r.text()}`);
   if (refs.customerId) await sb(env, `profiles?id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ stripe_customer_id: refs.customerId }) });
   if (product.type === 'subscription') {
-    const update = active ? { premium_tier: product.premiumTier || 'none', ...(product.businessTier ? { business_tier: product.businessTier } : {}) } : { premium_tier: 'none', business_tier: 'standard' };
+    // Only touch the fields this product controls, so cancelling one
+    // subscription (e.g. Employer Pro) never revokes another (e.g. a
+    // training-provider plan).
+    let update: Record<string, any>;
+    if (product.providerPlan) {
+      // Training-provider plan: gates course listing/editing. Expiry from
+      // Stripe's current_period_end when known; checkout completion has no
+      // period end, so default to ~1 month and let subscription.updated
+      // correct it. Cancel/past-due revokes immediately.
+      const expires = refs.periodEnd
+        ? new Date(refs.periodEnd * 1000).toISOString()
+        : new Date(Date.now() + 32 * 86400000).toISOString();
+      update = active
+        ? { provider_plan: product.providerPlan, provider_expires_at: expires }
+        : { provider_plan: 'none', provider_expires_at: null };
+    } else if (active) {
+      update = { premium_tier: product.premiumTier || 'none', ...(product.businessTier ? { business_tier: product.businessTier } : {}) };
+    } else {
+      update = { premium_tier: 'none', business_tier: 'standard' };
+    }
     const pr = await sb(env, `profiles?id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify(update) });
-    if (!pr.ok) throw new Error('Profile entitlement update failed');
+    if (!pr.ok) throw new Error(`Profile entitlement update failed: ${await pr.text()}`);
   }
   // Draft-until-paid: jobs/classifieds are created as drafts and only
   // become public here, when the verified webhook confirms payment.
@@ -97,10 +116,10 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       if (event.type === 'checkout.session.completed' && obj.payment_status === 'paid') {
         await applyEntitlement(env, obj.metadata || {}, 'paid', { sessionId: obj.id, subscriptionId: typeof obj.subscription === 'string' ? obj.subscription : undefined, customerId: typeof obj.customer === 'string' ? obj.customer : undefined });
       } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
-        await applyEntitlement(env, obj.metadata || {}, event.type.endsWith('deleted') ? 'cancelled' : obj.status, { subscriptionId: obj.id, customerId: typeof obj.customer === 'string' ? obj.customer : undefined });
+        await applyEntitlement(env, obj.metadata || {}, event.type.endsWith('deleted') ? 'cancelled' : obj.status, { subscriptionId: obj.id, customerId: typeof obj.customer === 'string' ? obj.customer : undefined, periodEnd: typeof obj.current_period_end === 'number' ? obj.current_period_end : undefined });
       } else if (event.type === 'invoice.payment_failed' && typeof obj.subscription === 'string') {
         const sub = await stripeApi(env, `subscriptions/${obj.subscription}`, undefined, 'GET');
-        await applyEntitlement(env, sub.metadata || {}, 'past_due', { subscriptionId: sub.id, customerId: typeof sub.customer === 'string' ? sub.customer : undefined });
+        await applyEntitlement(env, sub.metadata || {}, 'past_due', { subscriptionId: sub.id, customerId: typeof sub.customer === 'string' ? sub.customer : undefined, periodEnd: typeof sub.current_period_end === 'number' ? sub.current_period_end : undefined });
       }
       return json({ received: true });
     }
