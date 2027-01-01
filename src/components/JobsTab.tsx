@@ -80,6 +80,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   const [selectedRadiusKm, setSelectedRadiusKm] = useState<number | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showDemandRadar, setShowDemandRadar] = useState(false);
+  const [radarJobs, setRadarJobs] = useState<JobListing[]>([]);
   const [showPostJobModal, setShowPostJobModal] = useState(false);
   const [editingJob, setEditingJob] = useState<JobListing | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -342,7 +343,23 @@ export const JobsTab: React.FC<JobsTabProps> = ({
 
           <div className="flex flex-wrap items-center gap-2 pt-2">
             <button
-              onClick={() => setShowDemandRadar(!showDemandRadar)}
+              onClick={() => {
+                const next = !showDemandRadar;
+                setShowDemandRadar(next);
+                if (next) {
+                  // Radar aggregates real listings: pull up to 500 active jobs.
+                  (async () => {
+                    const all: JobListing[] = [];
+                    for (let offset = 0; offset < 500; offset += 100) {
+                      const page = await supabaseService.getJobsPage({ limit: 100, offset }).catch(() => null);
+                      if (!page?.items.length) break;
+                      all.push(...page.items);
+                      if (!page.hasMore) break;
+                    }
+                    if (all.length) setRadarJobs(all);
+                  })();
+                }
+              }}
               className={`px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center space-x-1.5 border ${
                 showDemandRadar
                   ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-sm'
@@ -368,6 +385,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
       {showDemandRadar && (
         <div className="pt-2">
           <TradeMarketAnalyticsDashboard
+            jobs={radarJobs.length ? radarJobs : jobs}
             onClose={() => setShowDemandRadar(false)}
             onSelectCounty={(county) => {
               setSearchQuery(county);
