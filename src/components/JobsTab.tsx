@@ -19,6 +19,7 @@ import {
   Send,
   TrendingUp,
   User,
+  Pencil,
 } from 'lucide-react';
 import {
   JobListing,
@@ -78,6 +79,8 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [showDemandRadar, setShowDemandRadar] = useState(false);
   const [showPostJobModal, setShowPostJobModal] = useState(false);
+  const [editingJob, setEditingJob] = useState<JobListing | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [picker, setPicker] = useState<null | 'filterTrade' | 'formTrade' | 'formTown' | 'formCredentials'>(null);
 
   useEffect(() => {
@@ -186,9 +189,86 @@ export const JobsTab: React.FC<JobsTabProps> = ({
     onOpenChatWithJob(convId);
   };
 
+  const openCreateModal = () => {
+    setEditingJob(null);
+    setFormTitle('');
+    setFormDesc('');
+    setFormType('Experienced Hire');
+    setFormTrade(currentUser.trade);
+    setFormRateAmount(18.5);
+    setFormRateType('hourly');
+    setFormCompany(currentUser.name + ' Contracting');
+    setFormTown(currentLocation.town);
+    setFormRequiredCredentials([]);
+    setSelectedTier('basic');
+    setShowPostJobModal(true);
+  };
+
+  const openEditModal = (job: JobListing) => {
+    setEditingJob(job);
+    setFormTitle(job.title);
+    setFormDesc(job.description);
+    setFormType(job.jobType);
+    setFormTrade(job.trade);
+    setFormTargetPhase(job.targetApprenticePhase || 'Phase 1 (Junior/Entry)');
+    setFormRateAmount(job.rateAmount || 0);
+    setFormRateType(
+      (job.rateType as string) === 'price_work' ? 'piece-rate'
+      : (job.rateType as string) === 'fixed' ? 'salary'
+      : job.rateType || 'hourly'
+    );
+    setFormCompany(job.employerCompany || '');
+    setFormTown(job.location.town);
+    setFormRequiredCredentials(job.requiredCredentialIds ?? (job.hasSafePassRequired ? ['site_safety'] : []));
+    setShowPostJobModal(true);
+  };
+
+  const rateTextFor = () =>
+    formRateType === 'hourly'
+      ? `${formatMoney(pack, formRateAmount)} / hr`
+      : formRateType === 'daily'
+      ? `${formatMoney(pack, formRateAmount)} / day`
+      : formRateType === 'piece-rate'
+      ? 'Agreed Piece Work Rate'
+      : `${formatMoney(pack, formRateAmount, { decimals: 0 })} / year`;
+
   const handlePostJob = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim() || !formDesc.trim()) return;
+
+    if (editingJob) {
+      // Edit only: tier/status/featured/applications are untouched and
+      // no payment is triggered.
+      const chosenLoc = IRISH_LOCATIONS.find((l) => l.town === formTown) || editingJob.location;
+      const updates: Partial<JobListing> = {
+        title: formTitle.trim(),
+        jobType: formType,
+        trade: formTrade,
+        targetApprenticePhase: formType === 'Apprentice' ? formTargetPhase : undefined,
+        description: formDesc.trim(),
+        location: chosenLoc,
+        rateText: rateTextFor(),
+        rateType: formRateType,
+        rateAmount: formRateAmount,
+        employerCompany: formCompany.trim() || editingJob.employerCompany,
+        hasSafePassRequired: formSafePassRequired,
+        requiredCredentialIds: formRequiredCredentials,
+      };
+      setIsSaving(true);
+      try {
+        await supabaseService.editJob(editingJob.id, updates);
+        setJobs((prev) => prev.map((j) => (j.id === editingJob.id ? { ...j, ...updates } : j)));
+        setEditingJob(null);
+        setShowPostJobModal(false);
+        refreshJobs();
+      } catch (err: any) {
+        console.error('Failed to edit job:', err);
+        alert(`Could not save changes: ${err.message || 'Please check connection'}`);
+      } finally {
+        setIsSaving(false);
+      }
+      return;
+    }
 
     const chosenLoc = IRISH_LOCATIONS.find((l) => l.town === formTown) || currentLocation;
     const tierData = JOB_POSTING_TIERS[selectedTier === 'contractor_pro' ? 2 : selectedTier === 'priority' ? 1 : 0];
@@ -208,14 +288,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
         targetApprenticePhase: formType === 'Apprentice' ? formTargetPhase : undefined,
         description: formDesc.trim(),
         location: chosenLoc,
-        rateText:
-          formRateType === 'hourly'
-            ? `${formatMoney(pack, formRateAmount)} / hr`
-            : formRateType === 'daily'
-            ? `${formatMoney(pack, formRateAmount)} / day`
-            : formRateType === 'piece-rate'
-            ? 'Agreed Piece Work Rate'
-            : `${formatMoney(pack, formRateAmount, { decimals: 0 })} / year`,
+        rateText: rateTextFor(),
         rateType: formRateType,
         rateAmount: formRateAmount,
         duration: 'Immediate Start',
@@ -276,7 +349,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
             </button>
 
             <button
-              onClick={() => setShowPostJobModal(true)}
+              onClick={openCreateModal}
               className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-1.5 shadow-lg"
             >
               <Plus className="w-4 h-4" />
@@ -384,7 +457,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
               ? `No employers have posted around ${currentLocation.town} yet. Hiring? Post the first job. Looking? Invite employers and mates so work starts flowing here.`
               : 'Try a wider radius or another trade — new roles land here first for local trades.'}
             actionLabel="Post a job"
-            onAction={() => setShowPostJobModal(true)}
+            onAction={openCreateModal}
             secondaryLabel="Reset filters"
             onSecondary={() => { setSelectedType('All'); setSelectedTrade('All'); setSelectedRadiusKm('all'); setSearchQuery(''); }}
             inviteUser={currentUser}
@@ -573,6 +646,13 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                       </button>
                     )}
                     <button
+                      onClick={() => openEditModal(job)}
+                      className="text-xs font-bold text-amber-500 hover:text-amber-400 px-3 py-1.5 rounded-xl border border-amber-500/40 hover:bg-amber-500/10 transition cursor-pointer flex items-center space-x-1 min-h-[44px]"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                    <button
                       onClick={async () => {
                         await supabaseService.deleteJob(job.id);
                         refreshJobs();
@@ -610,10 +690,11 @@ export const JobsTab: React.FC<JobsTabProps> = ({
             <div className="flex items-center justify-between pb-3 border-b border-slate-700/40">
               <h3 className="text-base font-bold flex items-center space-x-2">
                 <Briefcase className="w-4 h-4 text-amber-500" />
-                <span>Advertise Trade Job or Subcontract</span>
+                <span>{editingJob ? 'Edit your job posting' : 'Advertise Trade Job or Subcontract'}</span>
               </h3>
               <button
-                onClick={() => setShowPostJobModal(false)}
+                onClick={() => { setShowPostJobModal(false); setEditingJob(null); }}
+                aria-label="Close"
                 className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -814,6 +895,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
               />
 
               {/* 3-Tier Job Posting Selector Starting at {formatMoney(pack, 0.99)} */}
+              {!editingJob && (
               <div>
                 <label className="block text-xs font-bold mb-1.5">
                   Select Advertising Tier (Starting at {formatMoney(pack, 0.99)})
@@ -860,24 +942,30 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   })}
                 </div>
               </div>
+              )}
+              {editingJob && (
+                <p className="text-[11px] text-slate-400">
+                  Editing is free — your advertising tier and listing status stay exactly as they are.
+                </p>
+              )}
 
               <div className="flex items-center justify-end space-x-2 pt-2 border-t border-slate-700/40">
                 <button
                   type="button"
-                  onClick={() => setShowPostJobModal(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white cursor-pointer"
+                  onClick={() => { setShowPostJobModal(false); setEditingJob(null); }}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white cursor-pointer min-h-[44px]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={!formTitle.trim() || !formDesc.trim()}
-                  className="bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold px-5 py-2 rounded-xl text-xs transition cursor-pointer shadow-md"
+                  disabled={!formTitle.trim() || !formDesc.trim() || isSaving}
+                  className="bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold px-5 py-2 rounded-xl text-xs transition cursor-pointer shadow-md min-h-[44px]"
                 >
-                  Publish & Pay {pack.currency.symbol}
+                  {editingJob ? (isSaving ? 'Saving…' : 'Save changes') : <>Publish & Pay {pack.currency.symbol}
                   {(
                     JOB_POSTING_TIERS.find((t) => t.id.includes(selectedTier)) || JOB_POSTING_TIERS[0]
-                  ).priceEuros.toFixed(2)}
+                  ).priceEuros.toFixed(2)}</>}
                 </button>
               </div>
             </form>

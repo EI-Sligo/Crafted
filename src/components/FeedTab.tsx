@@ -193,9 +193,14 @@ export const FeedTab: React.FC<FeedTabProps> = ({
 
   const handleSaveEditPost = async (postId: string) => {
     if (!editPostText.trim()) return;
-    await supabaseService.editPost(postId, editPostText.trim());
-    setEditingPostId(null);
-    refreshPosts();
+    try {
+      await supabaseService.editPost(postId, editPostText.trim());
+      setEditingPostId(null);
+      refreshPosts();
+    } catch (err: any) {
+      console.error('Failed to edit post:', err);
+      alert(`Could not save changes: ${err.message || 'Please check connection'}`);
+    }
   };
 
   const handleDeleteComment = async (commentId: string) => {
