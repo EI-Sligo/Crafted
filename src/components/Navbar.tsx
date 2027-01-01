@@ -44,7 +44,6 @@ interface NavbarProps {
   onNavigateToProfile: () => void;
   onNavigateToMessages?: () => void;
   onNavigateToJobs?: () => void;
-  onOpenSolasLogbook?: () => void;
   onLogout: () => void;
 }
 
@@ -54,7 +53,7 @@ interface NotificationItem {
   desc: string;
   time: string;
   isRead: boolean;
-  type: 'stolen' | 'logbook' | 'message' | 'job';
+  type: 'stolen' | 'cv' | 'message' | 'job';
   badgeColor: string;
 }
 
@@ -75,7 +74,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onNavigateToProfile,
   onNavigateToMessages,
   onNavigateToJobs,
-  onOpenSolasLogbook,
   onLogout,
 }) => {
   const pack = useCountryPack();
@@ -111,11 +109,11 @@ export const Navbar: React.FC<NavbarProps> = ({
         ? [
             {
               id: 'notif_2',
-              title: 'Apprentice Logbook Signed Off',
-              desc: 'Sisk Group approved Phase 4 conduit installation & containment competency.',
+              title: 'Complete Your CV',
+              desc: 'Add your qualifications, tickets and work photos so employers can find you.',
               time: '1 hour ago',
               isRead: false,
-              type: 'logbook' as const,
+              type: 'cv' as const,
               badgeColor: 'text-emerald-400',
             },
           ]
@@ -154,12 +152,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     // Route to destination
     if (item.type === 'stolen') {
       onOpenStolenAlerts();
-    } else if (item.type === 'logbook') {
-      if (onOpenSolasLogbook) {
-        onOpenSolasLogbook();
-      } else {
-        onNavigateToProfile();
-      }
+    } else if (item.type === 'cv') {
+      onNavigateToProfile();
     } else if (item.type === 'job') {
       if (onNavigateToJobs) {
         onNavigateToJobs();

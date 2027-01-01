@@ -21,7 +21,9 @@ import { UserProfile, CustomUserGroup } from '../types';
 import { storageService } from '../services/storage';
 import { useTheme } from '../context/ThemeContext';
 import { useCountryPack } from '../context/CountryContext';
-import { formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { credentialById, formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { CvPortfolioSection } from './CvPortfolioSection';
+import { contactPreferencesOf } from '../utils/cv';
 
 const TRADE_SKILL_SUGGESTIONS: Record<string, string[]> = {
   Electrician: [
@@ -51,6 +53,14 @@ const TRADE_SKILL_SUGGESTIONS: Record<string, string[]> = {
     'Staircase Fitting',
     'Formwork',
   ],
+  'Carpentry & Joinery': ['Cut Roof Framing', '1st Fix Joinery', '2nd Fix Carpentry', 'Staircase Fitting', 'Formwork'],
+  Plumbing: ['Bathroom Fitting', 'Heating Systems', 'Copper & Press Fit', '1st Fix Drainage', 'Heat Pump Installs'],
+  'Brick & Stonelaying': ['Blocklaying', 'Brickwork', 'Stonework', 'Setting Out'],
+  'Roofing & Cladding': ['Slating & Tiling', 'Lead Work', 'Fascia & Soffit', 'Roof Repairs'],
+  'Plastering & Drylining': ['Skimming', 'Drylining', 'Rendering', 'Metal Stud Partitions'],
+  'Painting & Decorating': ['Interior Painting', 'Wallpapering', 'Spray Finishing', 'Exterior Painting'],
+  Tiling: ['Wall & Floor Tiling', 'Wet Rooms', 'Mosaic Work', 'Underfloor Heating Mats'],
+  Groundworks: ['Drainage', 'Foundations', 'Machine Operation', 'Concrete Work'],
   'HVAC & Refrigeration': [
     'F-Gas Refrigeration',
     'Blueprint Reading',
@@ -229,7 +239,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             {profileUser.hasSafePass && (
               <span className="inline-flex items-center space-x-1 bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>{pack.credentials.site_safety.shortLabel} Valid (Expires: {profileUser.safePassExpiry})</span>
+                <span>{(credentialById(pack, 'site_safety')?.shortLabel ?? '')} Valid (Expires: {profileUser.safePassExpiry})</span>
               </span>
             )}
             {profileUser.accountType !== 'business' && (profileUser.isApprentice || profileUser.trade.includes('Apprentice')) && profileUser.apprenticePhase && (
@@ -241,7 +251,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             {profileUser.hasCifBadge && (
               <span className="inline-flex items-center space-x-1 bg-purple-500/15 text-purple-500 border border-purple-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                 <Award className="w-3.5 h-3.5" />
-                <span>{pack.credentials.industry_body.description}</span>
+                <span>{(credentialById(pack, 'industry_body')?.description ?? '')}</span>
               </span>
             )}
           </div>
@@ -252,6 +262,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               {profileUser.bio}
             </p>
           )}
+
+          {/* CV & Portfolio (public view respects contact preferences) */}
+          <CvPortfolioSection profile={profileUser} isOwner={isMe} />
 
           {/* Action Buttons: Follow & Direct Message */}
           {!isMe && (
@@ -280,6 +293,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               </button>
 
               <button
+                disabled={!contactPreferencesOf(profileUser).allowMessages}
+                title={contactPreferencesOf(profileUser).allowMessages ? undefined : 'This person is not accepting new messages'}
                 onClick={() => {
                   onOpenDirectMessage(profileUser);
                   onClose();
@@ -379,7 +394,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               <div className={`${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'} border rounded-xl p-3 space-y-2.5 mt-2`}>
                 <div className="flex items-center justify-between text-[11px] font-bold text-amber-500">
                   <span>Endorse or Suggest a Trade Skill:</span>
-                  <span className="text-[10px] text-slate-400">e.g. Electrical Wiring, Blueprint Reading</span>
+                  <span className="text-[10px] text-slate-400">e.g. Reading drawings, 1st fix</span>
                 </div>
 
                 {/* Popular suggestions for this trade */}
@@ -418,7 +433,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 >
                   <input
                     type="text"
-                    placeholder="Or type custom trade skill (e.g. PLC Automation, 1st Fix)..."
+                    placeholder="Or type a custom trade skill..."
                     value={newSkillText}
                     onChange={(e) => setNewSkillText(e.target.value)}
                     className={`flex-1 ${isDark ? 'bg-slate-800 border-slate-700 text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'} border rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-amber-400`}

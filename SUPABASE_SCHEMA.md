@@ -1,6 +1,6 @@
 # Crafted TradeNet Ireland — Supabase PostgreSQL Database Schema & RLS Policies
 
-This document is the **definitive, production-ready database schema** for **Crafted TradeNet Ireland** on Supabase (PostgreSQL). It covers **all 40+ Irish trade specialisms**, apprentice logbooks, skills & peer endorsements, classifieds, stolen tool radar, site crew groups, direct messaging, storage buckets, and idempotent row-level security (RLS) policies.
+This document is the **definitive, production-ready database schema** for **Crafted TradeNet Ireland** on Supabase (PostgreSQL). It covers **all 40+ Irish trade specialisms**, CVs & portfolios, skills & peer endorsements, classifieds, stolen tool radar, site crew groups, direct messaging, storage buckets, and idempotent row-level security (RLS) policies.
 
 ---
 
@@ -1133,3 +1133,80 @@ locations, phone/date/distance formatting all come from
 `src/config/countries/`. Stripe amounts remain server-side in the product
 catalogue; a GBP catalogue is required before enabling the UK pack
 (`VITE_ENABLE_UK=true`).
+
+## 10. CV & portfolio for all trades (replaces apprentice logbook)
+
+The app no longer has an apprentice logbook feature: profiles carry a
+general CV/portfolio instead (headline, secondary trades, availability,
+contact preferences, skills, structured credential records with expiry,
+apprentice employer/hours). **No destructive SQL is required.** The old
+`apprentice_logbook_entries` table and `profiles.track_logbook` column are
+deprecated — the app neither reads nor writes them — and can be dropped
+manually later once you are sure no data needs keeping:
+
+```sql
+-- OPTIONAL, manual, only when you are sure (not run by the app):
+-- drop view if exists public.solas_logbook_entries;
+-- drop table if exists public.apprentice_logbook_entries;
+-- alter table public.profiles drop column if exists track_logbook;
+```
+
+Run this idempotent block to persist CV fields and job credential
+requirements server-side. Until it runs, the app keeps CV data local-first
+and retries profile/job writes without the new columns, so nothing breaks
+on a pre-migration database.
+
+```sql
+-- New trades
+alter type public.trade_type add value if not exists 'Tiling';
+alter type public.trade_type add value if not exists 'Flooring';
+alter type public.trade_type add value if not exists 'Groundworks';
+alter type public.trade_type add value if not exists 'Landscaping';
+alter type public.trade_type add value if not exists 'General Operative';
+alter type public.trade_type add value if not exists 'Glazing';
+alter type public.trade_type add value if not exists 'Insulation & Retrofit';
+
+-- CV / portfolio columns on profiles
+alter table public.profiles
+  add column if not exists headline text,
+  add column if not exists secondary_trades text[] default '{}'::text[],
+  add column if not exists availability text default 'not_specified'
+    check (availability in ('looking_for_work','available_for_nixers','not_available','not_specified')),
+  add column if not exists contact_preferences jsonb
+    default '{"allowMessages":true,"showPhone":false,"showEmail":false}'::jsonb,
+  add column if not exists cv_skills text[] default '{}'::text[],
+  add column if not exists credential_records jsonb default '[]'::jsonb,
+  add column if not exists apprentice_employer text,
+  add column if not exists apprentice_hours integer,
+  add column if not exists cv_link text;
+
+-- Jobs can require any credential-catalogue ids, not just Safe Pass
+alter table public.jobs
+  add column if not exists required_credential_ids text[] default '{}'::text[];
+update public.jobs
+  set required_credential_ids = array['site_safety']
+  where has_safe_pass_required and (required_credential_ids is null or required_credential_ids = '{}');
+
+-- Public CV view: CV fields are public; phone, email and solas_id never are.
+-- Contact details are only shared in-app when the owner opts in via
+-- contact_preferences (enforced client-side; the view never exposes them).
+create or replace view public.public_profiles as
+select
+  id, name, handle, trade, account_type, business_category, business_tier,
+  has_safe_pass, safe_pass_expiry, is_apprentice, apprentice_phase,
+  years_experience, avatar_url, bio, town, county, country, country_code,
+  round(latitude::numeric, 2)::double precision as latitude,
+  round(longitude::numeric, 2)::double precision as longitude,
+  has_cif_badge, premium_tier, followers_count, following_user_ids,
+  portfolio, work_history, skills, is_verified, created_at,
+  headline, secondary_trades, availability, contact_preferences,
+  cv_skills, credential_records, apprentice_employer, apprentice_hours, cv_link
+from public.profiles;
+grant select on public.public_profiles to anon, authenticated;
+```
+
+Credential records are self-declared (`credential_records` jsonb:
+`[{credentialId, label?, expiryDate?, issuedDate?, verified?}]`); catalogue
+ids and labels come from `src/config/countries/` (IE: Safe Pass, RGII,
+F-Gas, CSCS categories, IPAF, CIF, SOLAS, …). No verification flow exists
+yet — `verified` must only ever be set server-side when one is built.

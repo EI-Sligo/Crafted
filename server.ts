@@ -473,7 +473,7 @@ async function startServer() {
   // --- Account deletion (App Store 5.1.1(v) / Google Play requirement) ------
   // Deletes the authenticated user's Supabase auth account; the schema's
   // ON DELETE CASCADE chain removes the profile and owned content (posts,
-  // jobs, listings, messages, logbook, entitlements). Conversations use a
+  // jobs, listings, messages, CV, entitlements). Conversations use a
   // participant_ids array with no FK, so those are cleaned up explicitly,
   // as are JSON-layer records and push tokens. Stripe subscriptions are NOT
   // auto-cancelled here — the UI tells users to cancel first; cancelling

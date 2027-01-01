@@ -2,7 +2,7 @@ import React from 'react';
 import { Newspaper, ShoppingBag, Briefcase, BookOpen, MessageSquare, User } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useCountryPack } from '../context/CountryContext';
-import { formatDistance } from '../config/countries';
+import { credentialById, formatDistance } from '../config/countries';
 
 export type TabType = 'feed' | 'marketplace' | 'jobs' | 'courses' | 'messages' | 'profile';
 
@@ -71,7 +71,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                     className={`absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-emerald-500 ring-2 ${
                       isDark ? 'ring-slate-900' : 'ring-white'
                     }`}
-                    title={`${pack.credentials.site_safety.shortLabel} Verified`}
+                    title={`${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} Verified`}
                   />
                 ) : null}
               </div>

@@ -29,7 +29,6 @@ const UserProfileModal = lazy(() => import('./components/UserProfileModal').then
 const StolenGearAlertModal = lazy(() => import('./components/StolenGearAlertModal').then((m) => ({ default: m.StolenGearAlertModal })));
 const StripeCheckoutModal = lazy(() => import('./components/StripeCheckoutModal').then((m) => ({ default: m.StripeCheckoutModal })));
 const BuildInfoModal = lazy(() => import('./components/BuildInfoModal').then((m) => ({ default: m.BuildInfoModal })));
-const SolasLogbookModal = lazy(() => import('./components/SolasLogbookModal').then((m) => ({ default: m.SolasLogbookModal })));
 const OnboardingFlow = lazy(() => import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow })));
 
 const TabLoadingFallback: React.FC = () => (
@@ -76,7 +75,6 @@ export default function App() {
   const [isStolenModalOpen, setIsStolenModalOpen] = useState(false);
   const [isReportingStolen, setIsReportingStolen] = useState(false);
   const [isBuildInfoOpen, setIsBuildInfoOpen] = useState(false);
-  const [isSolasModalGlobalOpen, setIsSolasModalGlobalOpen] = useState(false);
   const [stripeItem, setStripeItem] = useState<{
     title: string;
     priceEuros: number;
@@ -377,7 +375,6 @@ export default function App() {
         onNavigateToProfile={() => setActiveTab('profile')}
         onNavigateToMessages={() => setActiveTab('messages')}
         onNavigateToJobs={() => setActiveTab('jobs')}
-        onOpenSolasLogbook={() => setIsSolasModalGlobalOpen(true)}
         onLogout={() => {
           authService.logout();
           setIsAuthenticated(false);
@@ -464,15 +461,6 @@ export default function App() {
           />
         )}
 
-        {/* Global SOLAS Logbook Modal */}
-        {isSolasModalGlobalOpen && (
-          <SolasLogbookModal
-            isOpen={isSolasModalGlobalOpen}
-            onClose={() => setIsSolasModalGlobalOpen(false)}
-            user={currentUser}
-            onUserUpdate={(updated) => setCurrentUser(updated)}
-          />
-        )}
       </Suspense>
     </div>
     </CountryProvider>

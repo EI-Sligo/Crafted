@@ -119,7 +119,7 @@ export const authService = {
               id: userId,
               name: userName,
               handle: `@${userName.toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
-              trade: (data.user.user_metadata?.trade as TradeType) || 'Electrician',
+              trade: (data.user.user_metadata?.trade as TradeType) || 'General Contractor',
               accountType: data.user.user_metadata?.accountType === 'business' ? 'business' : 'personal',
               hasSafePass: Boolean(data.user.user_metadata?.hasSafePass ?? false),
               safePassExpiry: '',
@@ -138,7 +138,6 @@ export const authService = {
               skills: [],
               isApprentice: Boolean(data.user.user_metadata?.isApprentice),
               apprenticePhase: data.user.user_metadata?.apprenticePhase,
-              trackSolasLogbook: Boolean(data.user.user_metadata?.trackLogbook ?? true),
               solasId: data.user.user_metadata?.solasId,
               userType: data.user.user_metadata?.userType,
               countryCode: (data.user.user_metadata?.countryCode as UserProfile['countryCode']) || 'IE',
@@ -242,7 +241,6 @@ export const authService = {
       trade: data.trade,
       isApprentice,
       apprenticePhase: isApprentice ? (data.apprenticePhase || 1) : undefined,
-      trackSolasLogbook: isApprentice ? true : false,
       avatar: '',
       bio: `${data.name} - Verified ${
         data.accountType === 'business' ? 'Business Enterprise' : 'Irish Tradesperson'

@@ -48,7 +48,6 @@ export const supabaseMappers = {
       hasSafePass: Boolean(row.has_safe_pass),
       safePassExpiry: row.safe_pass_expiry || 'May 2028',
       isApprentice: Boolean(row.is_apprentice),
-      trackSolasLogbook: row.track_logbook ?? true,
       solasId: row.solas_id || undefined,
       apprenticePhase: row.apprentice_phase
         ? parseInt(String(row.apprentice_phase).replace(/\D/g, ''), 10) || undefined
@@ -73,6 +72,19 @@ export const supabaseMappers = {
       workHistory: Array.isArray(row.work_history) ? row.work_history : [],
       skills: Array.isArray(row.skills) ? row.skills : [],
       countryCode: row.country_code === 'GB' ? 'GB' : 'IE',
+      // CV / portfolio columns (optional pre-migration; see SUPABASE_SCHEMA.md §10).
+      // public_profiles exposes these but never phone/email/solas_id.
+      headline: row.headline || undefined,
+      secondaryTrades: Array.isArray(row.secondary_trades) ? row.secondary_trades : [],
+      availability: row.availability || 'not_specified',
+      contactPreferences: row.contact_preferences && typeof row.contact_preferences === 'object'
+        ? row.contact_preferences
+        : { allowMessages: true, showPhone: false, showEmail: false },
+      cvSkills: Array.isArray(row.cv_skills) ? row.cv_skills : [],
+      credentialRecords: Array.isArray(row.credential_records) ? row.credential_records : [],
+      apprenticeEmployer: row.apprentice_employer || undefined,
+      apprenticeHours: typeof row.apprentice_hours === 'number' ? row.apprentice_hours : undefined,
+      cvLink: row.cv_link || undefined,
     };
   },
 
@@ -103,7 +115,6 @@ export const supabaseMappers = {
       longitude: profile.location?.longitude ?? -6.2603,
       following_user_ids: profile.followingUserIds || [],
       is_apprentice: Boolean(profile.isApprentice),
-      track_logbook: profile.trackSolasLogbook ?? true,
       portfolio: profile.portfolio || [],
       work_history: profile.workHistory || [],
       skills: profile.skills || [],
@@ -112,6 +123,17 @@ export const supabaseMappers = {
     if (profile.location?.country !== undefined) {
       row.country = profile.location.country;
     }
+    // CV columns are optional until the §10 migration runs; upsertProfile
+    // retries without them on pre-migration databases.
+    if (profile.headline !== undefined) row.headline = profile.headline || null;
+    if (profile.secondaryTrades !== undefined) row.secondary_trades = profile.secondaryTrades;
+    if (profile.availability !== undefined) row.availability = profile.availability;
+    if (profile.contactPreferences !== undefined) row.contact_preferences = profile.contactPreferences;
+    if (profile.cvSkills !== undefined) row.cv_skills = profile.cvSkills;
+    if (profile.credentialRecords !== undefined) row.credential_records = profile.credentialRecords;
+    if (profile.apprenticeEmployer !== undefined) row.apprentice_employer = profile.apprenticeEmployer || null;
+    if (profile.apprenticeHours !== undefined) row.apprentice_hours = profile.apprenticeHours;
+    if (profile.cvLink !== undefined) row.cv_link = profile.cvLink || null;
     // Optional column (see SUPABASE_SCHEMA.md country-pack section):
     // only sent when known, so pre-migration databases keep working.
     const cc = profile.countryCode || profile.location?.countryCode;
@@ -187,6 +209,11 @@ export const supabaseMappers = {
       employerTrade: employerProfile?.trade || row.trade || 'Electrician',
       employerCompany: employerProfile?.name || row.employer_company || 'Contracting Services',
       hasSafePassRequired: Boolean(row.has_safe_pass_required),
+      requiredCredentialIds: Array.isArray(row.required_credential_ids)
+        ? row.required_credential_ids
+        : Boolean(row.has_safe_pass_required)
+          ? ['site_safety']
+          : [],
       title: row.title,
       jobType: row.job_type || 'Qualified Hire',
       trade: row.trade || 'Electrician',
@@ -221,6 +248,7 @@ export const supabaseMappers = {
       rate_amount: job.rateAmount ?? null,
       duration: (job as any).duration || 'Immediate - 6 Months',
       has_safe_pass_required: Boolean(job.hasSafePassRequired),
+      required_credential_ids: job.requiredCredentialIds ?? (job.hasSafePassRequired ? ['site_safety'] : []),
       town: job.location?.town || 'Dublin City',
       county: job.location?.county || 'Dublin',
       latitude: job.location?.latitude ?? 53.3498,
@@ -321,6 +349,10 @@ export const supabaseService = {
           u.name.toLowerCase().includes(q) ||
           u.handle.toLowerCase().includes(q) ||
           u.trade.toLowerCase().includes(q) ||
+          (u.secondaryTrades ?? []).some((t) => t.toLowerCase().includes(q)) ||
+          (u.headline ?? '').toLowerCase().includes(q) ||
+          (u.cvSkills ?? []).some((t) => t.toLowerCase().includes(q)) ||
+          (u.credentialRecords ?? []).some((r) => (r.label ?? r.credentialId).toLowerCase().includes(q)) ||
           u.location.town.toLowerCase().includes(q) ||
           u.location.county.toLowerCase().includes(q)
       );
@@ -377,7 +409,19 @@ export const supabaseService = {
       const updatedProfile = { ...profile, id: activeId };
       const row = supabaseMappers.profileToRow(updatedProfile);
       const { error } = await supabase.from('profiles').upsert(row);
-      if (error) throw error;
+      if (error) {
+        // Pre-migration database without CV columns: retry without them so
+        // the rest of the profile still syncs (CV stays local-first).
+        const optional = ['headline','secondary_trades','availability','contact_preferences','cv_skills','credential_records','apprentice_employer','apprentice_hours','cv_link','country_code'];
+        if (optional.some((c) => error.message?.includes(c))) {
+          const stripped = { ...row };
+          optional.forEach((c) => delete stripped[c]);
+          const retry = await supabase.from('profiles').upsert(stripped);
+          if (retry.error) throw retry.error;
+        } else {
+          throw error;
+        }
+      }
     } catch (err) {
       handleSupabaseError(err, 'upsertProfile');
     }
@@ -621,12 +665,17 @@ export const supabaseService = {
     if (!isSupabaseConfigured()) return localJob;
 
     try {
-      const row = {
+      const row: Record<string, any> = {
         ...supabaseMappers.jobToRow(payload),
         employer_id: employerId,
       };
 
-      const { data, error } = await supabase.from('jobs').insert(row).select().single();
+      let { data, error } = await supabase.from('jobs').insert(row).select().single();
+      if (error && error.message?.includes('required_credential_ids')) {
+        const stripped = { ...row };
+        delete stripped.required_credential_ids;
+        ({ data, error } = await supabase.from('jobs').insert(stripped).select().single());
+      }
       if (error) {
         console.warn('[Supabase RLS Note] Job created locally; Supabase sync skipped:', error.message);
       } else if (data) {
@@ -1149,71 +1198,7 @@ export const supabaseService = {
     }
   },
   // ==========================================
-  // 11. APPRENTICE LOGBOOK ENTRIES (SOLAS)
-  // ==========================================
-  async getLogbookEntries(apprenticeId?: string): Promise<any[]> {
-    if (!isSupabaseConfigured()) {
-      return (storageService as any).getLogbookEntries ? (storageService as any).getLogbookEntries() : [];
-    }
-    try {
-      const targetId = await resolveAuthUserId(apprenticeId);
-      const { data, error } = await supabase
-        .from('apprentice_logbook_entries')
-        .select('*')
-        .eq('apprentice_id', targetId)
-        .order('date', { ascending: false });
-
-      if (error) throw error;
-      return data || [];
-    } catch (err) {
-      console.warn('[Supabase] Error fetching apprentice logbook entries:', err);
-      return (storageService as any).getLogbookEntries ? (storageService as any).getLogbookEntries() : [];
-    }
-  },
-
-  async addLogbookEntry(entry: {
-    apprenticeId?: string;
-    trade?: string;
-    phase: number;
-    date?: string;
-    moduleCode: string;
-    moduleTitle: string;
-    hoursLogged: number;
-    craftspersonName?: string;
-    notes?: string;
-    employerSignedOff?: boolean;
-  }): Promise<any> {
-    const apprenticeId = await resolveAuthUserId(entry.apprenticeId);
-    if (!isSupabaseConfigured()) return null;
-
-    try {
-      const { data, error } = await supabase
-        .from('apprentice_logbook_entries')
-        .insert({
-          apprentice_id: apprenticeId,
-          trade: entry.trade || 'Electrician',
-          phase: entry.phase || 2,
-          date: entry.date || new Date().toISOString().split('T')[0],
-          module_code: entry.moduleCode || 'MOD-101',
-          module_title: entry.moduleTitle,
-          hours_logged: entry.hoursLogged || 0,
-          craftsperson_name: entry.craftspersonName || 'Qualified Supervising Craftsperson',
-          notes: entry.notes || '',
-          employer_signed_off: Boolean(entry.employerSignedOff),
-        })
-        .select()
-        .single();
-
-      if (error) throw error;
-      return data;
-    } catch (err) {
-      console.error('[Supabase] Error adding logbook entry:', err);
-      return null;
-    }
-  },
-
-  // ==========================================
-  // 12. CERTIFICATIONS (SOLAS & Safe Pass)
+  // 12. CERTIFICATIONS (credential records)
   // ==========================================
   async getCertifications(userId?: string): Promise<any[]> {
     if (!isSupabaseConfigured()) {

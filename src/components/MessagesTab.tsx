@@ -17,7 +17,7 @@ import { supabaseService } from '../services/supabaseService';
 import { useTheme } from '../context/ThemeContext';
 import { EmptyState, InviteButton } from './EmptyState';
 import { useCountryPack } from '../context/CountryContext';
-import { formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { credentialById, formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface MessagesTabProps {
   currentUser: UserProfile;
@@ -140,7 +140,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
         const peerReplies = [
           'Sound Cian! That suits me grand. Give me a ring when you are on the way.',
           'Perfect, all calibrated and ready to inspect. Let me know what time works best.',
-          `Grand job. Send on your ${pack.credentials.site_safety.shortLabel} number and I will get you inducted on site for Monday.`,
+          `Grand job. Send on your ${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} number and I will get you inducted on site for Monday.`,
           'Thanks for reaching out! Yes, still available and in top nick.',
         ];
         const randomReply = peerReplies[Math.floor(Math.random() * peerReplies.length)];
@@ -356,7 +356,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                   'Is this still available?',
                   'Can I inspect it tomorrow?',
                   'What is your bottom price cash?',
-                  `Send on your ${pack.credentials.site_safety.shortLabel} number`,
+                  `Send on your ${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} number`,
                 ].map((preset) => (
                   <button
                     key={preset}
@@ -481,7 +481,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                           {person.hasSafePass && (
                             <span className="text-[10px] text-emerald-500 font-bold flex items-center shrink-0">
                               <ShieldCheck className="w-3 h-3 mr-0.5" />
-                              {pack.credentials.site_safety.shortLabel}
+                              {(credentialById(pack, 'site_safety')?.shortLabel ?? '')}
                             </span>
                           )}
                         </div>

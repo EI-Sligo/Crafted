@@ -18,7 +18,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { CourseListing, UserProfile, GeoLocation } from '../types';
+import { COURSE_CATEGORIES, CourseListing, UserProfile, GeoLocation } from '../types';
 import { storageService } from '../services/storage';
 import { supabaseService } from '../services/supabaseService';
 import { useTheme } from '../context/ThemeContext';
@@ -35,16 +35,13 @@ interface CoursesTabProps {
   onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; itemId?: string; productId?: string }) => void;
 }
 
-const COURSE_CATEGORIES = [
-  'All',
-  'Apprenticeship Programs',
-  'Safe Pass / CSCS',
-  'Up-skilling & Certification',
-  'Electrical Regs (IS 10101)',
-  'F-Gas & HVAC',
-  'Welding & Fabrication',
-  'Management & Safety',
-] as const;
+const COURSE_FILTER_CATEGORIES = ['All', ...COURSE_CATEGORIES] as const;
+
+/** Legacy stored categories from before the all-trades category list. */
+const LEGACY_CATEGORY_MAP: Record<string, string> = {
+  'Electrical Regs (IS 10101)': 'Electrical & Instrumentation',
+  'Apprenticeship Programs': 'Apprenticeship Off-the-Job',
+};
 
 export const CoursesTab: React.FC<CoursesTabProps> = ({
   currentUser,
@@ -127,7 +124,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   };
 
   const filteredCourses = courses.filter((c) => {
-    if (selectedCategory !== 'All' && c.category !== selectedCategory) return false;
+    if (selectedCategory !== 'All' && (LEGACY_CATEGORY_MAP[c.category] ?? c.category) !== selectedCategory) return false;
     if (selectedPricing === 'free' && !c.isFree) return false;
     if (selectedPricing === 'paid' && c.isFree) return false;
     if (searchQuery.trim()) {
@@ -222,7 +219,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
 
         {/* Category Pills */}
         <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 no-scrollbar text-xs">
-          {COURSE_CATEGORIES.map((cat) => (
+          {COURSE_FILTER_CATEGORIES.map((cat) => (
             <button
               key={cat}
               onClick={() => setSelectedCategory(cat)}
@@ -389,7 +386,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                     onChange={(e) => setFormCategory(e.target.value as any)}
                     className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
                   >
-                    {COURSE_CATEGORIES.filter((c) => c !== 'All').map((cat) => (
+                    {COURSE_CATEGORIES.map((cat) => (
                       <option key={cat} value={cat}>{cat}</option>
                     ))}
                   </select>

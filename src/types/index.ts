@@ -11,6 +11,13 @@ export type TradeType =
   | 'Wood Manufacturing & Finishing'
   | 'Civil Engineering'
   | 'Geo-drilling'
+  | 'Tiling'
+  | 'Flooring'
+  | 'Groundworks'
+  | 'Landscaping'
+  | 'General Operative'
+  | 'Glazing'
+  | 'Insulation & Retrofit'
   // Electrical & Engineering
   | 'Electrician'
   | 'Electrical Instrumentation'
@@ -74,6 +81,13 @@ export const GENERATION_APPRENTICESHIP_SECTORS: TradeSector[] = [
       'Wood Manufacturing & Finishing',
       'Civil Engineering',
       'Geo-drilling',
+      'Tiling',
+      'Flooring',
+      'Groundworks',
+      'Landscaping',
+      'General Operative',
+      'Glazing',
+      'Insulation & Retrofit',
     ],
   },
   {
@@ -139,6 +153,27 @@ export interface SkillEndorsement {
   endorserUserIds: string[];
 }
 
+export type AvailabilityStatus = 'looking_for_work' | 'available_for_nixers' | 'not_available' | 'not_specified';
+
+export interface ContactPreferences {
+  /** Allow other users to start a Crafted message thread. */
+  allowMessages: boolean;
+  /** Phone/email are private by default and only shown publicly when opted in. */
+  showPhone: boolean;
+  showEmail: boolean;
+}
+
+export interface CredentialRecord {
+  /** Catalogue id from the country pack, or 'custom' for free-text tickets. */
+  credentialId: string;
+  /** Display label snapshot (required for custom credentials). */
+  label?: string;
+  expiryDate?: string;
+  issuedDate?: string;
+  /** Self-declared unless a future verification flow sets this server-side. */
+  verified?: boolean;
+}
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -146,7 +181,6 @@ export interface UserProfile {
   trade: TradeType;
   isApprentice?: boolean;
   apprenticePhase?: number; // 1 to 7
-  trackSolasLogbook?: boolean; // Optional for apprentices, hidden for qualified & companies
   solasId?: string;
   hasSafePass: boolean;
   safePassExpiry?: string;
@@ -174,7 +208,53 @@ export interface UserProfile {
   certifications?: string[];
   cvLink?: string;
   skills?: SkillEndorsement[];
+  // CV / portfolio (all trades; replaces the old apprentice logbook)
+  headline?: string;
+  secondaryTrades?: TradeType[];
+  availability?: AvailabilityStatus;
+  contactPreferences?: ContactPreferences;
+  cvSkills?: string[];
+  credentialRecords?: CredentialRecord[];
+  apprenticeEmployer?: string;
+  apprenticeHours?: number;
 }
+
+export type CourseCategory =
+  | 'Apprenticeship Off-the-Job'
+  | 'Safe Pass / CSCS'
+  | 'Up-skilling & Certification'
+  | 'Electrical & Instrumentation'
+  | 'Plumbing & Heating'
+  | 'Carpentry & Joinery'
+  | 'Brick & Stonelaying'
+  | 'Plastering & Drylining'
+  | 'Painting & Decorating'
+  | 'Roofing & Cladding'
+  | 'Tiling & Flooring'
+  | 'Groundworks & Plant'
+  | 'F-Gas & HVAC'
+  | 'Welding & Fabrication'
+  | 'Motor & Heavy Plant'
+  | 'Management & Safety';
+
+export const COURSE_CATEGORIES: CourseCategory[] = [
+  'Apprenticeship Off-the-Job',
+  'Safe Pass / CSCS',
+  'Up-skilling & Certification',
+  'Electrical & Instrumentation',
+  'Plumbing & Heating',
+  'Carpentry & Joinery',
+  'Brick & Stonelaying',
+  'Plastering & Drylining',
+  'Painting & Decorating',
+  'Roofing & Cladding',
+  'Tiling & Flooring',
+  'Groundworks & Plant',
+  'F-Gas & HVAC',
+  'Welding & Fabrication',
+  'Motor & Heavy Plant',
+  'Management & Safety',
+];
 
 export interface CourseListing {
   id: string;
@@ -183,7 +263,7 @@ export interface CourseListing {
   providerAvatar: string;
   providerType: string;
   title: string;
-  category: 'Apprenticeship Off-the-Job' | 'Safe Pass / CSCS' | 'Up-skilling & Certification' | 'Electrical Regs (IS 10101)' | 'F-Gas & HVAC' | 'Welding & Fabrication' | 'Management & Safety';
+  category: CourseCategory;
   description: string;
   durationText: string;
   costText: string;
@@ -286,6 +366,8 @@ export interface JobListing {
   employerTrade: TradeType;
   employerCompany: string;
   hasSafePassRequired: boolean;
+  /** Credential catalogue ids required for this job (includes 'site_safety' when hasSafePassRequired). */
+  requiredCredentialIds?: string[];
   title: string;
   jobType: JobType;
   trade: TradeType;
@@ -487,25 +569,4 @@ export const AD_TIERS: PricingTier[] = [
     features: ['All-Ireland 32 counties reach', 'Automated push alert to tradespeople', 'Priority banner placement'],
   },
 ];
-export interface SolasLogEntry {
-  id: string;
-  userId: string;
-  phase: number;
-  date: string;
-  hours: number;
-  craftspersonName: string;
-  moduleTitle: string;
-  notes: string;
-  employerSigned: boolean;
-  signoffDate?: string;
-  signoffCode?: string;
-}
-
-export interface SolasCompetency {
-  id: string;
-  phase: number;
-  code: string;
-  title: string;
-  category: 'Safety & Regulations' | 'Practical Craft' | 'Theory & Calculations' | 'Testing & Verification';
-}
 

@@ -50,7 +50,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regPhone, setRegPhone] = useState('');
-  const [regTrade, setRegTrade] = useState<TradeType>('Electrician');
+  const [regTrade, setRegTrade] = useState<TradeType | ''>('');
   const [regUserType, setRegUserType] = useState<'apprentice' | 'tradesperson' | 'employer'>('tradesperson');
   const regAccountType: 'personal' | 'business' = regUserType === 'employer' ? 'business' : 'personal';
   const [regPhase, setRegPhase] = useState(1);
@@ -95,6 +95,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       setErrorMsg('Please enter your name and email address.');
       return;
     }
+    if (!regTrade) {
+      setErrorMsg('Please select your trade.');
+      return;
+    }
 
     if (appMode === 'live' && regPassword.length < 8) {
       setErrorMsg('Please choose a password of at least 8 characters.');
@@ -105,7 +109,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       name: regName.trim(),
       email: regEmail.trim(),
       password: regPassword.trim() || undefined,
-      trade: regTrade,
+      trade: regTrade as TradeType,
       accountType: regAccountType,
       businessCategory: regAccountType === 'business' ? regBusinessCategory : undefined,
       phone: regPhone.trim(),
@@ -343,6 +347,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                       isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                     }`}
                   >
+                    <option value="" disabled>Select your trade</option>
                     {GENERATION_APPRENTICESHIP_SECTORS.flatMap((s) => s.trades).map((t) => (
                       <option key={t} value={t}>
                         {t}

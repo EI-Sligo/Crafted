@@ -38,7 +38,7 @@ const CATEGORIES = [
   'Vans & Vehicles',
   'Materials',
   'Safety Gear',
-  'Testing Equipment',
+  'Plant & Machinery',
 ];
 
 export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
@@ -502,7 +502,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                     <option value="Power Tools">Power Tools</option>
                     <option value="Vans & Vehicles">Vans & Vehicles</option>
                     <option value="Materials">Materials</option>
-                    <option value="Testing Equipment">Testing Equipment</option>
+                    <option value="Plant & Machinery">Plant & Machinery</option>
                     <option value="Safety Gear">Safety Gear</option>
                   </select>
                 </div>

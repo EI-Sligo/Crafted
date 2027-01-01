@@ -81,7 +81,7 @@ export const AccountDeletionCard: React.FC<AccountDeletionCardProps> = ({ isDark
       ) : (
         <div className="space-y-3">
           <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-            This permanently deletes your account, profile, posts, listings, messages and logbook
+            This permanently deletes your account, profile, posts, listings, messages and CV
             entries. Active subscriptions should be cancelled first in the billing portal. This
             cannot be undone. Type <strong>DELETE</strong> to confirm.
           </p>

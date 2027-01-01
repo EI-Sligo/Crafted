@@ -37,7 +37,8 @@ import { useTheme } from '../context/ThemeContext';
 import { EmptyState } from './EmptyState';
 import { IRISH_LOCATIONS } from '../data/locations';
 import { useCountryPack } from '../context/CountryContext';
-import { formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { credentialById, credentialShortLabel, formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { AVAILABILITY_LABELS, migrateLegacyCredentials } from '../utils/cv';
 
 interface FeedTabProps {
   currentUser: UserProfile;
@@ -46,45 +47,7 @@ interface FeedTabProps {
   onOpenConversation?: (conversationId: string) => void;
 }
 
-const TRADE_FILTERS: Array<'All' | TradeType> = [
-  'All',
-  'Electrician',
-  'Plumber',
-  'Carpentry & Joinery',
-  'Brick & Stonelaying',
-  'Plastering & Drylining',
-  'Painting & Decorating',
-  'Roofing & Cladding',
-  'Refrigeration & Air Conditioning',
-  'Electrical Instrumentation',
-  'Instrumentation',
-  'Electronic Security Systems',
-  'Mechanical Automation and Maintenance Fitting (MAMF)',
-  'Metal Fabrication & Welding',
-  'Toolmaking',
-  'Pipefitting',
-  'Engineering Services Maintenance',
-  'OEM Engineering',
-  'Manufacturing Engineering',
-  'Polymer Processing',
-  'Motor Mechanics',
-  'Heavy Vehicle Mechanics',
-  'Vehicle Body Repairs',
-  'Agricultural Mechanics',
-  'Construction Plant Fitting',
-  'Scaffolding',
-  'Wood Manufacturing & Finishing',
-  'Civil Engineering',
-  'Geo-drilling',
-  'Logistics Associate',
-  'Network Engineer',
-  'Cybersecurity',
-  'Telecommunications Field Technician',
-  'Arboriculture',
-  'Apprentice (Phase 1-3)',
-  'Apprentice (Phase 4-7)',
-  'General Contractor',
-];
+const TRADE_FILTERS: Array<'All' | TradeType> = ['All', ...GENERATION_APPRENTICESHIP_SECTORS.flatMap((s) => s.trades)];
 
 export const FeedTab: React.FC<FeedTabProps> = ({
   currentUser,
@@ -101,6 +64,8 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   const [peopleSelectedTrade, setPeopleSelectedTrade] = useState('All');
   const [peopleSelectedCounty, setPeopleSelectedCounty] = useState('All');
   const [peopleSelectedRole, setPeopleSelectedRole] = useState<'all' | 'apprentice' | 'qualified' | 'business'>('all');
+  const [peopleSelectedCredential, setPeopleSelectedCredential] = useState('All');
+  const [peopleSelectedAvailability, setPeopleSelectedAvailability] = useState('All');
   const [peopleList, setPeopleList] = useState<UserProfile[]>([]);
   const [isLoadingPeople, setIsLoadingPeople] = useState(false);
   const [followingMap, setFollowingMap] = useState<Record<string, boolean>>(() => {
@@ -147,7 +112,16 @@ export const FeedTab: React.FC<FeedTabProps> = ({
 
   const filteredPeople = peopleList.filter((p) => {
     if (p.id === currentUser.id) return false;
-    if (peopleSelectedTrade !== 'All' && !matchesTradeFilter(peopleSelectedTrade, p.trade)) return false;
+    if (
+      peopleSelectedTrade !== 'All' &&
+      !matchesTradeFilter(peopleSelectedTrade, p.trade) &&
+      !(p.secondaryTrades ?? []).some((t) => matchesTradeFilter(peopleSelectedTrade, t))
+    ) return false;
+    if (
+      peopleSelectedCredential !== 'All' &&
+      !migrateLegacyCredentials(p, pack).some((r) => r.credentialId === peopleSelectedCredential)
+    ) return false;
+    if (peopleSelectedAvailability !== 'All' && (p.availability ?? 'not_specified') !== peopleSelectedAvailability) return false;
     if (peopleSelectedCounty !== 'All' && p.location?.county !== peopleSelectedCounty) return false;
     if (peopleSelectedRole === 'apprentice') {
       if (p.accountType === 'business' || !p.isApprentice) return false;
@@ -927,10 +901,10 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                         {post.hasSafePass && (
                           <span
                             className="inline-flex items-center space-x-0.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-1.5 py-0.2 rounded"
-                            title={`${pack.credentials.site_safety.shortLabel} Certified & Validated`}
+                            title={`${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} Certified & Validated`}
                           >
                             <ShieldCheck className="w-3 h-3" />
-                            <span>{pack.credentials.site_safety.shortLabel}</span>
+                            <span>{(credentialById(pack, 'site_safety')?.shortLabel ?? '')}</span>
                           </span>
                         )}
                         {post.userPhase && (
@@ -1242,7 +1216,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                 <Search className="w-4 h-4 text-amber-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="Search by trade, name, handle (@...), or Irish town..."
+                  placeholder="Search by trade, skill, ticket, name, or town..."
                   value={peopleSearchQuery}
                   onChange={(e) => setPeopleSearchQuery(e.target.value)}
                   onKeyDown={(e) => {
@@ -1308,6 +1282,11 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                   <option value="Refrigeration">Refrigeration & AC</option>
                   <option value="Scaffolding">Scaffolding</option>
                   <option value="General Operative">General Operative</option>
+                  <option value="Tiling">Tiling</option>
+                  <option value="Flooring">Flooring</option>
+                  <option value="Groundworks">Groundworks</option>
+                  <option value="Landscaping">Landscaping</option>
+                  <option value="Glazing">Glazing</option>
                 </select>
               </div>
 
@@ -1326,6 +1305,43 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                   {['Dublin', 'Cork', 'Galway', 'Limerick', 'Waterford', 'Kildare', 'Meath', 'Wicklow', 'Louth', 'Wexford', 'Kilkenny', 'Carlow', 'Laois', 'Offaly', 'Westmeath', 'Longford', 'Tipperary', 'Clare', 'Kerry', 'Mayo', 'Roscommon', 'Sligo', 'Leitrim', 'Donegal', 'Cavan', 'Monaghan'].map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  Qualification / Ticket
+                </label>
+                <select
+                  value={peopleSelectedCredential}
+                  onChange={(e) => setPeopleSelectedCredential(e.target.value)}
+                  className={`w-full text-xs py-1.5 px-2.5 rounded-xl border focus:outline-none focus:border-amber-500 cursor-pointer ${
+                    isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                  }`}
+                >
+                  <option value="All">Any ticket</option>
+                  {pack.credentials.map((c) => (
+                    <option key={c.id} value={c.id}>{c.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                  Availability
+                </label>
+                <select
+                  value={peopleSelectedAvailability}
+                  onChange={(e) => setPeopleSelectedAvailability(e.target.value)}
+                  className={`w-full text-xs py-1.5 px-2.5 rounded-xl border focus:outline-none focus:border-amber-500 cursor-pointer ${
+                    isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                  }`}
+                >
+                  <option value="All">Any availability</option>
+                  <option value="looking_for_work">{AVAILABILITY_LABELS.looking_for_work}</option>
+                  <option value="available_for_nixers">{AVAILABILITY_LABELS.available_for_nixers}</option>
+                  <option value="not_available">{AVAILABILITY_LABELS.not_available}</option>
                 </select>
               </div>
             </div>
@@ -1360,13 +1376,15 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             <span className={`text-xs font-bold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
               {filteredPeople.length} {filteredPeople.length === 1 ? 'Tradesperson' : 'Tradespeople'} Found
             </span>
-            {(peopleSelectedTrade !== 'All' || peopleSelectedCounty !== 'All' || peopleSelectedRole !== 'all' || peopleSearchQuery) && (
+            {(peopleSelectedTrade !== 'All' || peopleSelectedCounty !== 'All' || peopleSelectedRole !== 'all' || peopleSelectedCredential !== 'All' || peopleSelectedAvailability !== 'All' || peopleSearchQuery) && (
               <button
                 onClick={() => {
                   setPeopleSearchQuery('');
                   setPeopleSelectedTrade('All');
                   setPeopleSelectedCounty('All');
                   setPeopleSelectedRole('all');
+                  setPeopleSelectedCredential('All');
+                  setPeopleSelectedAvailability('All');
                   fetchPeople('');
                 }}
                 className="text-xs text-amber-500 hover:underline cursor-pointer font-semibold"
@@ -1389,7 +1407,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
               title="No tradespeople found near you yet"
               description="Try your county or trade filters — or be the reason the next person joins: invite site colleagues and your local network starts with your crew."
               secondaryLabel="Show everyone"
-              onSecondary={() => { setPeopleSearchQuery(''); setPeopleSelectedTrade('All'); setPeopleSelectedCounty('All'); setPeopleSelectedRole('all'); }}
+              onSecondary={() => { setPeopleSearchQuery(''); setPeopleSelectedTrade('All'); setPeopleSelectedCounty('All'); setPeopleSelectedRole('all'); setPeopleSelectedCredential('All'); setPeopleSelectedAvailability('All'); }}
               inviteUser={currentUser}
               inviteContext={`Join me on Crafted — I'm building our ${currentLocation.county} trade network for jobs, tools and stolen-gear alerts.`}
             />
@@ -1436,17 +1454,33 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                             </span>
                             {person.hasSafePass && (
                               <span
-                                title={`${pack.credentials.site_safety.shortLabel} Verified`}
+                                title={`${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} Verified`}
                                 className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 shrink-0"
                               >
                                 <ShieldCheck className="w-3 h-3 mr-0.5" />
-                                {pack.credentials.site_safety.shortLabel}
+                                {(credentialById(pack, 'site_safety')?.shortLabel ?? '')}
                               </span>
                             )}
                           </div>
 
                           <div className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'} truncate`}>
                             @{person.handle} • <span className="font-semibold text-amber-500">{person.trade}</span>
+                            {(person.secondaryTrades ?? []).length > 0 && <span> + {(person.secondaryTrades ?? []).join(', ')}</span>}
+                          </div>
+                          {person.headline && (
+                            <div className={`text-xs truncate ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{person.headline}</div>
+                          )}
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {person.availability && person.availability !== 'not_specified' && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                                {AVAILABILITY_LABELS[person.availability]}
+                              </span>
+                            )}
+                            {migrateLegacyCredentials(person, pack).slice(0, 4).map((r) => (
+                              <span key={r.credentialId + (r.label ?? '')} className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold border ${isDark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-700 border-slate-200'}`}>
+                                {r.credentialId === 'custom' ? r.label : credentialShortLabel(pack, r.credentialId)}
+                              </span>
+                            ))}
                           </div>
 
                           <div className="flex items-center space-x-2 mt-1 text-[11px] text-slate-400 flex-wrap gap-y-1">
