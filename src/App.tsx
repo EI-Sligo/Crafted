@@ -16,6 +16,7 @@ import { isSupabaseConfigured, supabase } from './services/supabaseClient';
 import { CountryProvider } from './context/CountryContext';
 import { healLocation } from './utils/locationHeal';
 import { SESSION_EXPIRED_EVENT } from './services/sessionToken';
+import { getPublicSettings, type AdminSettings } from './services/adminService';
 
 // Lazy-loaded major tab components for effective bundle splitting & faster load times
 const FeedTab = lazy(() => import('./components/FeedTab').then((m) => ({ default: m.FeedTab })));
@@ -32,6 +33,7 @@ const StolenGearAlertModal = lazy(() => import('./components/StolenGearAlertModa
 const StripeCheckoutModal = lazy(() => import('./components/StripeCheckoutModal').then((m) => ({ default: m.StripeCheckoutModal })));
 const BuildInfoModal = lazy(() => import('./components/BuildInfoModal').then((m) => ({ default: m.BuildInfoModal })));
 const OnboardingFlow = lazy(() => import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow })));
+const AdminDashboard = lazy(() => import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
 
 const TabLoadingFallback: React.FC = () => (
   <div className="flex-1 w-full flex flex-col items-center justify-center min-h-[50vh] p-8 space-y-3">
@@ -99,8 +101,58 @@ export default function App() {
   const [newPassword, setNewPassword] = useState('');
   const [recoveryMsg, setRecoveryMsg] = useState<string | null>(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
+  // Public settings (maintenance banner / registration open). Fail open:
+  // defaults keep registration available if /api/settings is unreachable.
+  const [publicSettings, setPublicSettings] = useState<AdminSettings>({
+    registration_open: true,
+    maintenance_banner: null,
+  });
+  const isAdminRoute =
+    typeof window !== 'undefined' &&
+    (window.location.pathname === '/admin' || window.location.pathname === '/admin/');
 
   useEffect(() => { captureReferralFromUrl(); }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    getPublicSettings()
+      .then((settings) => {
+        if (!cancelled) setPublicSettings(settings);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
+
+  // Refresh the server-set admin/suspension flags on the cached profile
+  // so the Profile "Admin Dashboard" link appears without re-login.
+  useEffect(() => {
+    if (!isAuthenticated || storageService.getAppMode() !== 'live' || !isSupabaseConfigured()) return;
+    let cancelled = false;
+    supabaseService
+      .getProfileById(currentUser.id)
+      .then((profile) => {
+        if (cancelled || !profile) return;
+        const cached = storageService.getCurrentUser();
+        if (!cached || cached.id !== profile.id) return;
+        const next = { ...cached };
+        let changed = false;
+        if (typeof profile.is_admin === 'boolean' && cached.is_admin !== profile.is_admin) {
+          next.is_admin = profile.is_admin;
+          changed = true;
+        }
+        if (typeof profile.is_suspended === 'boolean' && cached.is_suspended !== profile.is_suspended) {
+          next.is_suspended = profile.is_suspended;
+          changed = true;
+        }
+        if (changed) {
+          storageService.updateCurrentUser(next);
+          setCurrentUser(next);
+        }
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, currentUser.id]);
 
   // Session expired mid-use (e.g. stale token at checkout): route to
   // sign-in with a friendly message instead of raw auth errors.
@@ -318,6 +370,27 @@ export default function App() {
     setSelectedUserProfile(user);
   };
 
+  const maintenanceBanner = publicSettings.maintenance_banner ? (
+    <div className="w-full bg-amber-500 text-slate-950 py-2.5 px-4 text-xs font-bold text-center shadow-md" role="status">
+      {publicSettings.maintenance_banner}
+    </div>
+  ) : null;
+
+  // /admin renders the lazy admin dashboard instead of the main app.
+  // The dashboard itself shows sign-in / access-denied states; the
+  // server enforces admin-only access on every /api/admin/* call.
+  if (isAdminRoute) {
+    if (authChecking) return <TabLoadingFallback />;
+    return (
+      <>
+        {maintenanceBanner}
+        <Suspense fallback={<TabLoadingFallback />}>
+          <AdminDashboard isAuthenticated={isAuthenticated} />
+        </Suspense>
+      </>
+    );
+  }
+
   // If not authenticated, render Login & Registration screen
   if (passwordRecovery) {
     return (
@@ -351,9 +424,12 @@ export default function App() {
 
   if (!isAuthenticated) {
     return (
+      <>
+      {maintenanceBanner}
       <CountryProvider countryCode={currentUser.countryCode || currentUser.location?.countryCode}>
       <Suspense fallback={<TabLoadingFallback />}>
         <LoginPage
+          registrationOpen={publicSettings.registration_open}
           onLoginSuccess={(user) => {
             setCurrentUser(user);
             setIsAuthenticated(true);
@@ -363,11 +439,14 @@ export default function App() {
         />
       </Suspense>
       </CountryProvider>
+      </>
     );
   }
 
   if (showOnboarding) {
     return (
+      <>
+      {maintenanceBanner}
       <CountryProvider countryCode={currentUser.countryCode || currentUser.location?.countryCode}>
       <Suspense fallback={<TabLoadingFallback />}>
         <OnboardingFlow
@@ -386,6 +465,7 @@ export default function App() {
         />
       </Suspense>
       </CountryProvider>
+      </>
     );
   }
 
@@ -485,6 +565,7 @@ export default function App() {
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
       }`}
     >
+      {maintenanceBanner}
       {/* Global Navbar */}
       <Navbar
         currentUser={currentUser}

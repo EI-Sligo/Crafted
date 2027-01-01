@@ -264,6 +264,10 @@ export interface UserProfile {
   credentialRecords?: CredentialRecord[];
   apprenticeEmployer?: string;
   apprenticeHours?: number;
+  /** Server-set admin flag (never client-writable); gates the /admin link. */
+  is_admin?: boolean;
+  /** Server-set suspension flag. */
+  is_suspended?: boolean;
 }
 
 export type CourseCategory =

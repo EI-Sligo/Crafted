@@ -209,6 +209,11 @@ export const supabaseMappers = {
       apprenticeEmployer: row.apprentice_employer || undefined,
       apprenticeHours: typeof row.apprentice_hours === 'number' ? row.apprentice_hours : undefined,
       cvLink: row.cv_link || undefined,
+      // Server-set flags; only present on the owner-only profiles row
+      // (never sent back by profileToRow, so a client cannot self-grant).
+      is_admin: row.is_admin === undefined || row.is_admin === null ? undefined : Boolean(row.is_admin),
+      is_suspended:
+        row.is_suspended === undefined || row.is_suspended === null ? undefined : Boolean(row.is_suspended),
     };
   },
 
@@ -558,17 +563,20 @@ export const supabaseService = {
       const isOwn = authData?.user?.id === userId;
       const table = isOwn ? 'profiles' : 'public_profiles';
       // phone/email/solas_id exist only on the owner-only profiles table.
-      const privateColumns = isOwn ? ',phone,email,solas_id,provider_plan,provider_expires_at' : '';
-      for (const columns of [
+      const privateColumns = isOwn ? ',phone,email,solas_id,provider_plan,provider_expires_at,is_admin,is_suspended' : '';
+      const attempts = [
         `${PROFILE_COLUMNS},${PROFILE_CV_COLUMNS},training_provider_category,provider_status${privateColumns}`,
+        `${PROFILE_COLUMNS},training_provider_category,provider_status${privateColumns}`,
         `${PROFILE_COLUMNS},${PROFILE_CV_COLUMNS}${privateColumns}`,
         `${PROFILE_COLUMNS}${privateColumns}`,
-      ]) {
+      ];
+      let lastError: any = null;
+      for (const columns of attempts) {
         const { data, error } = await supabase.from(table).select(columns).eq('id', userId).single();
         if (!error && data) return supabaseMappers.profileFromRow(data);
-        if (columns !== `${PROFILE_COLUMNS}${privateColumns}`) continue;
-        if (error) throw error;
+        lastError = error;
       }
+      if (lastError) throw lastError;
     } catch (err) {
       handleSupabaseError(err, 'getProfileById');
     }
@@ -1075,9 +1083,10 @@ export const supabaseService = {
       row.latitude = editable.location.latitude;
       row.longitude = editable.location.longitude;
     }
-    const { data, error } = await supabase.from('marketplace_items').update(row).eq('id', itemId).select('id');
+    const { data, error } = await supabase.from('marketplace_items').update(row).eq('id', itemId).select('id,price_euros');
     if (error) throw error;
     if (!data?.length) throw new Error('Listing could not be updated — it may not belong to your account.');
+    if (editable.price !== undefined && Number((data[0] as any).price_euros) !== Number(editable.price)) throw new Error('Price did not save — please try again.');
     storageService.editMarketplaceItem(itemId, editable);
   },
 
