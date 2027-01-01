@@ -30,7 +30,7 @@ interface StolenGearAlertModalProps {
     title: string;
     priceEuros: number;
     type: 'boost' | 'subscription' | 'job' | 'stolen';
-  }) => void;
+   productId?: string;}) => void;
 }
 
 export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
@@ -118,6 +118,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
         title: `Stolen Gear Broadcast (${tierData.name}) - ${formTitle.trim()}`,
         priceEuros: tierData.priceEuros,
         type: 'stolen',
+        productId: tierData.id,
       });
     }
 

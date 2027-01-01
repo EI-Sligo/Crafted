@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Sparkles, X, Camera, ShieldCheck, CheckCircle, ExternalLink, Tag, DollarSign } from 'lucide-react';
 import { UserProfile, PricingTier, AD_TIERS, TradeType, GENERATION_APPRENTICESHIP_SECTORS } from '../types';
+import { APP_CONFIG } from '../config/appConfig';
 import { compressImageFile } from '../services/storage';
 import { stripeSubscriptionManager } from '../services/stripeSubscriptionManager';
 import { useTheme } from '../context/ThemeContext';
@@ -9,7 +10,7 @@ interface AdCreatorModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentUser: UserProfile;
-  onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job' }) => void;
+  onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; productId?: string }) => void;
 }
 
 export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
@@ -54,9 +55,16 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
       title: `${selectedTier.name}: ${adTitle.trim()}`,
       priceEuros: selectedTier.priceEuros,
       type: 'job',
+      productId: selectedTier.id,
     });
 
-    // Process ad purchase via stripeSubscriptionManager and publish to feed
+    if (!APP_CONFIG.IS_DEMO) {
+      // Live: the ad is published only after Stripe confirms payment via webhook.
+      alert('Complete Stripe checkout to publish your advertisement. It will go live once payment is confirmed.');
+      onClose();
+      return;
+    }
+    // Demo only: simulate purchase and publish to feed
     stripeSubscriptionManager.purchaseAdCampaign(currentUser.id, selectedTier, {
       title: adTitle.trim(),
       content: adContent.trim(),

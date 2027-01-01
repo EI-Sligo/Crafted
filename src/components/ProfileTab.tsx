@@ -48,7 +48,7 @@ import { SolasLogbookModal } from './SolasLogbookModal';
 interface ProfileTabProps {
   currentUser: UserProfile;
   currentLocation: GeoLocation;
-  onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job' }) => void;
+  onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; productId?: string }) => void;
   onOpenConversation?: (convId: string) => void;
   onOpenUserProfile?: (user: UserProfile) => void;
   isGpsAuto?: boolean;
@@ -1375,6 +1375,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                       title: 'Apprentice Sponsor Tier Subscription',
                       priceEuros: 29,
                       type: 'subscription',
+                      productId: 'apprentice_sponsor',
                     })
                   }
                   className="mt-4 w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2 rounded-xl text-xs transition cursor-pointer shadow-sm"
@@ -1410,6 +1411,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                       title: 'Master Contractor Tier Subscription',
                       priceEuros: 79,
                       type: 'subscription',
+                      productId: 'master_contractor',
                     })
                   }
                   className="mt-4 w-full bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-bold py-2 rounded-xl text-xs transition cursor-pointer shadow-md"

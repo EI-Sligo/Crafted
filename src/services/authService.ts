@@ -97,10 +97,13 @@ export const authService = {
         };
       }
 
+      if (!password) {
+        return { success: false, error: 'Please enter your password.' };
+      }
       try {
         const { data, error } = await supabase.auth.signInWithPassword({
           email,
-          password: password || 'jobsite123',
+          password,
         });
 
         if (error) {
@@ -119,7 +122,7 @@ export const authService = {
               accountType: data.user.user_metadata?.accountType === 'business' ? 'business' : 'personal',
               hasSafePass: Boolean(data.user.user_metadata?.hasSafePass ?? false),
               safePassExpiry: '',
-              hasCifBadge: Boolean(data.user.user_metadata?.hasCifBadge),
+              hasCifBadge: false, // badges are granted after verification, never from client metadata
               avatar: data.user.user_metadata?.avatar || '',
               phone: data.user.user_metadata?.phone || '',
               email: data.user.email || email,
@@ -246,68 +249,69 @@ export const authService = {
       hasSafePass: false,
       safePassExpiry: '',
       solasId: isApprentice ? `APP-IE-${Math.floor(100000 + Math.random() * 900000)}` : undefined,
-      hasCifBadge: data.accountType === 'business',
+      hasCifBadge: false, // granted only after verification
       portfolio: [],
       workHistory: [],
       certifications: [],
       accountType: data.accountType,
       businessCategory: data.businessCategory,
-      businessTier: data.accountType === 'business' ? 'employer_pro' : 'standard',
-      premiumTier: data.accountType === 'business' ? 'master_contractor' : 'none',
+      businessTier: 'standard',
+      premiumTier: 'none', // paid tiers come from Stripe webhook entitlements only
       followingUserIds: [],
       followersCount: 0,
     };
 
-    // 1. If Supabase is configured, register with Supabase Auth
-    if (isSupabaseConfigured()) {
-      try {
-        const { data: authData, error } = await supabase.auth.signUp({
-          email: data.email,
-          password: data.password || 'jobsite123',
-          options: {
-            data: {
-              name: data.name,
-              trade: data.trade,
-              accountType: data.accountType === 'business' ? 'business' : 'individual',
-              phone: data.phone || '',
-              town: data.location?.town || 'Dublin City',
-              county: data.location?.county || 'Dublin',
-              location: data.location,
-              isApprentice,
-            },
-          },
-        });
-
-        if (error) {
-          throw error;
-        }
-
-        if (authData.user) {
-          newUser.id = authData.user.id;
-        }
-
-        // Only upsert from the browser if Supabase returned an immediate active session.
-        // If Email Verification is ON, authData.session is null until they click the email link,
-        // so the PostgreSQL trigger (handle_new_user) creates the profile row automatically!
-        if (authData.session) {
-          await supabaseService.upsertProfile(newUser);
-        } else {
-          storageService.updateCurrentUser(newUser);
-        }
-      } catch (err) {
-        console.warn('[Supabase Auth] Registration error, proceeding with local profile:', err);
+    // Live mode: register with Supabase Auth. Errors surface to the caller
+    // and stop registration — a failed sign-up must never produce a session.
+    if (activeMode === 'live') {
+      if (!data.password || data.password.length < 8) {
+        throw new Error('Please choose a password of at least 8 characters.');
       }
-    } else {
+      if (!isSupabaseConfigured()) {
+        throw new Error('Live registration is not configured. Please try again later or use the demo edition.');
+      }
+      const { data: authData, error } = await supabase.auth.signUp({
+        email: data.email,
+        password: data.password,
+        options: {
+          data: {
+            name: data.name,
+            trade: data.trade,
+            accountType: data.accountType === 'business' ? 'business' : 'individual',
+            phone: data.phone || '',
+            town: data.location?.town || 'Dublin City',
+            county: data.location?.county || 'Dublin',
+            location: data.location,
+            isApprentice,
+          },
+        },
+      });
+      if (error) throw new Error(error.message);
+      if (!authData.user) throw new Error('Registration failed. Please try again.');
+      newUser.id = authData.user.id;
+      if (!authData.session) {
+        // Email confirmation is on: no session until they click the link.
+        throw new Error('Account created — check your email to confirm your account, then sign in.');
+      }
       await supabaseService.upsertProfile(newUser);
+      storageService.updateCurrentUser(newUser);
+      this.setSession({
+        isAuthenticated: true,
+        userId: newUser.id,
+        email: newUser.email,
+        token: authData.session.access_token,
+      });
+      return newUser;
     }
 
+    // Demo mode: local-only profile, no real credentials involved.
+    storageService.updateCurrentUser(newUser);
     this.setSession({
       isAuthenticated: true,
       userId: newUser.id,
       email: newUser.email,
-      token: `token_${newUser.id}`,
+      token: `demo_token_${newUser.id}`,
     });
-
     return newUser;
   },
 

@@ -91,6 +91,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       return;
     }
 
+    if (appMode === 'live' && regPassword.length < 8) {
+      setErrorMsg('Please choose a password of at least 8 characters.');
+      return;
+    }
+    try {
     const newUser = await authService.registerNewUser({
       name: regName.trim(),
       email: regEmail.trim(),
@@ -104,6 +109,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     } as any, appMode);
 
     onLoginSuccess(newUser);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Registration failed. Please try again.');
+    }
   };
 
   // Demo users available for quick login
