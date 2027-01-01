@@ -355,7 +355,7 @@ export const supabaseMappers = {
         sellerProfile?.avatar_url ||
         'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
       sellerTrade: sellerProfile?.trade || 'Electrician',
-      sellerPhone: sellerProfile?.phone || '087 123 4567',
+      sellerPhone: sellerProfile?.phone || '',
       title: row.title,
       description: row.description,
       price: Number(row.price_euros ?? row.price ?? 0),
@@ -404,6 +404,29 @@ function handleSupabaseError(err: any, context: string) {
     return;
   }
   console.warn(`[Supabase Warning] ${context}:`, err?.message || err);
+}
+
+/**
+ * Batch-resolve public author profiles by id via the public_profiles view.
+ * Embedded profile joins are subject to owner-only RLS on the profiles
+ * table and return null for other users, so author names must come from
+ * the view (name/handle/avatar/trade, never phone/email).
+ */
+async function fetchPublicProfiles(ids: Array<string | null | undefined>): Promise<Map<string, any>> {
+  const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
+  const map = new Map<string, any>();
+  if (!unique.length || !isSupabaseConfigured()) return map;
+  try {
+    const { data, error } = await supabase
+      .from('public_profiles')
+      .select('id,name,handle,avatar_url,trade,has_safe_pass,apprentice_phase,town,county')
+      .in('id', unique);
+    if (error) throw error;
+    for (const row of data || []) map.set(row.id, row);
+  } catch (err) {
+    console.warn('[Supabase] public_profiles lookup failed:', err);
+  }
+  return map;
 }
 
 /**
@@ -568,16 +591,14 @@ export const supabaseService = {
     try {
       const { data, error } = await supabase
         .from('posts')
-        .select(`
-          ${POST_COLUMNS},
-          profiles:user_id (name, handle, avatar_url, trade, has_safe_pass, apprentice_phase)
-        `)
+        .select(POST_COLUMNS)
         .order('created_at', { ascending: false })
         .range(offset, offset + limit - 1);
 
       if (error) throw error;
       if (data) {
-        const posts = data.map((row: any) => supabaseMappers.postFromRow(row, row.profiles));
+        const authors = await fetchPublicProfiles(data.map((row: any) => row.user_id));
+        const posts = data.map((row: any) => supabaseMappers.postFromRow(row, authors.get(row.user_id)));
         if (offset === 0) {
           // localStorage cache holds only the first page.
           try {
@@ -694,25 +715,23 @@ export const supabaseService = {
     try {
       const { data, error } = await supabase
         .from('post_comments')
-        .select(`
-          id,post_id,user_id,content,created_at,
-          profiles:user_id (name, avatar_url, trade)
-        `)
+        .select('id,post_id,user_id,content,created_at')
         .eq('post_id', postId)
         .order('created_at', { ascending: true })
         .limit(100);
 
       if (error) throw error;
       if (data) {
+        const authors = await fetchPublicProfiles(data.map((r: any) => r.user_id));
         return data.map((r: any) => ({
           id: r.id,
           postId: r.post_id,
           userId: r.user_id,
-          userName: r.profiles?.name || 'Tradesperson',
+          userName: authors.get(r.user_id)?.name || 'Tradesperson',
           userAvatar:
-            r.profiles?.avatar_url ||
+            authors.get(r.user_id)?.avatar_url ||
             'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-          userTrade: r.profiles?.trade || 'Electrician',
+          userTrade: authors.get(r.user_id)?.trade || 'Electrician',
           text: r.content || r.text,
           createdAt: new Date(r.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         }));
@@ -784,17 +803,15 @@ export const supabaseService = {
       try {
         const { data, error } = await supabase
           .from('jobs')
-          .select(`
-            ${columns},
-            profiles:employer_id (name, avatar_url, trade)
-          `)
+          .select(columns)
           .order('is_featured', { ascending: false })
           .order('created_at', { ascending: false })
           .range(offset, offset + limit - 1);
 
         if (error) throw error;
         if (data) {
-          return makePage(data.map((r: any) => supabaseMappers.jobFromRow(r, r.profiles)), { limit, offset });
+          const employers = await fetchPublicProfiles(data.map((r: any) => r.employer_id));
+          return makePage(data.map((r: any) => supabaseMappers.jobFromRow(r, employers.get(r.employer_id))), { limit, offset });
         }
       } catch (err) {
         if (columns === JOB_COLUMNS) console.warn('[Supabase] Failed to fetch jobs:', err);
@@ -881,17 +898,15 @@ export const supabaseService = {
       try {
         const { data, error } = await supabase
           .from('marketplace_items')
-          .select(`
-            ${columns},
-            profiles:seller_id (name, avatar_url, trade, phone)
-          `)
+          .select(columns)
           .order('created_at', { ascending: false })
           .range(offset, offset + limit - 1);
 
         if (error) throw error;
         if (data) {
+          const sellers = await fetchPublicProfiles(data.map((r: any) => r.seller_id));
           return makePage(
-            data.map((r: any) => supabaseMappers.marketplaceItemFromRow(r, r.profiles)),
+            data.map((r: any) => supabaseMappers.marketplaceItemFromRow(r, sellers.get(r.seller_id))),
             { limit, offset }
           );
         }
@@ -981,20 +996,18 @@ export const supabaseService = {
     try {
       const { data, error } = await supabase
         .from('courses')
-        .select(`
-          ${COURSE_COLUMNS},
-          profiles:provider_id (name, avatar_url)
-        `)
+        .select(COURSE_COLUMNS)
         .order('created_at', { ascending: false })
         .range(offset, offset + limit - 1);
 
       if (error) throw error;
       if (data) {
+        const providers = await fetchPublicProfiles(data.map((r: any) => r.provider_id));
         const courses = data.map((r: any) => ({
           id: r.id,
           providerId: r.provider_id,
-          providerName: r.profiles?.name || r.provider_name || 'Training Provider',
-          providerAvatar: r.profiles?.avatar_url || r.provider_avatar || '',
+          providerName: providers.get(r.provider_id)?.name || r.provider_name || 'Training Provider',
+          providerAvatar: providers.get(r.provider_id)?.avatar_url || r.provider_avatar || '',
           providerType: r.provider_type || 'Training Provider',
           title: r.title,
           category: r.category || 'Up-skilling & Certification',
@@ -1134,24 +1147,22 @@ export const supabaseService = {
       // Latest page first (desc + range), then reversed for display.
       const { data, error } = await supabase
         .from('messages')
-        .select(`
-          ${MESSAGE_COLUMNS},
-          profiles:sender_id (name, avatar_url)
-        `)
+        .select(MESSAGE_COLUMNS)
         .eq('conversation_id', conversationId)
         .order('created_at', { ascending: false })
         .range(offset, offset + limit - 1);
 
       if (error) throw error;
       if (data) {
+        const senders = await fetchPublicProfiles(data.map((m: any) => m.sender_id));
         const messages = data
           .map((m: any) => ({
             id: m.id,
             conversationId: m.conversation_id,
             senderId: m.sender_id,
-            senderName: m.profiles?.name || 'Trader',
+            senderName: senders.get(m.sender_id)?.name || 'Trader',
             senderAvatar:
-              m.profiles?.avatar_url ||
+              senders.get(m.sender_id)?.avatar_url ||
               'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
             text: m.text,
             createdAt: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -1238,21 +1249,19 @@ export const supabaseService = {
     try {
       const { data, error } = await supabase
         .from('stolen_gear_alerts')
-        .select(`
-          ${STOLEN_COLUMNS},
-          profiles:reporter_id (name, phone, trade)
-        `)
+        .select(STOLEN_COLUMNS)
         .order('created_at', { ascending: false })
         .range(offset, offset + limit - 1);
 
       if (error) throw error;
       if (data) {
+        const reporters = await fetchPublicProfiles(data.map((r: any) => r.reporter_id));
         const alerts = data.map((r: any) => ({
           id: r.id,
           reporterId: r.reporter_id,
-          reporterName: r.profiles?.name || 'Tradesperson',
-          reporterPhone: r.reporter_phone || r.profiles?.phone || '',
-          reporterTrade: r.reporter_trade || r.profiles?.trade || 'Electrician',
+          reporterName: reporters.get(r.reporter_id)?.name || 'Tradesperson',
+          reporterPhone: r.reporter_phone || '',
+          reporterTrade: r.reporter_trade || reporters.get(r.reporter_id)?.trade || 'Electrician',
           itemTitle: r.item_title,
           category: 'Power Tools' as StolenGearAlert['category'],
           serialNumbers: r.serial_numbers || '',
