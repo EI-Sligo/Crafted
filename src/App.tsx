@@ -520,6 +520,8 @@ export default function App() {
             currentUser={currentUser}
             currentLocation={currentLocation}
             onOpenUserProfile={handleOpenUserProfile}
+            onOpenConversation={handleOpenChatWithItem}
+            onTriggerStripeCheckout={(item) => setStripeItem(item)}
           />
         );
       case 'marketplace':
@@ -596,6 +598,7 @@ export default function App() {
             currentLocation={currentLocation}
             onOpenUserProfile={handleOpenUserProfile}
             onOpenConversation={handleOpenChatWithItem}
+            onTriggerStripeCheckout={(item) => setStripeItem(item)}
           />
         );
     }

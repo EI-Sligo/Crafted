@@ -45,6 +45,7 @@ import { useCountryPack } from '../context/CountryContext';
 import { credentialById, credentialShortLabel, credentialsForTrades, formatMoney, formatDistance, formatLocation } from '../config/countries';
 import { profileMeetsCredentials } from '../utils/cv';
 import { PickerSheet, PickerField, SelectedChips, tradePickerGroups, locationPickerGroups } from './PickerSheet';
+import { fetchPricingEuros, priceEuros } from '../services/pricingService';
 
 interface JobsTabProps {
   currentUser: UserProfile;
@@ -116,6 +117,8 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   const [formRequiredCredentials, setFormRequiredCredentials] = useState<string[]>([]); // default open; employers add legally required tickets
   const formSafePassRequired = formRequiredCredentials.includes('site_safety');
   const [selectedTier, setSelectedTier] = useState<JobListing['tier']>('basic');
+  const [pricing, setPricing] = useState<Map<string, number>>(new Map());
+  useEffect(() => { let m = true; fetchPricingEuros().then((p) => { if (m) setPricing(p); }); return () => { m = false; }; }, []);
 
   const refreshJobs = () => {
     const firstPage = storageService.getJobs({ limit: DEFAULT_PAGE_SIZE, offset: 0 });
@@ -929,7 +932,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                             )}
                           </div>
                           <div className="text-sm font-black text-amber-500 font-mono mt-1">
-                            {formatMoney(pack, tier.priceEuros)}
+                            {formatMoney(pack, priceEuros(pricing, tier.id, tier.priceEuros))}
                           </div>
                           <div className="text-[10px] text-slate-500 mt-0.5">{tier.durationText}</div>
                         </div>
@@ -964,10 +967,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   disabled={!formTitle.trim() || !formDesc.trim() || isSaving}
                   className="bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold px-5 py-2 rounded-xl text-xs transition cursor-pointer shadow-md min-h-[44px]"
                 >
-                  {editingJob ? (isSaving ? 'Saving…' : 'Save changes') : <>Publish & Pay {pack.currency.symbol}
-                  {(
-                    JOB_POSTING_TIERS.find((t) => t.id.includes(selectedTier)) || JOB_POSTING_TIERS[0]
-                  ).priceEuros.toFixed(2)}</>}
+                  {editingJob ? (isSaving ? 'Saving…' : 'Save changes') : <>Publish & Pay {formatMoney(pack, priceEuros(pricing, JOB_POSTING_TIERS[selectedTier === 'contractor_pro' ? 2 : selectedTier === 'priority' ? 1 : 0].id, JOB_POSTING_TIERS[selectedTier === 'contractor_pro' ? 2 : selectedTier === 'priority' ? 1 : 0].priceEuros))}</>}
                 </button>
               </div>
             </form>

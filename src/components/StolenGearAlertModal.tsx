@@ -97,9 +97,15 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
   if (!isOpen) return null;
 
   const refreshAlerts = () => {
-    const firstPage = storageService.getStolenAlerts({ limit: DEFAULT_PAGE_SIZE, offset: 0 });
-    setAlerts(firstPage);
-    setHasMoreAlerts(firstPage.length >= DEFAULT_PAGE_SIZE);
+    // Server is source of truth in live mode; local cache may hold
+    // stale temp-id copies whose ids don't exist server-side.
+    supabaseService.getStolenAlertsPage({ limit: DEFAULT_PAGE_SIZE, offset: 0 })
+      .then((page) => { setAlerts(page.items); setHasMoreAlerts(page.hasMore); })
+      .catch(() => {
+        const firstPage = storageService.getStolenAlerts({ limit: DEFAULT_PAGE_SIZE, offset: 0 });
+        setAlerts(firstPage);
+        setHasMoreAlerts(firstPage.length >= DEFAULT_PAGE_SIZE);
+      });
   };
 
   const loadMoreAlerts = async () => {
@@ -185,13 +191,28 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
   };
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const handleDeleteAlert = async (alertId: string) => {
-    if (confirmDeleteId !== alertId) { setConfirmDeleteId(alertId); return; }
+    if (confirmDeleteId !== alertId) { setConfirmDeleteId(alertId); setDeleteError(null); return; }
     setConfirmDeleteId(null);
+    setDeleteError(null);
     const prev = alerts;
-    setAlerts((p) => p.filter((a) => a.id !== alertId));
-    try { await supabaseService.deleteStolenAlert(alertId); }
-    catch (err: any) { setAlerts(prev); alert(err?.message || 'Could not remove the alert.'); }
+    // A stale local temp copy may shadow the server alert: delete both.
+    const target = prev.find((a) => a.id === alertId);
+    const twin = target && String(alertId).startsWith('stolen_')
+      ? prev.find((a) => a.id !== alertId && a.reporterId === target.reporterId && a.itemTitle === target.itemTitle)
+      : undefined;
+    setAlerts((p) => p.filter((a) => a.id !== alertId && a.id !== twin?.id));
+    try {
+      if (twin) await supabaseService.deleteStolenAlert(twin.id);
+      await supabaseService.deleteStolenAlert(alertId);
+      refreshAlerts();
+    } catch (err: any) {
+      // Local-only temp copy: server delete legitimately finds no row.
+      if (String(alertId).startsWith('stolen_') && twin) { refreshAlerts(); return; }
+      setAlerts(prev);
+      setDeleteError(err?.message || 'Could not remove the alert. Please try again.');
+    }
   };
 
   const handleReportSighting = (alertId: string) => {
@@ -633,10 +654,15 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                         Share alert
                       </button>
                       {alert.reporterId === currentUser.id && (
+                        <>
                         <button type="button" onClick={() => void handleDeleteAlert(alert.id)}
                           className="bg-red-600/15 hover:bg-red-600/30 text-red-500 border border-red-500/40 font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer min-h-[44px]">
                           {confirmDeleteId === alert.id ? 'Tap again to confirm remove' : 'Remove my alert'}
                         </button>
+                        {deleteError && (
+                          <span role="alert" className="text-[11px] font-bold text-red-500">{deleteError}</span>
+                        )}
+                        </>
                       )}
                       <button
                         onClick={() => handleReportSighting(alert.id)}

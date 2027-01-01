@@ -895,6 +895,16 @@ export const storageService = {
     return alert;
   },
 
+  rekeyLocalStolenAlert(oldId: string, newId: string): void {
+    const isLive = this.getAppMode() === 'live';
+    const key = isLive ? STORAGE_KEYS.LIVE_STOLEN_ALERTS : STORAGE_KEYS.STOLEN_ALERTS;
+    const alerts = this.getStolenAlerts().filter((a) => a.id !== newId);
+    const idx = alerts.findIndex((a) => a.id === oldId);
+    if (idx >= 0) alerts[idx] = { ...alerts[idx], id: newId };
+    localStorage.setItem(key, JSON.stringify(alerts));
+    notifyStoreChange();
+  },
+
   deleteStolenAlert(alertId: string): void {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_STOLEN_ALERTS : STORAGE_KEYS.STOLEN_ALERTS;

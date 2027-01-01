@@ -274,8 +274,18 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
     switch (action) {
       case 'suspend': await mustPatch({ is_suspended: true }); break;
       case 'unsuspend': await mustPatch({ is_suspended: false }); break;
-      case 'grant_premium': await mustPatch({ premium_tier: 'master_contractor' }); break;
+      case 'grant_premium': {
+        const plan = body.plan === 'apprentice_sponsor' ? 'apprentice_sponsor' : 'master_contractor';
+        await mustPatch({ premium_tier: plan });
+        break;
+      }
       case 'revoke_premium': await mustPatch({ premium_tier: 'none' }); break;
+      case 'grant_business': {
+        const plan = body.plan === 'manufacturer_showcase' ? 'manufacturer_showcase' : 'employer_pro';
+        await mustPatch({ business_tier: plan });
+        break;
+      }
+      case 'revoke_business': await mustPatch({ business_tier: 'standard' }); break;
       case 'grant_provider': {
         const plan = body.plan === 'provider_public' || body.plan === 'provider_private' ? body.plan : 'provider_private';
         const providerOk = await softPatch({
@@ -446,6 +456,13 @@ export async function onRequest(context: { request: Request; env: Env; params: a
 
   try {
     if (path === 'health' && req.method === 'GET') return json({ status: 'ok', runtime: 'cloudflare-pages-functions', timestamp: new Date().toISOString() });
+    // Public pricing (admin-editable table, catalogue fallback): labels in
+    // the app must match what checkout will actually charge.
+    if ((path === 'pricing' || path === 'pricing/') && req.method === 'GET') {
+      let pricing = cataloguePricingRows();
+      try { if (env.SUPABASE_SERVICE_ROLE_KEY) pricing = await fetchPricing(env); } catch { /* catalogue */ }
+      return json({ pricing: pricing.filter(p => p.active !== false).map(p => ({ product_id: p.product_id, label: p.label, amount_cents: p.amount_cents, currency: p.currency, interval: p.interval })) });
+    }
     if (path === 'stripe/config' && req.method === 'GET') return json({ configured: Boolean(env.STRIPE_SECRET_KEY), publishableKey: env.VITE_STRIPE_PUBLISHABLE_KEY || '', currency: 'eur' });
     // Public app settings (registration gate + maintenance banner). No auth:
     // the app must honour these before/without a session. Defaults apply

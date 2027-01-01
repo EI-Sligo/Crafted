@@ -119,6 +119,8 @@ function stolenTierFromDb(tier?: string): StolenGearAlert['tier'] {
 
 import { deriveTradeStatus, isTradeStatus, legacyUserTypeForStatus } from '../utils/tradeStatus';
 import { IRISH_LOCATIONS } from '../data/locations';
+import { buildMarketplaceEditRow } from '../utils/editPayloads';
+import { tempDuplicatesOf } from '../utils/dedupe';
 
 /**
  * Helper to resolve the active authenticated Supabase user UUID,
@@ -1021,10 +1023,14 @@ export const supabaseService = {
         if (error) throw error;
         if (data) {
           const sellers = await fetchPublicProfiles(data.map((r: any) => r.seller_id));
-          return makePage(
-            data.map((r: any) => supabaseMappers.marketplaceItemFromRow(r, sellers.get(r.seller_id))),
-            { limit, offset }
-          );
+          const items = data.map((r: any) => supabaseMappers.marketplaceItemFromRow(r, sellers.get(r.seller_id)));
+          // Purge stale local temp-id copies of server listings: editing
+          // one silently failed to persist (server row kept old price).
+          try {
+            const dupes = tempDuplicatesOf(storageService.getMarketplaceItems(), items);
+            dupes.forEach((d) => storageService.deleteMarketplaceItem(d.id));
+          } catch { /* cache cleanup is best-effort */ }
+          return makePage(items, { limit, offset });
         }
       } catch (err) {
         if (columns === MARKETPLACE_COLUMNS) console.warn('[Supabase] Failed to fetch marketplace items:', err);
@@ -1096,20 +1102,7 @@ export const supabaseService = {
       storageService.editMarketplaceItem(itemId, editable);
       return;
     }
-    const row: Record<string, any> = {};
-    if (editable.title !== undefined) row.title = editable.title;
-    if (editable.description !== undefined) row.description = editable.description;
-    if (editable.price !== undefined) row.price_euros = editable.price;
-    if (editable.category !== undefined) row.category = editable.category;
-    if (editable.condition !== undefined) row.condition = editable.condition;
-    if (editable.images !== undefined) row.images = editable.images;
-    if (editable.isSold !== undefined) row.is_sold = Boolean(editable.isSold);
-    if (editable.location !== undefined) {
-      row.town = editable.location.town;
-      row.county = editable.location.county;
-      row.latitude = editable.location.latitude;
-      row.longitude = editable.location.longitude;
-    }
+    const row = buildMarketplaceEditRow(editable);
     const { data, error } = await supabase.from('marketplace_items').update(row).eq('id', itemId).select('id,price_euros');
     if (error) throw error;
     if (!data?.length) throw new Error('Listing could not be updated — it may not belong to your account.');
@@ -1467,6 +1460,10 @@ export const supabaseService = {
           status: r.status || 'ACTIVE_ALERT',
           sightingsCount: r.sightings_count || 0,
         }));
+        try {
+          const dupes = tempDuplicatesOf(storageService.getStolenAlerts(), alerts as any);
+          dupes.forEach((d) => storageService.deleteStolenAlert(d.id));
+        } catch { /* best-effort */ }
         return makePage(alerts, { limit, offset });
       }
     } catch (err) {
@@ -1527,6 +1524,9 @@ export const supabaseService = {
       if (error) {
         console.warn('[Supabase RLS Note] Stolen alert created locally; sync skipped:', error.message);
       } else if (data && localAlert) {
+        // Rekey the localStorage copy too — leaving the stolen_ temp id
+        // in cache made Remove delete a non-existent server row.
+        (storageService as any).rekeyLocalStolenAlert?.(localAlert.id, data.id);
         localAlert.id = data.id;
       }
     } catch (err) {
