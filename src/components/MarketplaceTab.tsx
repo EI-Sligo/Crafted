@@ -15,7 +15,10 @@ import {
 } from 'lucide-react';
 import { MarketplaceItem, UserProfile, GeoLocation, CLASSIFIEDS_TIERS } from '../types';
 import { APP_CONFIG } from '../config/appConfig';
-import { storageService, compressImageFile } from '../services/storage';
+import { storageService } from '../services/storage';
+import { uploadImageFile } from '../services/mediaUpload';
+import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
+import { LoadMoreButton } from './LoadMoreButton';
 import { supabaseService } from '../services/supabaseService';
 import { calculateHaversineDistanceKm } from '../utils/calculations';
 import { useTheme } from '../context/ThemeContext';
@@ -53,7 +56,9 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   const { theme } = useTheme();
   const isDark = theme === 'dark';
 
-  const [items, setItems] = useState<MarketplaceItem[]>(storageService.getMarketplaceItems());
+  const [items, setItems] = useState<MarketplaceItem[]>(storageService.getMarketplaceItems({ limit: DEFAULT_PAGE_SIZE, offset: 0 }));
+  const [hasMoreItems, setHasMoreItems] = useState(false);
+  const [isLoadingMoreItems, setIsLoadingMoreItems] = useState(false);
   const [offlineStatus, setOfflineStatus] = useState(storageService.getCachedMarketplaceWithStatus());
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -79,17 +84,34 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   const refreshItems = () => {
     storageService.updateSyncTimestamp();
     const status = storageService.getCachedMarketplaceWithStatus();
-    setItems(status.items);
+    const firstPage = status.items.slice(0, DEFAULT_PAGE_SIZE);
+    setItems(firstPage);
+    setHasMoreItems(firstPage.length >= DEFAULT_PAGE_SIZE);
     setOfflineStatus(status);
+  };
+
+  const loadMoreItems = async () => {
+    if (isLoadingMoreItems || !hasMoreItems) return;
+    setIsLoadingMoreItems(true);
+    try {
+      const page = await supabaseService.getMarketplaceItemsPage({ limit: DEFAULT_PAGE_SIZE, offset: items.length });
+      setItems((prev) => appendPage(prev, page.items));
+      setHasMoreItems(page.hasMore);
+    } catch (e) {
+      console.error('Failed to load more marketplace items:', e);
+    } finally {
+      setIsLoadingMoreItems(false);
+    }
   };
 
   useEffect(() => {
     let isMounted = true;
     supabaseService
-      .getMarketplaceItems()
-      .then((remote) => {
-        if (isMounted && remote) {
-          setItems(remote);
+      .getMarketplaceItemsPage({ limit: DEFAULT_PAGE_SIZE, offset: 0 })
+      .then((page) => {
+        if (isMounted && page) {
+          setItems(page.items);
+          setHasMoreItems(page.hasMore);
         }
       })
       .catch((err) => {
@@ -157,10 +179,11 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
     if (!files || files.length === 0) return;
     setIsCompressing(true);
     try {
-      const compressed = await compressImageFile(files[0], 1000, 0.75);
-      setFormImages([compressed]);
-    } catch (err) {
+      const uploaded = await uploadImageFile(files[0]);
+      setFormImages([uploaded.url]);
+    } catch (err: any) {
       console.error(err);
+      alert(err?.message || 'Photo upload failed. Please try again.');
     } finally {
       setIsCompressing(false);
     }
@@ -462,6 +485,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
           })}
         </div>
       )}
+      <LoadMoreButton hasMore={hasMoreItems} loading={isLoadingMoreItems} onClick={loadMoreItems} label="Load more listings" />
 
       {/* Modal: Post New Classified Item */}
       {showCreateModal && (

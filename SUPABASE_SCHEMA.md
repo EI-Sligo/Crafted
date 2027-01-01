@@ -1211,7 +1211,42 @@ ids and labels come from `src/config/countries/` (IE: Safe Pass, RGII,
 F-Gas, CSCS categories, IPAF, CIF, SOLAS, …). No verification flow exists
 yet — `verified` must only ever be set server-side when one is built.
 
-## 11. Inclusive trade status (experienced, self-taught, labourer, retired)
+## 11. Infrastructure: push tokens, pagination indexes, media bucket (PR #8)
+
+Run after §8/§10. Media files live in Cloudflare R2 (preferred) or the
+Supabase Storage bucket `media` (fallback); database rows store URLs only,
+never base64 data URLs. Migrate legacy rows with
+`scripts/migrateBase64Images.mjs` (dry-run first).
+
+```sql
+create table if not exists public.push_tokens (
+  token text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  platform text not null default 'web',
+  updated_at timestamptz not null default now()
+);
+alter table public.push_tokens enable row level security;
+-- No client policies: tokens are written/read only by the API (service role).
+
+create index if not exists idx_posts_created_at on public.posts (created_at desc);
+create index if not exists idx_jobs_created_at on public.jobs (created_at desc);
+create index if not exists idx_marketplace_created_at on public.marketplace_items (created_at desc);
+create index if not exists idx_courses_created_at on public.courses (created_at desc);
+create index if not exists idx_stolen_created_at on public.stolen_gear_alerts (created_at desc);
+create index if not exists idx_messages_conversation_created on public.messages (conversation_id, created_at desc);
+create index if not exists idx_profiles_trade on public.profiles (trade);
+
+insert into storage.buckets (id, name, public) values ('media','media',true)
+on conflict (id) do nothing;
+drop policy if exists "Users upload own media" on storage.objects;
+create policy "Users upload own media" on storage.objects for insert
+  with check (bucket_id = 'media' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Public read media" on storage.objects;
+create policy "Public read media" on storage.objects for select
+  using (bucket_id = 'media');
+```
+
+## 12. Inclusive trade status (experienced, self-taught, labourer, retired)
 
 Trade status is self-declared and positive for every route into the trades:
 `apprentice`, `qualified_tradesperson`, `experienced_tradesperson`,
@@ -1221,7 +1256,7 @@ marketplace, CV or stolen-gear alerts. Credentials/tickets remain optional
 add-ons; a `VERIFIED` badge is only for server-verified credential records,
 everything else is shown as self-declared.
 
-Run this idempotent block after §10. Until it runs, the app derives status
+Run this idempotent block after §10 and §11. Until it runs, the app derives status
 from legacy fields locally and retries profile writes without the new
 columns, so nothing breaks on a pre-migration database.
 

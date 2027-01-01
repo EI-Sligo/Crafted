@@ -12,6 +12,70 @@ import {
   CourseListing,
 } from '../types';
 import { storageService } from './storage';
+import { uploadImageFile, isDataUrl } from './mediaUpload';
+import {
+  Page,
+  PageParams,
+  DEFAULT_PAGE_SIZE,
+  MESSAGES_PAGE_SIZE,
+  normalizePageParams,
+  makePage,
+  slicePage,
+  sliceLatestPage,
+  assertNoDataUrl,
+  stripDataUrls,
+} from '../utils/pagination';
+
+export type { Page, PageParams };
+
+/**
+ * Explicit column lists for list queries (never `select *`): base64 media
+ * historically lived in rows, so pulling every column on every list load
+ * was the main egress risk. Only columns in SUPABASE_SCHEMA.md are listed;
+ * optional post-migration columns are attempted first where noted and
+ * retried without on pre-migration databases.
+ */
+const PROFILE_COLUMNS =
+  'id,name,handle,trade,account_type,business_category,business_tier,has_safe_pass,safe_pass_expiry,is_apprentice,apprentice_phase,years_experience,avatar_url,bio,town,county,country,country_code,latitude,longitude,has_cif_badge,premium_tier,followers_count,following_user_ids,portfolio,work_history,skills,is_verified,created_at';
+const PROFILE_CV_COLUMNS =
+  'headline,secondary_trades,availability,contact_preferences,cv_skills,credential_records,apprentice_employer,apprentice_hours,cv_link,trade_status,trained_via,testimonials';
+const POST_COLUMNS =
+  'id,user_id,content,trade_tag,media_type,media_urls,video_duration_seconds,likes_count,views_count,comments_count,town,county,latitude,longitude,created_at';
+const JOB_COLUMNS =
+  'id,employer_id,title,job_type,trade,target_apprentice_phase,description,rate_text,rate_type,rate_amount,duration,has_safe_pass_required,town,county,latitude,longitude,tier,is_featured,applications_count,created_at';
+const MARKETPLACE_COLUMNS =
+  'id,seller_id,title,category,price_euros,description,condition,images,town,county,latitude,longitude,tier,is_boosted,boost_expires_at,created_at';
+const COURSE_COLUMNS =
+  'id,provider_id,provider_name,provider_avatar,provider_type,title,category,description,duration_text,cost_text,cost_amount,town,county,latitude,longitude,start_date,contact_email,contact_phone,is_free,created_at';
+const STOLEN_COLUMNS =
+  'id,reporter_id,reporter_phone,reporter_trade,item_title,item_description,serial_numbers,distinguishing_marks,theft_location_town,theft_location_county,county,latitude,longitude,date_stolen,images,tier,urgency,status,sightings_count,created_at';
+const MESSAGE_COLUMNS =
+  'id,conversation_id,sender_id,recipient_id,text,attached_tool_name,attached_job_title,created_at';
+
+function isLiveMode(): boolean {
+  return storageService.getAppMode() === 'live';
+}
+
+/**
+ * Live guard: embedded base64 media must never reach a database row.
+ * Throws a clear error so the caller can surface it; demo is untouched.
+ */
+function assertLiveNoDataUrl(value: unknown, field: string): void {
+  assertNoDataUrl(value, field, { allowDataUrls: !isLiveMode() });
+}
+
+/** App stolen tiers vs the DB check constraint (local/county/nationwide). */
+function stolenTierToDb(tier?: string): string {
+  if (tier === 'regional') return 'county';
+  if (tier === 'national') return 'nationwide';
+  return tier || 'local';
+}
+function stolenTierFromDb(tier?: string): StolenGearAlert['tier'] {
+  if (tier === 'county') return 'regional';
+  if (tier === 'nationwide') return 'national';
+  return (tier as StolenGearAlert['tier']) || 'local';
+}
+
 import { deriveTradeStatus, isTradeStatus, legacyUserTypeForStatus } from '../utils/tradeStatus';
 
 /**
@@ -152,7 +216,7 @@ export const supabaseMappers = {
     if (profile.apprenticeEmployer !== undefined) row.apprentice_employer = profile.apprenticeEmployer || null;
     if (profile.apprenticeHours !== undefined) row.apprentice_hours = profile.apprenticeHours;
     if (profile.cvLink !== undefined) row.cv_link = profile.cvLink || null;
-    // Inclusive status columns (schema §11; optional pre-migration).
+    // Inclusive status columns (schema §12; optional pre-migration).
     row.trade_status = deriveTradeStatus(profile);
     if (profile.trainedVia !== undefined) row.trained_via = profile.trainedVia || null;
     if (profile.testimonials !== undefined) row.testimonials = profile.testimonials;
@@ -345,25 +409,36 @@ export const supabaseService = {
   // ==========================================
   // 1. PROFILES (Users)
   // ==========================================
-  async getProfiles(): Promise<UserProfile[]> {
+  async getProfilesPage(page?: PageParams): Promise<Page<UserProfile>> {
+    const { limit, offset } = normalizePageParams(page);
     if (!isSupabaseConfigured()) {
-      return storageService.getUsers();
+      return slicePage(storageService.getUsers(), { limit, offset });
     }
-    try {
-      const { data, error } = await supabase.from('public_profiles').select('*');
-      if (error) throw error;
-      if (data) {
-        return data.map(supabaseMappers.profileFromRow);
+    // CV columns exist only after the schema §10 migration; retry without.
+    for (const columns of [`${PROFILE_COLUMNS},${PROFILE_CV_COLUMNS}`, PROFILE_COLUMNS]) {
+      try {
+        const { data, error } = await supabase
+          .from('public_profiles')
+          .select(columns)
+          .order('created_at', { ascending: false })
+          .range(offset, offset + limit - 1);
+        if (error) throw error;
+        if (data) return makePage(data.map(supabaseMappers.profileFromRow), { limit, offset });
+      } catch (err) {
+        if (columns === PROFILE_COLUMNS) handleSupabaseError(err, 'getProfiles');
       }
-    } catch (err) {
-      handleSupabaseError(err, 'getProfiles');
     }
-    return storageService.getUsers();
+    return slicePage(storageService.getUsers(), { limit, offset });
   },
 
-  async searchProfiles(query: string): Promise<UserProfile[]> {
+  async getProfiles(page?: PageParams): Promise<UserProfile[]> {
+    return (await this.getProfilesPage(page)).items;
+  },
+
+  async searchProfilesPage(query: string, page?: PageParams): Promise<Page<UserProfile>> {
+    const { limit, offset } = normalizePageParams(page);
     const q = query.trim().toLowerCase();
-    if (!isSupabaseConfigured()) {
+    const localMatches = () => {
       const allUsers = storageService.getUsers();
       if (!q) return allUsers;
       return allUsers.filter(
@@ -381,32 +456,34 @@ export const supabaseService = {
           u.location.town.toLowerCase().includes(q) ||
           u.location.county.toLowerCase().includes(q)
       );
+    };
+    if (!isSupabaseConfigured()) {
+      return slicePage(localMatches(), { limit, offset });
     }
-    try {
-      let queryBuilder = supabase.from('public_profiles').select('*');
-      if (q) {
-        queryBuilder = queryBuilder.or(
-          `name.ilike.%${q}%,handle.ilike.%${q}%,town.ilike.%${q}%,county.ilike.%${q}%`
-        );
+    for (const columns of [`${PROFILE_COLUMNS},${PROFILE_CV_COLUMNS}`, PROFILE_COLUMNS]) {
+      try {
+        let queryBuilder = supabase.from('public_profiles').select(columns);
+        if (q) {
+          // Escape PostgREST or-filter metacharacters in user input.
+          const safe = q.replace(/[%_,()\\]/g, ' ');
+          queryBuilder = queryBuilder.or(
+            `name.ilike.%${safe}%,handle.ilike.%${safe}%,town.ilike.%${safe}%,county.ilike.%${safe}%`
+          );
+        }
+        const { data, error } = await queryBuilder
+          .order('created_at', { ascending: false })
+          .range(offset, offset + limit - 1);
+        if (error) throw error;
+        if (data) return makePage(data.map(supabaseMappers.profileFromRow), { limit, offset });
+      } catch (err) {
+        if (columns === PROFILE_COLUMNS) handleSupabaseError(err, 'searchProfiles');
       }
-      const { data, error } = await queryBuilder.limit(40);
-      if (error) throw error;
-      if (data) {
-        return data.map(supabaseMappers.profileFromRow);
-      }
-    } catch (err) {
-      handleSupabaseError(err, 'searchProfiles');
     }
-    const allUsers = storageService.getUsers();
-    if (!q) return allUsers;
-    return allUsers.filter(
-      (u) =>
-        u.name.toLowerCase().includes(q) ||
-        u.handle.toLowerCase().includes(q) ||
-        u.trade.toLowerCase().includes(q) ||
-        u.location.town.toLowerCase().includes(q) ||
-        u.location.county.toLowerCase().includes(q)
-    );
+    return slicePage(localMatches(), { limit, offset });
+  },
+
+  async searchProfiles(query: string, page?: PageParams): Promise<UserProfile[]> {
+    return (await this.searchProfilesPage(query, page)).items;
   },
 
   async getProfileById(userId: string): Promise<UserProfile | undefined> {
@@ -415,10 +492,19 @@ export const supabaseService = {
     }
     try {
       const { data: authData } = await supabase.auth.getUser();
-      const table = authData?.user?.id === userId ? 'profiles' : 'public_profiles';
-      const { data, error } = await supabase.from(table).select('*').eq('id', userId).single();
-      if (error) throw error;
-      if (data) return supabaseMappers.profileFromRow(data);
+      const isOwn = authData?.user?.id === userId;
+      const table = isOwn ? 'profiles' : 'public_profiles';
+      // phone/email/solas_id exist only on the owner-only profiles table.
+      const privateColumns = isOwn ? ',phone,email,solas_id' : '';
+      for (const columns of [
+        `${PROFILE_COLUMNS},${PROFILE_CV_COLUMNS}${privateColumns}`,
+        `${PROFILE_COLUMNS}${privateColumns}`,
+      ]) {
+        const { data, error } = await supabase.from(table).select(columns).eq('id', userId).single();
+        if (!error && data) return supabaseMappers.profileFromRow(data);
+        if (columns.startsWith(PROFILE_COLUMNS + ',' + PROFILE_CV_COLUMNS)) continue;
+        if (error) throw error;
+      }
     } catch (err) {
       handleSupabaseError(err, 'getProfileById');
     }
@@ -433,6 +519,21 @@ export const supabaseService = {
       const activeId = await resolveAuthUserId(profile.id);
       const updatedProfile = { ...profile, id: activeId };
       const row = supabaseMappers.profileToRow(updatedProfile);
+      if (isLiveMode()) {
+        // Never persist base64 media. A legacy data-URL avatar/portfolio
+        // image is stripped from the row (existing DB value kept) rather
+        // than blocking the whole profile save; new uploads return URLs.
+        if (isDataUrl(row.avatar_url)) {
+          console.warn('[media] Stripped embedded avatar image from profile save; re-upload the photo to store it as a file.');
+          delete row.avatar_url;
+        }
+        if (Array.isArray(row.portfolio)) {
+          row.portfolio = row.portfolio.map((proj: any) => ({
+            ...proj,
+            images: stripDataUrls(proj?.images),
+          }));
+        }
+      }
       const { error } = await supabase.from('profiles').upsert(row);
       if (error) {
         // Pre-migration database without CV columns: retry without them so
@@ -455,38 +556,48 @@ export const supabaseService = {
   // ==========================================
   // 2, 3, 4. POSTS, COMMENTS & POST LIKES
   // ==========================================
-  async getPosts(): Promise<Post[]> {
+  async getPostsPage(page?: PageParams): Promise<Page<Post>> {
+    const { limit, offset } = normalizePageParams(page);
     if (!isSupabaseConfigured()) {
-      return storageService.getPosts();
+      return slicePage(storageService.getPosts(), { limit, offset });
     }
     try {
       const { data, error } = await supabase
         .from('posts')
         .select(`
-          *,
+          ${POST_COLUMNS},
           profiles:user_id (name, handle, avatar_url, trade, has_safe_pass, apprentice_phase)
         `)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .range(offset, offset + limit - 1);
 
       if (error) throw error;
       if (data) {
-        const posts = data.map((row) => supabaseMappers.postFromRow(row, row.profiles));
-        try {
-          const isLive = storageService.getAppMode() === 'live';
-          const cacheKey = isLive ? 'crafted_live_posts_v2' : 'crafted_posts_v3';
-          localStorage.setItem(cacheKey, JSON.stringify(posts));
-        } catch (e) {
-          console.error(e);
+        const posts = data.map((row: any) => supabaseMappers.postFromRow(row, row.profiles));
+        if (offset === 0) {
+          // localStorage cache holds only the first page.
+          try {
+            const isLive = storageService.getAppMode() === 'live';
+            const cacheKey = isLive ? 'crafted_live_posts_v2' : 'crafted_posts_v3';
+            localStorage.setItem(cacheKey, JSON.stringify(posts.slice(0, DEFAULT_PAGE_SIZE)));
+          } catch (e) {
+            console.error(e);
+          }
         }
-        return posts;
+        return makePage(posts, { limit, offset });
       }
     } catch (err) {
       console.warn('[Supabase] Failed to fetch posts, using local cache:', err);
     }
-    return storageService.getPosts();
+    return slicePage(storageService.getPosts(), { limit, offset });
+  },
+
+  async getPosts(page?: PageParams): Promise<Post[]> {
+    return (await this.getPostsPage(page)).items;
   },
 
   async createPost(postData: Omit<Post, 'id' | 'createdAt' | 'likes' | 'commentsCount'>): Promise<Post> {
+    assertLiveNoDataUrl(postData.mediaUrls, 'post mediaUrls');
     const authorId = await resolveAuthUserId(postData.userId);
 
     const payload = {
@@ -580,11 +691,12 @@ export const supabaseService = {
       const { data, error } = await supabase
         .from('post_comments')
         .select(`
-          *,
+          id,post_id,user_id,content,created_at,
           profiles:user_id (name, avatar_url, trade)
         `)
         .eq('post_id', postId)
-        .order('created_at', { ascending: true });
+        .order('created_at', { ascending: true })
+        .limit(100);
 
       if (error) throw error;
       if (data) {
@@ -658,28 +770,37 @@ export const supabaseService = {
   // ==========================================
   // 5. JOBS (Active Job Board & Subcontract)
   // ==========================================
-  async getJobs(): Promise<JobListing[]> {
+  async getJobsPage(page?: PageParams): Promise<Page<JobListing>> {
+    const { limit, offset } = normalizePageParams(page);
     if (!isSupabaseConfigured()) {
-      return storageService.getJobs();
+      return slicePage(storageService.getJobs(), { limit, offset });
     }
-    try {
-      const { data, error } = await supabase
-        .from('jobs')
-        .select(`
-          *,
-          profiles:employer_id (name, avatar_url, trade)
-        `)
-        .order('is_featured', { ascending: false })
-        .order('created_at', { ascending: false });
+    // required_credential_ids exists only after its migration; retry without.
+    for (const columns of [`${JOB_COLUMNS},required_credential_ids`, JOB_COLUMNS]) {
+      try {
+        const { data, error } = await supabase
+          .from('jobs')
+          .select(`
+            ${columns},
+            profiles:employer_id (name, avatar_url, trade)
+          `)
+          .order('is_featured', { ascending: false })
+          .order('created_at', { ascending: false })
+          .range(offset, offset + limit - 1);
 
-      if (error) throw error;
-      if (data && data.length > 0) {
-        return data.map((r) => supabaseMappers.jobFromRow(r, r.profiles));
+        if (error) throw error;
+        if (data) {
+          return makePage(data.map((r: any) => supabaseMappers.jobFromRow(r, r.profiles)), { limit, offset });
+        }
+      } catch (err) {
+        if (columns === JOB_COLUMNS) console.warn('[Supabase] Failed to fetch jobs:', err);
       }
-    } catch (err) {
-      console.warn('[Supabase] Failed to fetch jobs:', err);
     }
-    return storageService.getJobs();
+    return slicePage(storageService.getJobs(), { limit, offset });
+  },
+
+  async getJobs(page?: PageParams): Promise<JobListing[]> {
+    return (await this.getJobsPage(page)).items;
   },
 
   async createJob(jobData: Omit<JobListing, 'id' | 'createdAt' | 'applicationsCount'>): Promise<JobListing> {
@@ -746,30 +867,40 @@ export const supabaseService = {
   // ==========================================
   // 6. MARKETPLACE ITEMS (Classifieds)
   // ==========================================
-  async getMarketplaceItems(): Promise<MarketplaceItem[]> {
+  async getMarketplaceItemsPage(page?: PageParams): Promise<Page<MarketplaceItem>> {
+    const { limit, offset } = normalizePageParams(page);
     if (!isSupabaseConfigured()) {
-      return storageService.getMarketplaceItems();
+      return slicePage(storageService.getMarketplaceItems(), { limit, offset });
     }
     try {
       const { data, error } = await supabase
         .from('marketplace_items')
         .select(`
-          *,
+          ${MARKETPLACE_COLUMNS},
           profiles:seller_id (name, avatar_url, trade, phone)
         `)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .range(offset, offset + limit - 1);
 
       if (error) throw error;
       if (data) {
-        return data.map((r) => supabaseMappers.marketplaceItemFromRow(r, r.profiles));
+        return makePage(
+          data.map((r: any) => supabaseMappers.marketplaceItemFromRow(r, r.profiles)),
+          { limit, offset }
+        );
       }
     } catch (err) {
       console.warn('[Supabase] Failed to fetch marketplace items:', err);
     }
-    return storageService.getMarketplaceItems();
+    return slicePage(storageService.getMarketplaceItems(), { limit, offset });
+  },
+
+  async getMarketplaceItems(page?: PageParams): Promise<MarketplaceItem[]> {
+    return (await this.getMarketplaceItemsPage(page)).items;
   },
 
   async createMarketplaceItem(itemData: Omit<MarketplaceItem, 'id' | 'createdAt'>): Promise<MarketplaceItem> {
+    assertLiveNoDataUrl(itemData.images, 'marketplace images');
     const sellerId = await resolveAuthUserId(itemData.sellerId);
 
     const payload = { ...itemData, sellerId };
@@ -808,6 +939,7 @@ export const supabaseService = {
   },
 
   async editMarketplaceItem(itemId: string, updatedData: Partial<MarketplaceItem>): Promise<void> {
+    if (updatedData.images !== undefined) assertLiveNoDataUrl(updatedData.images, 'marketplace images');
     storageService.editMarketplaceItem(itemId, updatedData);
     if (!isSupabaseConfigured()) return;
     try {
@@ -818,6 +950,7 @@ export const supabaseService = {
           description: updatedData.description,
           price_euros: updatedData.price,
           condition: updatedData.condition,
+          ...(updatedData.images !== undefined ? { images: updatedData.images } : {}),
         })
         .eq('id', itemId);
     } catch (err) {
@@ -828,22 +961,24 @@ export const supabaseService = {
   // ==========================================
   // 7. COURSES & TRAINING
   // ==========================================
-  async getCourses(): Promise<CourseListing[]> {
+  async getCoursesPage(page?: PageParams): Promise<Page<CourseListing>> {
+    const { limit, offset } = normalizePageParams(page);
     if (!isSupabaseConfigured()) {
-      return storageService.getCourses();
+      return slicePage(storageService.getCourses(), { limit, offset });
     }
     try {
       const { data, error } = await supabase
         .from('courses')
         .select(`
-          *,
+          ${COURSE_COLUMNS},
           profiles:provider_id (name, avatar_url)
         `)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .range(offset, offset + limit - 1);
 
       if (error) throw error;
       if (data) {
-        return data.map((r: any) => ({
+        const courses = data.map((r: any) => ({
           id: r.id,
           providerId: r.provider_id,
           providerName: r.profiles?.name || r.provider_name || 'Training Provider',
@@ -851,10 +986,10 @@ export const supabaseService = {
           providerType: r.provider_type || 'Training Provider',
           title: r.title,
           category: r.category || 'Up-skilling & Certification',
-          description: r.description || `${r.title} (${r.duration || '2 Days'})`,
-          durationText: r.duration || r.duration_text || '2 Days',
+          description: r.description || `${r.title} (${r.duration_text || '2 Days'})`,
+          durationText: r.duration_text || '2 Days',
           costText: r.cost_text || '€250',
-          costAmount: Number(String(r.cost_text || '250').replace(/[^0-9.]/g, '')) || 250,
+          costAmount: Number(r.cost_amount) || Number(String(r.cost_text || '250').replace(/[^0-9.]/g, '')) || 250,
           location: {
             town: r.town || 'Dublin City',
             county: r.county || 'Dublin',
@@ -867,11 +1002,16 @@ export const supabaseService = {
           isFree: Boolean(r.is_free),
           createdAt: r.created_at ? new Date(r.created_at).toLocaleDateString() : 'Just now',
         }));
+        return makePage(courses, { limit, offset });
       }
     } catch (err) {
       console.warn('[Supabase] Error fetching courses:', err);
     }
-    return storageService.getCourses();
+    return slicePage(storageService.getCourses(), { limit, offset });
+  },
+
+  async getCourses(page?: PageParams): Promise<CourseListing[]> {
+    return (await this.getCoursesPage(page)).items;
   },
 
   async createCourse(courseData: Omit<CourseListing, 'id' | 'createdAt'>): Promise<CourseListing> {
@@ -887,13 +1027,21 @@ export const supabaseService = {
         .from('courses')
         .insert({
           provider_id: providerId,
+          provider_name: payload.providerName || 'Training Provider',
+          provider_avatar: isDataUrl(payload.providerAvatar) ? '' : payload.providerAvatar || '',
+          provider_type: payload.providerType || 'Verified Training Provider',
           title: payload.title,
           category: payload.category || 'Up-skilling & Certification',
-          duration: payload.durationText || '2 Days',
+          description: payload.description || payload.title,
+          duration_text: payload.durationText || '2 Days',
           cost_text: payload.costText || '€250',
+          cost_amount: payload.costAmount ?? 250,
           is_free: Boolean(payload.isFree),
           town: payload.location?.town || 'Dublin City',
           county: payload.location?.county || 'Dublin',
+          latitude: payload.location?.latitude ?? 53.3498,
+          longitude: payload.location?.longitude ?? -6.2603,
+          start_date: payload.startDate || new Date().toISOString().split('T')[0],
           contact_email: payload.contactEmail || '',
           contact_phone: payload.contactPhone || '',
         })
@@ -935,9 +1083,10 @@ export const supabaseService = {
 
       const { data, error } = await supabase
         .from('conversations')
-        .select('*')
+        .select('id,participant_ids,last_message_text,last_message_time,unread_count,created_at,updated_at')
         .contains('participant_ids', [targetUserId])
-        .order('updated_at', { ascending: false });
+        .order('updated_at', { ascending: false })
+        .limit(50);
 
       if (error) throw error;
       if (data && data.length > 0) {
@@ -964,39 +1113,51 @@ export const supabaseService = {
     return storageService.getConversations();
   },
 
-  async getMessages(conversationId: string): Promise<ChatMessage[]> {
+  async getMessagesPage(conversationId: string, page?: PageParams): Promise<Page<ChatMessage>> {
+    const { limit, offset } = normalizePageParams(page, MESSAGES_PAGE_SIZE);
     if (!isSupabaseConfigured()) {
-      return storageService.getMessages(conversationId);
+      return sliceLatestPage(storageService.getMessages(conversationId), { limit, offset }, MESSAGES_PAGE_SIZE);
     }
     try {
+      // Latest page first (desc + range), then reversed for display.
       const { data, error } = await supabase
         .from('messages')
         .select(`
-          *,
+          ${MESSAGE_COLUMNS},
           profiles:sender_id (name, avatar_url)
         `)
         .eq('conversation_id', conversationId)
-        .order('created_at', { ascending: true });
+        .order('created_at', { ascending: false })
+        .range(offset, offset + limit - 1);
 
       if (error) throw error;
       if (data) {
-        return data.map((m: any) => ({
-          id: m.id,
-          conversationId: m.conversation_id,
-          senderId: m.sender_id,
-          senderName: m.profiles?.name || 'Trader',
-          senderAvatar:
-            m.profiles?.avatar_url ||
-            'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-          text: m.text,
-          createdAt: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          isRead: true,
-        }));
+        const messages = data
+          .map((m: any) => ({
+            id: m.id,
+            conversationId: m.conversation_id,
+            senderId: m.sender_id,
+            senderName: m.profiles?.name || 'Trader',
+            senderAvatar:
+              m.profiles?.avatar_url ||
+              'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
+            text: m.text,
+            createdAt: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            isRead: true,
+            attachedItemTitle: m.attached_tool_name || undefined,
+            attachedJobTitle: m.attached_job_title || undefined,
+          }))
+          .reverse();
+        return makePage(messages, { limit, offset }, { defaultLimit: MESSAGES_PAGE_SIZE });
       }
     } catch (err) {
       console.warn('[Supabase] Error fetching messages:', err);
     }
-    return storageService.getMessages(conversationId);
+    return sliceLatestPage(storageService.getMessages(conversationId), { limit, offset }, MESSAGES_PAGE_SIZE);
+  },
+
+  async getMessages(conversationId: string, page?: PageParams): Promise<ChatMessage[]> {
+    return (await this.getMessagesPage(conversationId, page)).items;
   },
 
   async sendMessage(
@@ -1057,29 +1218,31 @@ export const supabaseService = {
 // ==========================================
   // 10. STOLEN GEAR & VAN BREAK-IN RADAR
   // ==========================================
-  async getStolenAlerts(): Promise<StolenGearAlert[]> {
+  async getStolenAlertsPage(page?: PageParams): Promise<Page<StolenGearAlert>> {
+    const { limit, offset } = normalizePageParams(page);
     if (!isSupabaseConfigured()) {
-      return storageService.getStolenAlerts();
+      return slicePage(storageService.getStolenAlerts(), { limit, offset });
     }
     try {
       const { data, error } = await supabase
         .from('stolen_gear_alerts')
         .select(`
-          *,
+          ${STOLEN_COLUMNS},
           profiles:reporter_id (name, phone, trade)
         `)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .range(offset, offset + limit - 1);
 
       if (error) throw error;
       if (data) {
-        return data.map((r: any) => ({
+        const alerts = data.map((r: any) => ({
           id: r.id,
           reporterId: r.reporter_id,
-          reporterName: r.profiles?.name || r.reporter_name || 'Tradesperson',
+          reporterName: r.profiles?.name || 'Tradesperson',
           reporterPhone: r.reporter_phone || r.profiles?.phone || '',
           reporterTrade: r.reporter_trade || r.profiles?.trade || 'Electrician',
           itemTitle: r.item_title,
-          category: 'Power Tools',
+          category: 'Power Tools' as StolenGearAlert['category'],
           serialNumbers: r.serial_numbers || '',
           distinguishingMarks: r.distinguishing_marks || r.item_description || '',
           theftLocation: {
@@ -1093,19 +1256,25 @@ export const supabaseService = {
             : new Date(r.created_at).toLocaleDateString(),
           stolenTime: new Date(r.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           images: Array.isArray(r.images) ? r.images : [],
-          tier: r.tier || 'local',
+          tier: stolenTierFromDb(r.tier),
           urgency: r.urgency || 'CRITICAL',
           status: r.status || 'ACTIVE_ALERT',
           sightingsCount: r.sightings_count || 0,
         }));
+        return makePage(alerts, { limit, offset });
       }
     } catch (err) {
       console.warn('[Supabase] Error fetching stolen alerts:', err);
     }
-    return storageService.getStolenAlerts();
+    return slicePage(storageService.getStolenAlerts(), { limit, offset });
+  },
+
+  async getStolenAlerts(page?: PageParams): Promise<StolenGearAlert[]> {
+    return (await this.getStolenAlertsPage(page)).items;
   },
 
   async createStolenAlert(alertData: Partial<StolenGearAlert>): Promise<StolenGearAlert> {
+    assertLiveNoDataUrl(alertData.images, 'stolen alert images');
     const reporterId = await resolveAuthUserId(alertData.reporterId);
     const currentUser = storageService.getCurrentUser();
 
@@ -1142,7 +1311,7 @@ export const supabaseService = {
           longitude: payload.theftLocation?.longitude ?? -6.2603,
           date_stolen: new Date().toISOString().split('T')[0],
           images: Array.isArray(payload.images) ? payload.images : [],
-          tier: payload.tier || 'local',
+          tier: stolenTierToDb(payload.tier),
           urgency: payload.urgency || 'CRITICAL',
           status: payload.status || 'ACTIVE_ALERT',
         })
@@ -1161,6 +1330,7 @@ export const supabaseService = {
   },
 
   async editStolenAlert(alertId: string, updatedData: Partial<StolenGearAlert>): Promise<void> {
+    if (updatedData.images !== undefined) assertLiveNoDataUrl(updatedData.images, 'stolen alert images');
     if ((storageService as any).editStolenAlert) {
       (storageService as any).editStolenAlert(alertId, updatedData);
     }
@@ -1184,7 +1354,7 @@ export const supabaseService = {
       }
       if (updatedData.status !== undefined) updatePayload.status = updatedData.status;
       if (updatedData.urgency !== undefined) updatePayload.urgency = updatedData.urgency;
-      if (updatedData.tier !== undefined) updatePayload.tier = updatedData.tier;
+      if (updatedData.tier !== undefined) updatePayload.tier = stolenTierToDb(updatedData.tier);
       if (updatedData.images !== undefined) updatePayload.images = updatedData.images;
 
       const { error } = await supabase
@@ -1234,8 +1404,9 @@ export const supabaseService = {
       const targetUserId = userId || (await resolveAuthUserId());
       const { data, error } = await supabase
         .from('certifications')
-        .select('*')
-        .eq('user_id', targetUserId);
+        .select('id,user_id,cert_type,issued_date,expiry_date,verification_code,verified_by,created_at')
+        .eq('user_id', targetUserId)
+        .limit(100);
       if (error) throw error;
       return data || [];
     } catch (err) {
@@ -1285,10 +1456,11 @@ export const supabaseService = {
       const { data, error } = await supabase
         .from('skill_endorsements')
         .select(`
-          *,
+          id,target_user_id,skill,endorser_user_id,created_at,
           endorser:endorser_user_id (name, handle, trade, avatar_url)
         `)
-        .eq('target_user_id', targetUserId);
+        .eq('target_user_id', targetUserId)
+        .limit(100);
       if (error) throw error;
       return data || [];
     } catch (err) {
@@ -1322,7 +1494,7 @@ export const supabaseService = {
   async getCustomGroups(): Promise<any[]> {
     if (!isSupabaseConfigured()) return [];
     try {
-      const { data, error } = await supabase.from('custom_groups').select('*');
+      const { data, error } = await supabase.from('custom_groups').select('id,creator_id,name,description,member_user_ids,created_at').limit(100);
       if (error) throw error;
       return data || [];
     } catch (err) {
@@ -1362,7 +1534,7 @@ export const supabaseService = {
       return [];
     }
     try {
-      const { data, error } = await supabase.from('subscription_tiers').select('*');
+      const { data, error } = await supabase.from('subscription_tiers').select('id,name,price_euros,duration_days,features').limit(50);
       if (error) throw error;
       if (data && data.length > 0) {
         return data.map((r: any) => ({
@@ -1382,47 +1554,31 @@ export const supabaseService = {
   // ==========================================
   // AVATAR STORAGE & UPLOAD
   // ==========================================
-  async uploadAvatarPhoto(userId: string, fileOrBase64: File | string): Promise<string> {
+  async uploadAvatarPhoto(userId: string, fileOrUrl: File | string): Promise<string> {
     const targetUserId = await resolveAuthUserId(userId);
-    let avatarUrl = typeof fileOrBase64 === 'string' ? fileOrBase64 : '';
+    let avatarUrl: string;
+    if (typeof fileOrUrl === 'string') {
+      // A URL may be stored as-is; embedded base64 may not (live).
+      assertLiveNoDataUrl(fileOrUrl, 'avatar');
+      avatarUrl = fileOrUrl;
+    } else {
+      const uploaded = await uploadImageFile(fileOrUrl, { maxDimension: 600, quality: 0.8 });
+      avatarUrl = uploaded.url;
+    }
+    assertLiveNoDataUrl(avatarUrl, 'avatar');
 
     if (isSupabaseConfigured()) {
-      try {
-        const fileToUpload: File | Blob =
-          typeof fileOrBase64 === 'string' ? await (await fetch(fileOrBase64)).blob() : fileOrBase64;
-        const fileName = `avatar_${targetUserId}_${Date.now()}.jpg`;
-        const filePath = `${targetUserId}/${fileName}`;
-
-        const { error: uploadError } = await supabase.storage
-          .from('avatars')
-          .upload(filePath, fileToUpload, { upsert: true });
-
-        if (uploadError) throw uploadError;
-
-        const { data: publicUrlData } = supabase.storage.from('avatars').getPublicUrl(filePath);
-
-        if (publicUrlData?.publicUrl) {
-          avatarUrl = publicUrlData.publicUrl;
-        }
-      } catch (err) {
-        console.warn('[Supabase Storage] Error uploading avatar to bucket, falling back to local data URL:', err);
-      }
+      const { error } = await supabase
+        .from('profiles')
+        .update({ avatar_url: avatarUrl })
+        .eq('id', targetUserId);
+      if (error) console.warn('[Supabase] Error updating profile avatar URL:', error.message);
     }
 
-    try {
-      if (isSupabaseConfigured()) {
-        await supabase.from('profiles').update({ avatar_url: avatarUrl }).eq('id', targetUserId);
-      }
-
-      const currentUser = storageService.getCurrentUser();
-      if (currentUser.id === targetUserId) {
-        currentUser.avatar = avatarUrl;
-        storageService.updateCurrentUser(currentUser);
-      }
-    } catch (err) {
-      console.error('[Supabase] Error updating profile avatar URL:', err);
+    const currentUser = storageService.getCurrentUser();
+    if (currentUser.id === targetUserId) {
+      storageService.updateCurrentUser({ ...currentUser, avatar: avatarUrl });
     }
-
     return avatarUrl;
   },
 

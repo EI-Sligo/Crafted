@@ -28,7 +28,10 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { Post, PostComment, TradeStatus, TradeType, UserProfile, GeoLocation, GENERATION_APPRENTICESHIP_SECTORS } from '../types';
-import { storageService, compressImageFile, validateAndProcessVideoFile } from '../services/storage';
+import { storageService } from '../services/storage';
+import { uploadImageFile, uploadVideoFile } from '../services/mediaUpload';
+import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
+import { LoadMoreButton } from './LoadMoreButton';
 import { supabaseService } from '../services/supabaseService';
 import { calculateHaversineDistanceKm, matchesTradeFilter } from '../utils/calculations';
 import { useTheme } from '../context/ThemeContext';
@@ -67,6 +70,8 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   const [peopleSelectedAvailability, setPeopleSelectedAvailability] = useState('All');
   const [peopleList, setPeopleList] = useState<UserProfile[]>([]);
   const [isLoadingPeople, setIsLoadingPeople] = useState(false);
+  const [hasMorePeople, setHasMorePeople] = useState(false);
+  const [isLoadingMorePeople, setIsLoadingMorePeople] = useState(false);
   const [followingMap, setFollowingMap] = useState<Record<string, boolean>>(() => {
     const map: Record<string, boolean> = {};
     if (Array.isArray(currentUser.followingUserIds)) {
@@ -78,13 +83,32 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   const fetchPeople = async (query = peopleSearchQuery) => {
     setIsLoadingPeople(true);
     try {
-      const results = await supabaseService.searchProfiles(query);
-      setPeopleList(results);
+      const page = await supabaseService.searchProfilesPage(query, { limit: DEFAULT_PAGE_SIZE, offset: 0 });
+      setPeopleList(page.items);
+      setHasMorePeople(page.hasMore);
     } catch (e) {
       console.error('Failed to search people:', e);
-      setPeopleList(storageService.getUsers());
+      setPeopleList(storageService.getUsers({ limit: DEFAULT_PAGE_SIZE, offset: 0 }));
+      setHasMorePeople(false);
     } finally {
       setIsLoadingPeople(false);
+    }
+  };
+
+  const loadMorePeople = async () => {
+    if (isLoadingMorePeople || !hasMorePeople) return;
+    setIsLoadingMorePeople(true);
+    try {
+      const page = await supabaseService.searchProfilesPage(peopleSearchQuery, {
+        limit: DEFAULT_PAGE_SIZE,
+        offset: peopleList.length,
+      });
+      setPeopleList((prev) => appendPage(prev, page.items));
+      setHasMorePeople(page.hasMore);
+    } catch (e) {
+      console.error('Failed to load more people:', e);
+    } finally {
+      setIsLoadingMorePeople(false);
     }
   };
 
@@ -126,7 +150,9 @@ export const FeedTab: React.FC<FeedTabProps> = ({
     return true;
   });
 
-  const [posts, setPosts] = useState<Post[]>(storageService.getPosts());
+  const [posts, setPosts] = useState<Post[]>(storageService.getPosts({ limit: DEFAULT_PAGE_SIZE, offset: 0 }));
+  const [hasMorePosts, setHasMorePosts] = useState(false);
+  const [isLoadingMorePosts, setIsLoadingMorePosts] = useState(false);
   const [offlineStatus, setOfflineStatus] = useState(storageService.getCachedPostsWithStatus());
   const [selectedTrades, setSelectedTrades] = useState<string[]>(['All']);
   const [feedMode, setFeedMode] = useState<'all' | 'following'>('all');
@@ -192,17 +218,35 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   const refreshPosts = () => {
     storageService.updateSyncTimestamp();
     const status = storageService.getCachedPostsWithStatus();
-    setPosts(status.posts);
+    // Cache holds the first page only; Load more re-fetches from there.
+    const firstPage = status.posts.slice(0, DEFAULT_PAGE_SIZE);
+    setPosts(firstPage);
+    setHasMorePosts(firstPage.length >= DEFAULT_PAGE_SIZE);
     setOfflineStatus(status);
+  };
+
+  const loadMorePosts = async () => {
+    if (isLoadingMorePosts || !hasMorePosts) return;
+    setIsLoadingMorePosts(true);
+    try {
+      const page = await supabaseService.getPostsPage({ limit: DEFAULT_PAGE_SIZE, offset: posts.length });
+      setPosts((prev) => appendPage(prev, page.items));
+      setHasMorePosts(page.hasMore);
+    } catch (e) {
+      console.error('Failed to load more posts:', e);
+    } finally {
+      setIsLoadingMorePosts(false);
+    }
   };
 
   useEffect(() => {
     let isMounted = true;
     supabaseService
-      .getPosts()
-      .then((remotePosts) => {
-        if (isMounted && remotePosts) {
-          setPosts(remotePosts);
+      .getPostsPage({ limit: DEFAULT_PAGE_SIZE, offset: 0 })
+      .then((page) => {
+        if (isMounted && page) {
+          setPosts(page.items);
+          setHasMorePosts(page.hasMore);
           setOfflineStatus(storageService.getCachedPostsWithStatus());
         }
       })
@@ -316,28 +360,24 @@ export const FeedTab: React.FC<FeedTabProps> = ({
       const isVideo = file.type.startsWith('video');
 
       if (isVideo) {
-        const result = await validateAndProcessVideoFile(file);
-        if (!result.isValid) {
-          setMediaError(result.error || 'Video duration exceeds 30-second limit.');
-          return;
-        }
+        setMediaStatusMsg('Uploading video\u2026');
+        const result = await uploadVideoFile(file);
         setSelectedMediaType('video');
-        setMediaUrls([result.dataUrl]);
+        setMediaUrls([result.url]);
         setVideoDuration(result.durationSeconds);
-        setMediaStatusMsg(`Video verified: ${result.durationSeconds?.toFixed(1)}s`);
+        setMediaStatusMsg(`Video uploaded: ${result.durationSeconds?.toFixed(1)}s`);
       } else {
-        const originalSizeKb = Math.round(file.size / 1024);
-        const compressedDataUrl = await compressImageFile(file, 1200, 0.75);
-        const compressedSizeKb = Math.round((compressedDataUrl.length * 3) / 4 / 1024);
-
+        setMediaStatusMsg('Uploading photo\u2026');
+        const result = await uploadImageFile(file);
         setSelectedMediaType('image');
-        setMediaUrls([compressedDataUrl]);
+        setMediaUrls([result.url]);
         setVideoDuration(undefined);
-        setMediaStatusMsg(`Photo loaded: ${originalSizeKb}KB → ${compressedSizeKb}KB`);
+        setMediaStatusMsg('Photo uploaded and ready to post.');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      setMediaError('Failed to process media file.');
+      setMediaStatusMsg(null);
+      setMediaError(err?.message || 'Failed to upload media file. Please try again.');
     } finally {
       setIsProcessingMedia(false);
     }
@@ -967,6 +1007,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
           })
         )}
       </div>
+          <LoadMoreButton hasMore={hasMorePosts} loading={isLoadingMorePosts} onClick={loadMorePosts} label="Load more posts" />
         </>
       ) : (
         /* FIND TRADESPEOPLE DIRECTORY */
@@ -1306,6 +1347,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
               })}
             </div>
           )}
+          <LoadMoreButton hasMore={hasMorePeople} loading={isLoadingMorePeople} onClick={loadMorePeople} label="Load more tradespeople" />
         </div>
       )}
 

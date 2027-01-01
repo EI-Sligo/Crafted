@@ -19,7 +19,8 @@ import {
   X,
 } from 'lucide-react';
 import { COURSE_CATEGORIES, CourseListing, UserProfile, GeoLocation } from '../types';
-import { storageService } from '../services/storage';
+import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
+import { LoadMoreButton } from './LoadMoreButton';
 import { supabaseService } from '../services/supabaseService';
 import { useTheme } from '../context/ThemeContext';
 import { EmptyState } from './EmptyState';
@@ -53,6 +54,8 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   const pack = useCountryPack();
   const { isDark } = useTheme();
   const [courses, setCourses] = useState<CourseListing[]>([]);
+  const [hasMoreCourses, setHasMoreCourses] = useState(false);
+  const [isLoadingMoreCourses, setIsLoadingMoreCourses] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [picker, setPicker] = useState<null | 'filterCategory' | 'formCategory'>(null);
   const [selectedPricing, setSelectedPricing] = useState<'all' | 'free' | 'paid'>('all');
@@ -77,10 +80,25 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
 
   const fetchCourses = async () => {
     try {
-      const list = await supabaseService.getCourses();
-      setCourses(list);
+      const page = await supabaseService.getCoursesPage({ limit: DEFAULT_PAGE_SIZE, offset: 0 });
+      setCourses(page.items);
+      setHasMoreCourses(page.hasMore);
     } catch (e) {
       console.error('Failed to fetch courses:', e);
+    }
+  };
+
+  const loadMoreCourses = async () => {
+    if (isLoadingMoreCourses || !hasMoreCourses) return;
+    setIsLoadingMoreCourses(true);
+    try {
+      const page = await supabaseService.getCoursesPage({ limit: DEFAULT_PAGE_SIZE, offset: courses.length });
+      setCourses((prev) => appendPage(prev, page.items));
+      setHasMoreCourses(page.hasMore);
+    } catch (e) {
+      console.error('Failed to load more courses:', e);
+    } finally {
+      setIsLoadingMoreCourses(false);
     }
   };
 
@@ -357,6 +375,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
           })
         )}
       </div>
+      <LoadMoreButton hasMore={hasMoreCourses} loading={isLoadingMoreCourses} onClick={loadMoreCourses} label="Load more courses" />
 
       {/* Post Course Modal */}
       {showPostModal && (

@@ -31,6 +31,8 @@ import {
   GENERATION_APPRENTICESHIP_SECTORS,
 } from '../types';
 import { storageService } from '../services/storage';
+import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
+import { LoadMoreButton } from './LoadMoreButton';
 import { supabaseService } from '../services/supabaseService';
 import { calculateHaversineDistanceKm } from '../utils/calculations';
 import { IRISH_LOCATIONS } from '../data/locations';
@@ -67,7 +69,9 @@ export const JobsTab: React.FC<JobsTabProps> = ({
 }) => {
   const pack = useCountryPack();
   const { isDark } = useTheme();
-  const [jobs, setJobs] = useState<JobListing[]>(storageService.getJobs());
+  const [jobs, setJobs] = useState<JobListing[]>(storageService.getJobs({ limit: DEFAULT_PAGE_SIZE, offset: 0 }));
+  const [hasMoreJobs, setHasMoreJobs] = useState(false);
+  const [isLoadingMoreJobs, setIsLoadingMoreJobs] = useState(false);
   const [selectedType, setSelectedType] = useState<'All' | JobType>('All');
   const [selectedTrade, setSelectedTrade] = useState<'All' | TradeType>('All');
   const [selectedRadiusKm, setSelectedRadiusKm] = useState<number | 'all'>('all');
@@ -79,10 +83,11 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   useEffect(() => {
     let isMounted = true;
     supabaseService
-      .getJobs()
-      .then((remote) => {
-        if (isMounted && remote) {
-          setJobs(remote);
+      .getJobsPage({ limit: DEFAULT_PAGE_SIZE, offset: 0 })
+      .then((page) => {
+        if (isMounted && page) {
+          setJobs(page.items);
+          setHasMoreJobs(page.hasMore);
         }
       })
       .catch((err) => {
@@ -109,7 +114,23 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   const [selectedTier, setSelectedTier] = useState<JobListing['tier']>('basic');
 
   const refreshJobs = () => {
-    setJobs(storageService.getJobs());
+    const firstPage = storageService.getJobs({ limit: DEFAULT_PAGE_SIZE, offset: 0 });
+    setJobs(firstPage);
+    setHasMoreJobs(firstPage.length >= DEFAULT_PAGE_SIZE);
+  };
+
+  const loadMoreJobs = async () => {
+    if (isLoadingMoreJobs || !hasMoreJobs) return;
+    setIsLoadingMoreJobs(true);
+    try {
+      const page = await supabaseService.getJobsPage({ limit: DEFAULT_PAGE_SIZE, offset: jobs.length });
+      setJobs((prev) => appendPage(prev, page.items));
+      setHasMoreJobs(page.hasMore);
+    } catch (e) {
+      console.error('Failed to load more jobs:', e);
+    } finally {
+      setIsLoadingMoreJobs(false);
+    }
   };
 
   const filteredJobs = jobs.filter((job) => {
@@ -553,6 +574,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
           })
         )}
       </div>
+      <LoadMoreButton hasMore={hasMoreJobs} loading={isLoadingMoreJobs} onClick={loadMoreJobs} label="Load more jobs" />
 
       {/* Modal: Post New Job (Starts at {formatMoney(pack, 0.99)}) */}
       {showPostJobModal && (

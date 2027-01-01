@@ -44,6 +44,14 @@ function demoData(): DemoSeedData | null {
 }
 import { isWithin50KmRadius, calculateHaversineDistanceKm } from '../utils/calculations';
 import { APP_CONFIG } from '../config/appConfig';
+import { uploadImageFile, uploadVideoFile } from './mediaUpload';
+import {
+  PageParams,
+  DEFAULT_PAGE_SIZE,
+  MESSAGES_PAGE_SIZE,
+  slicePage,
+  sliceLatestPage,
+} from '../utils/pagination';
 import { normalizeTradeStatus } from '../utils/tradeStatus';
 
 const STORAGE_KEYS = {
@@ -120,111 +128,46 @@ function notifyStoreChange(): void {
   });
 }
 
-// Client-side image compression handler
-export async function compressImageFile(file: File, maxDimension = 1200, quality = 0.75): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = reject;
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onerror = reject;
-      img.onload = () => {
-        let width = img.width;
-        let height = img.height;
-
-        if (width > maxDimension || height > maxDimension) {
-          if (width > height) {
-            height = Math.round((height * maxDimension) / width);
-            width = maxDimension;
-          } else {
-            width = Math.round((width * maxDimension) / height);
-            height = maxDimension;
-          }
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(reader.result as string);
-          return;
-        }
-
-        ctx.drawImage(img, 0, 0, width, height);
-        const compressedBase64 = canvas.toDataURL('image/jpeg', quality);
-        resolve(compressedBase64);
-      };
-      img.src = e.target?.result as string;
-    };
-    reader.readAsDataURL(file);
-  });
+/**
+ * @deprecated Use `uploadImageFile` from `./mediaUpload` directly — it
+ * returns `{ url, thumbnailUrl }`. Kept for compatibility: compresses and
+ * uploads the image, returning the stored URL (a local data URL only in
+ * the offline demo edition; never base64 in live).
+ */
+export async function compressImageFile(file: File, maxDimension = 1600, quality = 0.8): Promise<string> {
+  const { url } = await uploadImageFile(file, { maxDimension, quality });
+  return url;
 }
 
-// Client-side video validation & 30-second limit check handler
+/**
+ * @deprecated Use `uploadVideoFile` from `./mediaUpload` directly.
+ * Validates (<=15MB, <=30s) and uploads the video; `dataUrl` is kept as
+ * the field name for compatibility but holds the stored URL in live
+ * (a local data URL only in the offline demo edition).
+ */
 export async function validateAndProcessVideoFile(
   file: File,
   maxDurationSeconds = 30
 ): Promise<{ isValid: boolean; dataUrl: string; durationSeconds: number; error?: string }> {
-  return new Promise((resolve) => {
-    // Check file size (e.g. limit to 25MB before conversion)
-    if (file.size > 25 * 1024 * 1024) {
-      resolve({
+  try {
+    const { url, durationSeconds } = await uploadVideoFile(file);
+    if (durationSeconds !== undefined && durationSeconds > maxDurationSeconds) {
+      return {
         isValid: false,
         dataUrl: '',
-        durationSeconds: 0,
-        error: 'Video file size exceeds 25MB. Please choose a shorter or compressed clip.',
-      });
-      return;
+        durationSeconds,
+        error: `Video duration is ${Math.round(durationSeconds)}s. On-site work videos must be ${maxDurationSeconds} seconds or less.`,
+      };
     }
-
-    const videoEl = document.createElement('video');
-    videoEl.preload = 'metadata';
-    const blobUrl = URL.createObjectURL(file);
-    videoEl.src = blobUrl;
-
-    videoEl.onloadedmetadata = () => {
-      URL.revokeObjectURL(blobUrl);
-      const duration = Math.round(videoEl.duration);
-
-      if (duration > maxDurationSeconds) {
-        resolve({
-          isValid: false,
-          dataUrl: '',
-          durationSeconds: duration,
-          error: `Video duration is ${duration}s. On-site work videos must be 30 seconds or less to optimize storage.`,
-        });
-      } else {
-        const reader = new FileReader();
-        reader.onload = () => {
-          resolve({
-            isValid: true,
-            dataUrl: reader.result as string,
-            durationSeconds: duration,
-          });
-        };
-        reader.onerror = () => {
-          resolve({
-            isValid: false,
-            dataUrl: '',
-            durationSeconds: duration,
-            error: 'Failed to read video file.',
-          });
-        };
-        reader.readAsDataURL(file);
-      }
+    return { isValid: true, dataUrl: url, durationSeconds: durationSeconds ?? 0 };
+  } catch (err: any) {
+    return {
+      isValid: false,
+      dataUrl: '',
+      durationSeconds: 0,
+      error: err?.message || 'Failed to process video file.',
     };
-
-    videoEl.onerror = () => {
-      URL.revokeObjectURL(blobUrl);
-      resolve({
-        isValid: false,
-        dataUrl: '',
-        durationSeconds: 0,
-        error: 'Unsupported video format. Please upload MP4 or WebM.',
-      });
-    };
-  });
+  }
 }
 
 // Storage helpers
@@ -309,16 +252,20 @@ export const storageService = {
     notifyStoreChange();
   },
 
-  getUsers(): UserProfile[] {
+  getUsers(page?: PageParams): UserProfile[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_USERS : STORAGE_KEYS.USERS;
+    let all: UserProfile[] | null = null;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return (JSON.parse(raw) as UserProfile[]).map(normalizeTradeStatus);
+      if (raw) all = JSON.parse(raw);
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : (demoData()?.INITIAL_USERS ?? []).map(normalizeTradeStatus);
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_USERS ?? []);
+    const normalized = all.map(normalizeTradeStatus);
+    // No page params = full local list (internal callers); with params, one page.
+    return page ? slicePage(normalized, page).items : normalized;
   },
 
   getUserById(userId: string): UserProfile | undefined {
@@ -513,16 +460,19 @@ export const storageService = {
   },
 
   // Posts logic
-  getPosts(): Post[] {
+  getPosts(page?: PageParams): Post[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_POSTS : STORAGE_KEYS.POSTS;
+    let all: Post[] | null = null;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
+      if (raw) all = JSON.parse(raw);
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : (demoData()?.INITIAL_POSTS ?? []);
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_POSTS ?? []);
+    // No page params = full local list (internal callers); with params, one page.
+    return page ? slicePage(all, page).items : all;
   },
 
   createPost(newPostData: Omit<Post, 'id' | 'createdAt' | 'likes' | 'commentsCount'>): Post {
@@ -682,16 +632,19 @@ export const storageService = {
   },
 
   // Jobs logic
-  getJobs(): JobListing[] {
+  getJobs(page?: PageParams): JobListing[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_JOBS : STORAGE_KEYS.JOBS;
+    let all: JobListing[] | null = null;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
+      if (raw) all = JSON.parse(raw);
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : (demoData()?.INITIAL_JOBS ?? []);
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_JOBS ?? []);
+    // No page params = full local list (internal callers); with params, one page.
+    return page ? slicePage(all, page).items : all;
   },
 
   createJob(jobData: Omit<JobListing, 'id' | 'createdAt' | 'applicationsCount'>): JobListing {
@@ -739,16 +692,19 @@ export const storageService = {
     return undefined;
   },
 
-  getCourses(): CourseListing[] {
+  getCourses(page?: PageParams): CourseListing[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_COURSES : STORAGE_KEYS.COURSES;
+    let all: CourseListing[] | null = null;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
+      if (raw) all = JSON.parse(raw);
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : (demoData()?.INITIAL_COURSES ?? []);
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_COURSES ?? []);
+    // No page params = full local list (internal callers); with params, one page.
+    return page ? slicePage(all, page).items : all;
   },
 
   createCourse(courseData: Omit<CourseListing, 'id' | 'createdAt'>): CourseListing {
@@ -787,16 +743,19 @@ export const storageService = {
   },
 
   // Marketplace logic
-  getMarketplaceItems(): MarketplaceItem[] {
+  getMarketplaceItems(page?: PageParams): MarketplaceItem[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_MARKETPLACE : STORAGE_KEYS.MARKETPLACE;
+    let all: MarketplaceItem[] | null = null;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
+      if (raw) all = JSON.parse(raw);
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : (demoData()?.INITIAL_MARKETPLACE ?? []);
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_MARKETPLACE ?? []);
+    // No page params = full local list (internal callers); with params, one page.
+    return page ? slicePage(all, page).items : all;
   },
 
   createMarketplaceItem(itemData: Omit<MarketplaceItem, 'id' | 'createdAt'>): MarketplaceItem {
@@ -861,16 +820,19 @@ export const storageService = {
   },
 
   // Stolen Gear Alerts
-  getStolenAlerts(): StolenGearAlert[] {
+  getStolenAlerts(page?: PageParams): StolenGearAlert[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_STOLEN_ALERTS : STORAGE_KEYS.STOLEN_ALERTS;
+    let all: StolenGearAlert[] | null = null;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
+      if (raw) all = JSON.parse(raw);
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : (demoData()?.INITIAL_STOLEN_ALERTS ?? []);
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_STOLEN_ALERTS ?? []);
+    // No page params = full local list (internal callers); with params, one page.
+    return page ? slicePage(all, page).items : all;
   },
 
   createStolenAlert(data: Omit<StolenGearAlert, 'id' | 'status' | 'sightingsCount'>): StolenGearAlert {
@@ -930,19 +892,22 @@ export const storageService = {
     return isLive ? [] : (demoData()?.INITIAL_CONVERSATIONS ?? []);
   },
 
-  getMessages(conversationId: string): ChatMessage[] {
+  getMessages(conversationId: string, page?: PageParams): ChatMessage[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_MESSAGES : STORAGE_KEYS.MESSAGES;
+    let all: ChatMessage[] | null = null;
     try {
       const raw = localStorage.getItem(key);
       if (raw) {
         const map = JSON.parse(raw);
-        return map[conversationId] || [];
+        all = map[conversationId] || [];
       }
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : (demoData()?.INITIAL_MESSAGES[conversationId] || []);
+    if (!all) all = isLive ? [] : (demoData()?.INITIAL_MESSAGES[conversationId] || []);
+    // With page params: latest page (offset counts back from newest).
+    return page ? sliceLatestPage(all, page, MESSAGES_PAGE_SIZE).items : all;
   },
 
   sendMessage(
@@ -1226,9 +1191,10 @@ export const storageService = {
   },
 
   setLiveCache(posts?: Post[], jobs?: JobListing[], items?: MarketplaceItem[]): void {
-    if (posts) localStorage.setItem(STORAGE_KEYS.LIVE_POSTS, JSON.stringify(posts));
-    if (jobs) localStorage.setItem(STORAGE_KEYS.LIVE_JOBS, JSON.stringify(jobs));
-    if (items) localStorage.setItem(STORAGE_KEYS.LIVE_MARKETPLACE, JSON.stringify(items));
+    // Cache only the first page — later pages are fetched on demand.
+    if (posts) localStorage.setItem(STORAGE_KEYS.LIVE_POSTS, JSON.stringify(posts.slice(0, DEFAULT_PAGE_SIZE)));
+    if (jobs) localStorage.setItem(STORAGE_KEYS.LIVE_JOBS, JSON.stringify(jobs.slice(0, DEFAULT_PAGE_SIZE)));
+    if (items) localStorage.setItem(STORAGE_KEYS.LIVE_MARKETPLACE, JSON.stringify(items.slice(0, DEFAULT_PAGE_SIZE)));
     notifyStoreChange();
   },
 

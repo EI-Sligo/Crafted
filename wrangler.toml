@@ -1,0 +1,15 @@
+# Cloudflare Pages configuration for Crafted.
+# Secrets are set in the Cloudflare dashboard / `wrangler pages secret put`,
+# never committed here. See docs/INFRASTRUCTURE.md.
+name = "crafted"
+compatibility_date = "2026-01-01"
+pages_build_output_dir = "dist"
+
+# User media (images/video). Create bucket: wrangler r2 bucket create crafted-media
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "crafted-media"
+
+[vars]
+# Public base URL for R2 media, e.g. https://media.crafted.ie (no trailing slash)
+MEDIA_PUBLIC_BASE_URL = ""
