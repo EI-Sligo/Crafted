@@ -201,6 +201,9 @@ const SignupsChart: React.FC<{ data: { date: string; count: number }[] }> = ({ d
   );
 };
 
+const priceCategory = (id: string): string =>
+  id.startsWith('job_') ? 'Jobs' : id.startsWith('class_') ? 'Classifieds' : ['bus_tier_2','bus_tier_3','apprentice_sponsor','master_contractor','provider_public','provider_private'].includes(id) ? 'Subscriptions' : 'Other';
+
 export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthenticated }) => {
   const { isDark } = useTheme();
   const [tab, setTab] = useState<TabId>('overview');
@@ -228,6 +231,11 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersError, setUsersError] = useState<string | null>(null);
   const [planByUser, setPlanByUser] = useState<Record<string, string>>({});
+  const [openUser, setOpenUser] = useState<string | null>(null);
+  const [priceQuery, setPriceQuery] = useState('');
+  const [openPriceGroups, setOpenPriceGroups] = useState<Record<string, boolean>>({ Subscriptions: true });
+  const [savedWas, setSavedWas] = useState<Record<string, number>>({});
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
 
   // Content
   const [contentType, setContentType] = useState<AdminContentType>('posts');
@@ -266,6 +274,12 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
   const dangerBtn =
     'inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 3000);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   const openConfirm = (state: ConfirmState) => {
     setConfirm(state);
@@ -431,7 +445,8 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
         amount_cents: Math.round(euros * 100),
         active: row.active,
       });
-      setNotice(`Saved ${row.label.trim()} at ${formatMoneyCents(Math.round(euros * 100), row.currency || 'EUR')}.`);
+      setSavedWas((prev) => ({ ...prev, [row.product_id]: row.amount_cents }));
+      setNotice(`Saved ${row.label.trim()} at ${formatMoneyCents(Math.round(euros * 100), row.currency || 'EUR')} (was ${formatMoneyCents(row.amount_cents, row.currency || 'EUR')}).`);
       await loadPrices();
     } catch (err) {
       setPricesError(errMessage(err));
@@ -474,7 +489,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
     }
   };
 
-  const runProviderAction = async (provider: AdminProvider, action: 'verify_provider' | 'reject_provider') => {
+  const runProviderAction = async (provider: AdminProvider, action: 'verify_provider' | 'reject_provider' | 'revoke_verification') => {
     setBusy(`provider:${provider.id}:${action}`);
     setProvidersError(null);
     try {
@@ -482,7 +497,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
       setNotice(
         action === 'verify_provider'
           ? `Verified ${provider.name || provider.email || provider.id}.`
-          : `Rejected ${provider.name || provider.email || provider.id}.`
+          : action === 'revoke_verification' ? `Verification revoked for ${provider.name || provider.email || provider.id}.` : `Rejected ${provider.name || provider.email || provider.id}.`
       );
       await loadProviders();
       setUsers(null);
@@ -650,14 +665,18 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
   };
 
   const contentMeta = (item: AdminContentItem): string[] => {
-    const parts: string[] = [`ID ${String(item.id)}`];
-    for (const key of ['status', 'tier', 'trade', 'category', 'town', 'county', 'provider_name', 'employer_name', 'seller_name', 'user_name']) {
+    const parts: string[] = [];
+    const owner = item.owner_name || item.seller_name || item.employer_name || item.provider_name || item.user_name;
+    if (typeof owner === 'string' && owner.trim()) parts.push(`By ${owner}`);
+    if (typeof item.status === 'string' && item.status.trim()) parts.push(`Status: ${humanize(item.status)}`);
+    if (typeof item.created_at === 'string') parts.push(formatDate(item.created_at));
+    for (const key of ['tier', 'trade', 'category', 'town', 'county', 'provider_name', 'employer_name', 'seller_name', 'user_name']) {
       const v = item[key];
       if (typeof v === 'string' && v.trim()) parts.push(v);
     }
     if (item.is_boosted === true) parts.push('Boosted');
-    if (typeof item.created_at === 'string') parts.push(formatDate(item.created_at));
-    return parts;
+    parts.push(`ID ${String(item.id)}`);
+    return [...new Set(parts)];
   };
 
   return shell(
@@ -673,14 +692,14 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
         </div>
       )}
 
-      <nav aria-label="Admin sections" className={`flex gap-1.5 p-1.5 rounded-2xl border overflow-x-auto ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
+      <nav aria-label="Admin sections" className={`grid grid-cols-4 sm:grid-cols-7 gap-1.5 p-1.5 rounded-2xl border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
         {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
             aria-current={tab === t.id ? 'page' : undefined}
-            className={`flex min-h-[44px] items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer shrink-0 ${
+            className={`flex min-h-[44px] flex-col sm:flex-row items-center justify-center gap-1 px-1 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-bold text-center transition cursor-pointer ${
               tab === t.id
                 ? 'bg-amber-500 text-slate-950 shadow-sm'
                 : isDark
@@ -728,32 +747,26 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
               </div>
 
               <div className={card}>
-                <h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-3">Revenue by product</h3>
+                <h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-1">Revenue by product</h3>
+                <p className={`text-[11px] mb-3 ${muted}`}>Approximate: paid entitlements × current price. Includes Stripe test-mode payments while in test mode; not a Stripe ledger.</p>
                 {(overview.revenueByProduct || []).length === 0 ? (
                   <p className={`text-xs ${muted}`}>No revenue recorded yet.</p>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[520px] text-sm">
-                      <thead>
-                        <tr className={`text-left text-[11px] uppercase tracking-wider ${muted}`}>
-                          <th className="py-2 pr-3">Product</th>
-                          <th className="py-2 pr-3">Product ID</th>
-                          <th className="py-2 pr-3 text-right">Sales</th>
-                          <th className="py-2 text-right">Revenue</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {overview.revenueByProduct.map((r) => (
-                          <tr key={r.productId} className={`border-t ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
-                            <td className="py-2.5 pr-3 font-semibold">{r.label}</td>
-                            <td className={`py-2.5 pr-3 font-mono text-xs ${muted}`}>{r.productId}</td>
-                            <td className="py-2.5 pr-3 text-right font-mono">{r.count}</td>
-                            <td className="py-2.5 text-right font-mono font-bold">{formatMoneyCents(r.amountCents)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <ul className="space-y-2">
+                    {overview.revenueByProduct.map((r) => (
+                      <li key={r.productId} className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 ${isDark ? 'border-slate-800 bg-slate-800/40' : 'border-slate-200 bg-slate-50'}`}>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm break-words">{r.label}</div>
+                          <div className={`text-[11px] ${muted}`}>{r.count} sale{r.count === 1 ? '' : 's'}</div>
+                        </div>
+                        <div className="font-mono font-black shrink-0">{formatMoneyCents(r.amountCents)}</div>
+                      </li>
+                    ))}
+                    <li className="flex items-center justify-between gap-3 px-3 py-1 font-black text-sm">
+                      <span>Total (approx.)</span>
+                      <span className="font-mono">{formatMoneyCents(overview.revenueByProduct.reduce((a, r) => a + r.amountCents, 0))}</span>
+                    </li>
+                  </ul>
                 )}
               </div>
             </>
@@ -775,20 +788,30 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             </button>
           </div>
           {pricesError && errorBox(pricesError, () => void loadPrices())}
+          <input value={priceQuery} onChange={(e) => setPriceQuery(e.target.value)} placeholder="Search prices…" aria-label="Search prices" className={input} />
           {pricesLoading && priceRows === null ? (
             loadingBox('Loading prices…')
           ) : priceRows && priceRows.length === 0 ? (
             <div className={card}><p className={`text-sm ${muted}`}>No priced products found.</p></div>
           ) : (
             <div className="space-y-3">
-              {(priceRows || []).map((row, index) => (
+              {['Subscriptions','Jobs','Classifieds','Other'].map((group) => {
+                const rows = (priceRows || []).filter((r) => priceCategory(r.product_id) === group && (!priceQuery.trim() || `${r.label} ${r.product_id}`.toLowerCase().includes(priceQuery.trim().toLowerCase())));
+                if (rows.length === 0) return null;
+                const open = priceQuery.trim() ? true : openPriceGroups[group] === true;
+                return (
+                  <div key={group} className="space-y-3">
+                    <button type="button" aria-expanded={open} onClick={() => setOpenPriceGroups((prev) => ({ ...prev, [group]: !open }))} className={btn + ' w-full justify-between'}>
+                      <span>{group} ({rows.length})</span><span>{open ? '▾' : '▸'}</span>
+                    </button>
+                    {open && rows.map((row) => (
                 <div key={row.product_id} className={card}>
                   <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
-                    <span className="font-mono text-xs font-bold text-amber-500">{row.product_id}</span>
+                    <span className="font-mono text-xs font-bold text-amber-500">{row.label}</span>
                     <span className={`text-[11px] ${muted}`}>
                       {row.currency || 'EUR'}
                       {row.interval ? ` · per ${row.interval}` : ' · one-off'}
-                      {row.vat_inclusive ? ' · VAT inclusive' : ' · VAT exclusive'}
+                      {row.vat_inclusive ? ' · VAT inclusive' : ' · VAT exclusive'}{savedWas[row.product_id] !== undefined && savedWas[row.product_id] !== row.amount_cents ? ` · was ${formatMoneyCents(savedWas[row.product_id], row.currency || 'EUR')}` : ''}
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-[1fr_160px_auto_auto] gap-3 items-end">
@@ -797,9 +820,9 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       <input
                         value={row.label}
                         onChange={(e) =>
-                          setPriceRows((rows) => (rows || []).map((r, i) => (i === index ? { ...r, label: e.target.value } : r)))
+                          setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, label: e.target.value } : r)))
                         }
-                        className={input}
+                        className={`${input} min-h-[52px] text-base`}
                       />
                     </label>
                     <label className="block">
@@ -808,9 +831,9 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                         value={row.amountEuros}
                         inputMode="decimal"
                         onChange={(e) =>
-                          setPriceRows((rows) => (rows || []).map((r, i) => (i === index ? { ...r, amountEuros: e.target.value } : r)))
+                          setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, amountEuros: e.target.value } : r)))
                         }
-                        className={input}
+                        className={`${input} min-h-[52px] text-base font-bold`}
                       />
                     </label>
                     <button
@@ -819,7 +842,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       aria-checked={row.active}
                       aria-label={`${row.label} active`}
                       onClick={() =>
-                        setPriceRows((rows) => (rows || []).map((r, i) => (i === index ? { ...r, active: !r.active } : r)))
+                        setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, active: !r.active } : r)))
                       }
                       className={
                         row.active
@@ -839,7 +862,10 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     </button>
                   </div>
                 </div>
-              ))}
+                    ))}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -898,6 +924,13 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                           {planLabel(user.provider_plan === 'none' ? null : user.provider_plan)} ({humanize(user.provider_status) || 'n/a'}) · Joined {formatDate(user.created_at)}
                         </div>
                       </div>
+                      <button type="button" aria-expanded={openUser === user.id} onClick={() => setOpenUser(openUser === user.id ? null : user.id)} className={btn}>
+                        {openUser === user.id ? 'Close' : 'Manage'}
+                      </button>
+                    </div>
+                    {openUser === user.id && (
+                    <>
+                    <div className="flex justify-start mt-3">
                       <label className="block shrink-0 max-w-full">
                         <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Plan to grant free</span>
                         <select
@@ -921,7 +954,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     </div>
 
                     <div className="flex flex-wrap gap-2 mt-3">
-                      {user.is_suspended ? (
+                      {!user.is_admin && (user.is_suspended ? (
                         <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'unsuspend').catch(() => undefined)} className={btn}>
                           Unsuspend
                         </button>
@@ -941,31 +974,43 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                         >
                           <Ban className="w-4 h-4" /> Suspend
                         </button>
-                      )}
+                      ))}
                       <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'grant_premium').catch(() => undefined)} className={btn}>
                         <Crown className="w-4 h-4" /> Grant premium
                       </button>
+                      {user.premium_tier && user.premium_tier !== 'none' && (
                       <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'revoke_premium').catch(() => undefined)} className={btn}>
                         Revoke premium
                       </button>
+                      )}
                       <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'grant_business').catch(() => undefined)} className={btn}>
                         Grant business
                       </button>
+                      {user.business_tier && user.business_tier !== 'standard' && (
                       <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'revoke_business').catch(() => undefined)} className={btn}>
                         Revoke business
                       </button>
+                      )}
                       <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'grant_provider').catch(() => undefined)} className={btn}>
                         Grant provider
                       </button>
+                      {user.provider_plan && user.provider_plan !== 'none' && (
                       <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'revoke_provider').catch(() => undefined)} className={btn}>
                         Revoke provider
                       </button>
+                      )}
+                      {user.provider_plan && user.provider_plan !== 'none' && user.provider_status !== 'verified' && (
                       <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'verify_provider').catch(() => undefined)} className={btn}>
                         <BadgeCheck className="w-4 h-4" /> Verify provider
                       </button>
+                      )}
+                      {user.provider_status === 'pending_verification' && (
                       <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'reject_provider').catch(() => undefined)} className={btn}>
                         Reject provider
                       </button>
+                      )}
+                      {!user.is_admin && (
+                      <div className={`w-full border-t pt-3 mt-1 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
                       <button
                         type="button"
                         disabled={userBusy}
@@ -982,7 +1027,11 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       >
                         <Trash2 className="w-4 h-4" /> Delete
                       </button>
+                      </div>
+                      )}
                     </div>
+                    </>
+                    )}
                   </div>
                 );
               })}
@@ -1041,17 +1090,13 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     <button
                       type="button"
                       disabled={busy === `content:${String(item.id)}:remove`}
-                      onClick={() =>
-                        openConfirm({
-                          title: 'Remove this content?',
-                          body: `“${contentTitle(item)}” will be removed permanently.`,
-                          confirmLabel: 'Remove',
-                          action: () => runContentAction(item, 'remove'),
-                        })
-                      }
+                      onClick={() => {
+                        if (confirmRemoveId === String(item.id)) { setConfirmRemoveId(null); void runContentAction(item, 'remove').catch(() => undefined); }
+                        else setConfirmRemoveId(String(item.id));
+                      }}
                       className={dangerBtn}
                     >
-                      <Trash2 className="w-4 h-4" /> Remove
+                      <Trash2 className="w-4 h-4" /> {confirmRemoveId === String(item.id) ? 'Tap again to confirm remove' : 'Remove'}
                     </button>
                   </div>
                 </div>
@@ -1078,39 +1123,33 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             <div className="space-y-3">
               {(providers || []).map((provider) => (
                 <div key={provider.id} className={card}>
-                  <div className="font-black">{provider.name || 'Unnamed provider'}</div>
+                  <div className="font-black flex items-center gap-2 flex-wrap">{provider.name || 'Unnamed provider'}
+                    {provider.provider_status === 'verified' && <span className="bg-emerald-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full">VERIFIED</span>}
+                  </div>
                   <div className={`text-xs mt-0.5 break-all ${muted}`}>{provider.email || 'No email'}</div>
                   <div className={`text-xs mt-1 ${muted}`}>
                     {[provider.trade, provider.town, provider.county].filter(Boolean).join(' · ') || 'No profile details'}
                   </div>
                   <div className={`text-[11px] mt-1 ${muted}`}>
-                    Plan: {provider.provider_plan || '—'} · Status: {provider.provider_status || 'pending'} · Applied{' '}
+                    Plan: {planLabel(provider.provider_plan === 'none' ? null : provider.provider_plan)} · Status: {humanize(provider.provider_status) || 'Pending'} · Applied{' '}
                     {formatDate(provider.created_at)}
                   </div>
                   <div className="flex flex-wrap gap-2 mt-3">
-                    <button
-                      type="button"
-                      disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
-                      onClick={() => void runProviderAction(provider, 'verify_provider')}
-                      className={primaryBtn}
-                    >
+                    {provider.provider_status === 'verified' ? (
+                      <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
+                        onClick={() => openConfirm({ title: 'Revoke verification?', body: `${provider.name || provider.email || provider.id} will lose the verified badge and return to verification pending. Their provider plan stays active.`, confirmLabel: 'Revoke verification', action: () => runProviderAction(provider, 'revoke_verification') })}
+                        className={btn}>Revoke verification</button>
+                    ) : (
+                      <>
+                    <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
+                      onClick={() => void runProviderAction(provider, 'verify_provider')} className={primaryBtn}>
                       <BadgeCheck className="w-4 h-4" /> Approve
                     </button>
-                    <button
-                      type="button"
-                      disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
-                      onClick={() =>
-                        openConfirm({
-                          title: 'Reject this provider?',
-                          body: `${provider.name || provider.email || provider.id} will be rejected as a provider.`,
-                          confirmLabel: 'Reject',
-                          action: () => runProviderAction(provider, 'reject_provider'),
-                        })
-                      }
-                      className={dangerBtn}
-                    >
-                      Reject
-                    </button>
+                    <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
+                      onClick={() => openConfirm({ title: 'Reject this provider?', body: `${provider.name || provider.email || provider.id} will be rejected as a provider.`, confirmLabel: 'Reject', action: () => runProviderAction(provider, 'reject_provider') })}
+                      className={dangerBtn}>Reject</button>
+                      </>
+                    )}
                   </div>
                 </div>
               ))}

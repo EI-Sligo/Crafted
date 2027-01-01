@@ -84,6 +84,7 @@ export type AdminUserAction =
   | 'revoke_provider'
   | 'verify_provider'
   | 'reject_provider'
+  | 'revoke_verification'
   | 'delete';
 
 export type AdminContentType = 'posts' | 'jobs' | 'classifieds' | 'courses' | 'stolen';
