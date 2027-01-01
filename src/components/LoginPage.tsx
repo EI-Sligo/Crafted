@@ -27,10 +27,11 @@ import {
 import { authService } from '../services/authService';
 import { storageService } from '../services/storage';
 import { UserProfile, TradeType, GENERATION_APPRENTICESHIP_SECTORS, GeoLocation } from '../types';
-import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/locations';
+import { IRISH_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
 import { autoDetectLocation } from '../services/locationService';
 import { APP_CONFIG } from '../config/appConfig';
+import { getCountryPack, selectableCountryPacks, formatLocation, type CountryCode } from '../config/countries';
 
 interface LoginPageProps {
   onLoginSuccess: (user: UserProfile) => void;
@@ -54,7 +55,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const regAccountType: 'personal' | 'business' = regUserType === 'employer' ? 'business' : 'personal';
   const [regPhase, setRegPhase] = useState(1);
   const [regBusinessCategory, setRegBusinessCategory] = useState<'contractor_employer' | 'tool_manufacturer' | 'material_supplier'>('contractor_employer');
-  const [regLocation, setRegLocation] = useState<GeoLocation>(GLOBAL_LOCATIONS[0] || IRISH_LOCATIONS[0]);
+  const [regCountry, setRegCountry] = useState<CountryCode>('IE');
+  const regPack = getCountryPack(regCountry);
+  const [regLocation, setRegLocation] = useState<GeoLocation>(IRISH_LOCATIONS[0]);
   const [regExperience, setRegExperience] = useState<number>(0);
   const [detectingRegGps, setDetectingRegGps] = useState(false);
 
@@ -110,6 +113,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       yearsExperience: Number(regExperience),
       userType: regUserType,
       apprenticePhase: regUserType === 'apprentice' ? regPhase : undefined,
+      countryCode: regCountry,
     }, appMode);
 
     onLoginSuccess(newUser);
@@ -369,7 +373,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 <div>
                   <label className="block text-xs font-semibold mb-1">Apprentice Phase</label>
                   <select value={regPhase} onChange={(e) => setRegPhase(Number(e.target.value))} className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>
-                    {[1,2,3,4,5,6,7].map((ph) => <option key={ph} value={ph}>Phase {ph}</option>)}
+                    {regPack.apprenticeStages.map((st) => <option key={st.value} value={st.value}>{st.label}</option>)}
                   </select>
                 </div>
               )}
@@ -381,7 +385,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                     type="tel"
                     inputMode="tel"
                     pattern="[0-9+ ]*"
-                    placeholder="e.g. 087 123 4567"
+                    placeholder={`e.g. ${regPack.phone.example}`}
                     value={regPhone}
                     onChange={(e) => setRegPhone(e.target.value)}
                     className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 font-mono ${
@@ -421,59 +425,33 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 </div>
 
                 <select
+                  aria-label="Country"
+                  value={regCountry}
+                  onChange={(e) => { const c = e.target.value as CountryCode; setRegCountry(c); setRegLocation(getCountryPack(c).locations[0]); }}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 mb-2 ${
+                    isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+                  }`}
+                >
+                  {selectableCountryPacks(import.meta.env as any).map((pack) => (
+                    <option key={pack.code} value={pack.code}>{pack.name}</option>
+                  ))}
+                </select>
+                <select
                   value={`${regLocation.town}|${regLocation.county}`}
                   onChange={(e) => {
                     const [town, county] = e.target.value.split('|');
-                    const found = [...GLOBAL_LOCATIONS, ...IRISH_LOCATIONS].find(
-                      (l) => l.town === town && l.county === county
-                    );
-                    if (found) {
-                      setRegLocation(found);
-                    }
+                    const found = regPack.locations.find((l) => l.town === town && l.county === county);
+                    if (found) setRegLocation(found);
                   }}
                   className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${
                     isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                   }`}
                 >
-                  <optgroup label="📍 Republic of Ireland">
-                    {IRISH_LOCATIONS.map((loc) => (
-                      <option key={`ie-${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
-                        {loc.town}, Co. {loc.county} (Ireland)
-                      </option>
-                    ))}
-                  </optgroup>
-
-                  <optgroup label="🇬🇧 Northern Ireland & United Kingdom">
-                    {GLOBAL_LOCATIONS.filter((l) => l.country === 'Northern Ireland' || l.country === 'United Kingdom').map((loc) => (
-                      <option key={`uk-${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
-                        {loc.town}, {loc.county} ({loc.country})
-                      </option>
-                    ))}
-                  </optgroup>
-
-                  <optgroup label="🇪🇺 Europe">
-                    {GLOBAL_LOCATIONS.filter((l) => ['France', 'Germany', 'Netherlands', 'Spain', 'Italy', 'Poland', 'Sweden'].includes(l.country || '')).map((loc) => (
-                      <option key={`eu-${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
-                        {loc.town}, {loc.county} ({loc.country})
-                      </option>
-                    ))}
-                  </optgroup>
-
-                  <optgroup label="🇺🇸 🇨🇦 United States & Canada">
-                    {GLOBAL_LOCATIONS.filter((l) => l.country === 'United States' || l.country === 'Canada').map((loc) => (
-                      <option key={`na-${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
-                        {loc.town}, {loc.county} ({loc.country})
-                      </option>
-                    ))}
-                  </optgroup>
-
-                  <optgroup label="🇦🇺 🇳🇿 Australia & New Zealand">
-                    {GLOBAL_LOCATIONS.filter((l) => l.country === 'Australia' || l.country === 'New Zealand').map((loc) => (
-                      <option key={`anz-${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
-                        {loc.town}, {loc.county} ({loc.country})
-                      </option>
-                    ))}
-                  </optgroup>
+                  {regPack.locations.map((loc) => (
+                    <option key={`${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
+                      {formatLocation(regPack, loc)} ({regPack.name})
+                    </option>
+                  ))}
                 </select>
 
                 <div className="flex items-center space-x-1.5 text-[11px] text-slate-400 pt-0.5">

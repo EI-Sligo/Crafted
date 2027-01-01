@@ -5,6 +5,8 @@ import { APP_CONFIG } from '../config/appConfig';
 import { compressImageFile } from '../services/storage';
 import { stripeSubscriptionManager } from '../services/stripeSubscriptionManager';
 import { useTheme } from '../context/ThemeContext';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface AdCreatorModalProps {
   isOpen: boolean;
@@ -19,6 +21,7 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
   currentUser,
   onTriggerStripeCheckout,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
   const [selectedTier, setSelectedTier] = useState<PricingTier>(AD_TIERS[0]);
   const [adTitle, setAdTitle] = useState('');
@@ -124,7 +127,7 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
                   <div className="space-y-1">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-xs">{tier.name}</span>
-                      <span className="font-black text-amber-500 text-sm">€{tier.priceEuros.toFixed(2)}</span>
+                      <span className="font-black text-amber-500 text-sm">{formatMoney(pack, tier.priceEuros)}</span>
                     </div>
                     <div className="text-[10px] text-slate-400 font-semibold">{tier.durationText}</div>
                     <ul className="text-[10px] space-y-0.5 pt-1 text-slate-400">
@@ -151,7 +154,7 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
               <label className="block font-semibold mb-1">Headline / Ad Title</label>
               <input
                 type="text"
-                placeholder="e.g. Special Offer: Makita 18V Brushless Combi Kit €299 + VAT at Chadwicks"
+                placeholder="e.g. Special Offer: Makita 18V Brushless Combi Kit {formatMoney(pack, 299)} + VAT at Chadwicks"
                 value={adTitle}
                 onChange={(e) => setAdTitle(e.target.value)}
                 className={`w-full border rounded-xl px-3 py-2.5 text-xs focus:outline-none focus:border-amber-500 ${
@@ -260,7 +263,7 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
               className="bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 disabled:opacity-50 text-slate-950 font-black px-6 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md flex items-center space-x-1.5"
             >
               <DollarSign className="w-4 h-4" />
-              <span>Pay €{selectedTier.priceEuros.toFixed(2)} & Publish Ad</span>
+              <span>Pay {formatMoney(pack, selectedTier.priceEuros)} & Publish Ad</span>
             </button>
           </div>
         </form>

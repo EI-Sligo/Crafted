@@ -2,6 +2,8 @@ import React from 'react';
 import { ShieldCheck, Award, Briefcase, CheckCircle, X, ExternalLink } from 'lucide-react';
 import { UserProfile } from '../types';
 import { useTheme } from '../context/ThemeContext';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface VerifiedBadgeModalProps {
   isOpen: boolean;
@@ -16,6 +18,7 @@ export const VerifiedBadgeModal: React.FC<VerifiedBadgeModalProps> = ({
   user,
   badgeType,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
 
   if (!isOpen) return null;
@@ -37,9 +40,9 @@ export const VerifiedBadgeModal: React.FC<VerifiedBadgeModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-black uppercase tracking-wider">
-                {badgeType === 'safepass' && 'Safe Pass Card Verification'}
+                {badgeType === 'safepass' && '{pack.credentials.site_safety.label} Card Verification'}
                 {badgeType === 'solas' && 'National Apprenticeship Registry'}
-                {badgeType === 'cif' && 'Construction Industry Federation (CIF)'}
+                {badgeType === 'cif' && pack.credentials.industry_body.label}
                 {badgeType === 'master' && 'Verified Master Contractor Pro'}
               </h3>
               <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Official Irish National Registry Check</p>
@@ -62,11 +65,11 @@ export const VerifiedBadgeModal: React.FC<VerifiedBadgeModalProps> = ({
             </div>
             <div className="flex items-center justify-between">
               <span className="text-slate-400">Registered Location:</span>
-              <span className="font-bold">{user.location.town}, Co. {user.location.county}</span>
+              <span className="font-bold">{formatLocation(pack, user.location)}</span>
             </div>
             {badgeType === 'safepass' && (
               <div className="flex items-center justify-between">
-                <span className="text-slate-400">Safe Pass Expiry:</span>
+                <span className="text-slate-400">{pack.credentials.site_safety.shortLabel} Expiry:</span>
                 <span className="font-bold text-emerald-400">{user.safePassExpiry || '2028-05-15'}</span>
               </div>
             )}

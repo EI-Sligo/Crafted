@@ -141,6 +141,7 @@ export const authService = {
               trackSolasLogbook: Boolean(data.user.user_metadata?.trackLogbook ?? true),
               solasId: data.user.user_metadata?.solasId,
               userType: data.user.user_metadata?.userType,
+              countryCode: (data.user.user_metadata?.countryCode as UserProfile['countryCode']) || 'IE',
             };
             // Profile created from registration metadata (e.g. after email
             // confirmation): first-run onboarding still applies.
@@ -226,6 +227,7 @@ export const authService = {
       userType?: UserProfile['userType'];
       apprenticePhase?: number;
       yearsExperience?: number;
+      countryCode?: UserProfile['countryCode'];
     },
     mode?: 'demo' | 'live'
   ): Promise<UserProfile> {
@@ -268,6 +270,7 @@ export const authService = {
       followingUserIds: [],
       followersCount: 0,
       userType: data.userType || (data.accountType === 'business' ? 'employer' : isApprentice ? 'apprentice' : 'tradesperson'),
+      countryCode: data.countryCode || (data.location?.countryCode as UserProfile['countryCode']) || 'IE',
     };
 
     // Live mode: register with Supabase Auth. Errors surface to the caller
@@ -294,6 +297,7 @@ export const authService = {
             isApprentice,
             userType: newUser.userType,
             apprenticePhase: newUser.apprenticePhase,
+            countryCode: newUser.countryCode,
             onboardingPending: true,
             referredBy: getReferralSource(),
           },

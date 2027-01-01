@@ -27,6 +27,8 @@ import {
 import { storageService } from '../services/storage';
 import { useTheme } from '../context/ThemeContext';
 import { JobListing } from '../types';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface CountyTradeDemandMetric {
   county: string;
@@ -172,6 +174,7 @@ export const TradeMarketAnalyticsDashboard: React.FC<TradeMarketAnalyticsDashboa
   onClose,
   onSelectCounty,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
 
   // Selected filters
@@ -251,7 +254,7 @@ export const TradeMarketAnalyticsDashboard: React.FC<TradeMarketAnalyticsDashboa
             <span className="font-mono font-bold text-amber-400">{data.jobDemandCount} listings</span>
 
             <span className="text-slate-400">Benchmark Day Rate:</span>
-            <span className="font-mono font-bold text-emerald-400">€{data.avgDayRate} / day</span>
+            <span className="font-mono font-bold text-emerald-400">{formatMoney(pack, data.avgDayRate, { decimals: 0 })} / day</span>
 
             <span className="text-slate-400">High-Demand Role:</span>
             <span className="font-semibold text-slate-200">{data.dominantRoleType}</span>
@@ -364,7 +367,7 @@ export const TradeMarketAnalyticsDashboard: React.FC<TradeMarketAnalyticsDashboa
             Co. {highestDayRateCounty.county}
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5">
-            <strong>€{highestDayRateCounty.avgDayRate} / day benchmark</strong> • {highestDayRateCounty.highValueTrade}
+            <strong>{formatMoney(pack, highestDayRateCounty.avgDayRate, { decimals: 0 })} / day benchmark</strong> • {highestDayRateCounty.highValueTrade}
           </div>
         </div>
 
@@ -384,7 +387,7 @@ export const TradeMarketAnalyticsDashboard: React.FC<TradeMarketAnalyticsDashboa
             Co. {topSpecialismCounty.county}
           </div>
           <div className="text-[11px] text-slate-400 mt-0.5">
-            <strong>€{topSpecialismCounty.avgDayRate}/day</strong> • {topSpecialismCounty.tradeSpecialism}
+            <strong>{formatMoney(pack, topSpecialismCounty.avgDayRate, { decimals: 0 })}/day</strong> • {topSpecialismCounty.tradeSpecialism}
           </div>
         </div>
       </div>
@@ -434,7 +437,7 @@ export const TradeMarketAnalyticsDashboard: React.FC<TradeMarketAnalyticsDashboa
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs">
               <span className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                Active Job Openings vs Subcontractor Day Rates (€) by County
+                Active Job Openings vs Subcontractor Day Rates ({pack.currency.symbol}) by County
               </span>
               <div className="flex items-center space-x-3 text-[11px]">
                 <span className="flex items-center space-x-1 text-amber-400 font-semibold">
@@ -443,7 +446,7 @@ export const TradeMarketAnalyticsDashboard: React.FC<TradeMarketAnalyticsDashboa
                 </span>
                 <span className="flex items-center space-x-1 text-emerald-400 font-semibold">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
-                  <span>Day Rate (€/day)</span>
+                  <span>Day Rate ({pack.currency.symbol}/day)</span>
                 </span>
               </div>
             </div>
@@ -475,7 +478,7 @@ export const TradeMarketAnalyticsDashboard: React.FC<TradeMarketAnalyticsDashboa
                     stroke="#10b981"
                     fontSize={11}
                     domain={[220, 420]}
-                    tickFormatter={(v) => `€${v}`}
+                    tickFormatter={(v) => `${pack.currency.symbol}${v}`}
                   />
                   <Tooltip content={<CustomTooltip />} />
                   <Bar
@@ -490,7 +493,7 @@ export const TradeMarketAnalyticsDashboard: React.FC<TradeMarketAnalyticsDashboa
                     yAxisId="right"
                     type="monotone"
                     dataKey="avgDayRate"
-                    name="Day Rate (€)"
+                    name={`Day Rate (${pack.currency.symbol})`}
                     stroke="#10b981"
                     strokeWidth={3}
                     dot={{ r: 4, fill: '#10b981' }}
@@ -506,10 +509,10 @@ export const TradeMarketAnalyticsDashboard: React.FC<TradeMarketAnalyticsDashboa
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs">
               <span className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                Subcontractor Benchmark Day Rates (€ / day) across Ireland
+                Subcontractor Benchmark Day Rates ({pack.currency.symbol} / day) {pack.copy.acrossCountry}
               </span>
               <span className="text-[11px] text-emerald-400 font-mono font-bold">
-                Ireland National Average: €325/day
+                Ireland National Average: {formatMoney(pack, 325)}/day
               </span>
             </div>
 
@@ -537,7 +540,7 @@ export const TradeMarketAnalyticsDashboard: React.FC<TradeMarketAnalyticsDashboa
                     stroke="#10b981"
                     fontSize={11}
                     domain={[200, 420]}
-                    tickFormatter={(v) => `€${v}`}
+                    tickFormatter={(v) => `${pack.currency.symbol}${v}`}
                   />
                   <Tooltip content={<CustomTooltip />} />
                   <Area
@@ -653,7 +656,7 @@ export const TradeMarketAnalyticsDashboard: React.FC<TradeMarketAnalyticsDashboa
                     </span>
                   </td>
                   <td className="py-2.5 px-3 font-mono text-emerald-500 font-semibold">
-                    €{item.avgDayRate}/day
+                    {formatMoney(pack, item.avgDayRate, { decimals: 0 })}/day
                   </td>
                   <td className="py-2.5 px-3 font-medium text-slate-200">
                     {item.dominantRoleType}

@@ -36,6 +36,8 @@ import { IRISH_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
 import { EmptyState } from './EmptyState';
 import { TradeMarketAnalyticsDashboard } from './TradeMarketAnalyticsDashboard';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface JobsTabProps {
   currentUser: UserProfile;
@@ -84,6 +86,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   onOpenUserProfile,
   onTriggerStripeCheckout,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
   const [jobs, setJobs] = useState<JobListing[]>(storageService.getJobs());
   const [selectedType, setSelectedType] = useState<'All' | JobType>('All');
@@ -202,12 +205,12 @@ export const JobsTab: React.FC<JobsTabProps> = ({
         location: chosenLoc,
         rateText:
           formRateType === 'hourly'
-            ? `€${formRateAmount.toFixed(2)} / hr`
+            ? `${formatMoney(pack, formRateAmount)} / hr`
             : formRateType === 'daily'
-            ? `€${formRateAmount.toFixed(2)} / day`
+            ? `${formatMoney(pack, formRateAmount)} / day`
             : formRateType === 'piece-rate'
             ? 'Agreed Piece Work Rate'
-            : `€${formRateAmount.toLocaleString()} / year`,
+            : `${formatMoney(pack, formRateAmount, { decimals: 0 })} / year`,
         rateType: formRateType,
         rateAmount: formRateAmount,
         duration: 'Immediate Start',
@@ -251,7 +254,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
             Trades & Apprenticeship Jobs
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Advertise for registered apprentices, qualified site crew, or subcontract packages across Ireland.
+            Advertise for registered apprentices, qualified site crew, or subcontract packages {pack.copy.acrossCountry}.
           </p>
 
           <div className="flex flex-wrap items-center gap-2 pt-2">
@@ -272,7 +275,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
               className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-1.5 shadow-lg"
             >
               <Plus className="w-4 h-4" />
-              <span>Post a Job (From €0.99)</span>
+              <span>Post a Job (From {formatMoney(pack, 0.99)})</span>
             </button>
           </div>
         </div>
@@ -316,9 +319,9 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
               }`}
             >
-              <option value="all">📍 All Ireland Radius</option>
+              <option value="all">📍 {pack.copy.nationalRadius}</option>
               <option value={25}>Within 25 km of {currentLocation.town}</option>
-              <option value={50}>Within 50 km of {currentLocation.town}</option>
+              <option value={50}>Within {formatDistance(pack, 50)} of {currentLocation.town}</option>
               <option value={100}>Within 100 km of {currentLocation.town}</option>
             </select>
           </div>
@@ -485,13 +488,13 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   {job.hasSafePassRequired && (
                     <span className="text-[10px] bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold flex items-center space-x-1">
                       <ShieldCheck className="w-3 h-3" />
-                      <span>Safe Pass Required</span>
+                      <span>{pack.credentials.site_safety.shortLabel} Required</span>
                     </span>
                   )}
                   <span className={`flex items-center space-x-1 text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                     <MapPin className="w-3 h-3 text-amber-500" />
                     <span>
-                      {job.location.town}, Co. {job.location.county} ({distanceKm} km away)
+                      {formatLocation(pack, job.location)} ({formatDistance(pack, distanceKm)} away)
                     </span>
                   </span>
                 </div>
@@ -541,7 +544,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
         )}
       </div>
 
-      {/* Modal: Post New Job (Starts at €0.99) */}
+      {/* Modal: Post New Job (Starts at {formatMoney(pack, 0.99)}) */}
       {showPostJobModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4">
           <div
@@ -644,7 +647,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">
-                    Rate Amount (€)
+                    Rate Amount ({pack.currency.symbol})
                   </label>
                   <input
                     type="number"
@@ -669,8 +672,8 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                       isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
                     }`}
                   >
-                    <option value="hourly">Per Hour (€/hr)</option>
-                    <option value="daily">Per Day (€/day)</option>
+                    <option value="hourly">Per Hour ({pack.currency.symbol}/hr)</option>
+                    <option value="daily">Per Day ({pack.currency.symbol}/day)</option>
                     <option value="piece-rate">Piece Work Rate</option>
                     <option value="salary">Annual Salary</option>
                   </select>
@@ -706,7 +709,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   >
                     {IRISH_LOCATIONS.map((loc) => (
                       <option key={loc.town} value={loc.town}>
-                        {loc.town}, Co. {loc.county}
+                        {formatLocation(pack, loc)}
                       </option>
                     ))}
                   </select>
@@ -738,14 +741,14 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   className="rounded text-amber-500 focus:ring-amber-400"
                 />
                 <label htmlFor="safe-pass-req" className="text-xs cursor-pointer font-medium">
-                  Mandatory Valid Safe Pass required for site access
+                  Mandatory Valid {pack.credentials.site_safety.shortLabel} required for site access
                 </label>
               </div>
 
-              {/* 3-Tier Job Posting Selector Starting at €0.99 */}
+              {/* 3-Tier Job Posting Selector Starting at {formatMoney(pack, 0.99)} */}
               <div>
                 <label className="block text-xs font-bold mb-1.5">
-                  Select Advertising Tier (Starting at €0.99)
+                  Select Advertising Tier (Starting at {formatMoney(pack, 0.99)})
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {JOB_POSTING_TIERS.map((tier) => {
@@ -774,7 +777,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                             )}
                           </div>
                           <div className="text-sm font-black text-amber-500 font-mono mt-1">
-                            €{tier.priceEuros.toFixed(2)}
+                            {formatMoney(pack, tier.priceEuros)}
                           </div>
                           <div className="text-[10px] text-slate-500 mt-0.5">{tier.durationText}</div>
                         </div>
@@ -803,7 +806,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   disabled={!formTitle.trim() || !formDesc.trim()}
                   className="bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold px-5 py-2 rounded-xl text-xs transition cursor-pointer shadow-md"
                 >
-                  Publish & Pay €
+                  Publish & Pay {pack.currency.symbol}
                   {(
                     JOB_POSTING_TIERS.find((t) => t.id.includes(selectedTier)) || JOB_POSTING_TIERS[0]
                   ).priceEuros.toFixed(2)}

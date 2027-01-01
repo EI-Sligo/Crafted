@@ -3,6 +3,8 @@ import { X, FileText, Award, Plus, Trash2, CheckCircle2, ShieldCheck, Sparkles }
 import { UserProfile } from '../types';
 import { storageService } from '../services/storage';
 import { useTheme } from '../context/ThemeContext';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface EditProfileModalProps {
   isOpen: boolean;
@@ -17,6 +19,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   user,
   onSave,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
 
   const [name, setName] = useState(user.name);
@@ -33,7 +36,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
 
   // Certifications list
   const [certifications, setCertifications] = useState<string[]>(
-    user.certifications || ['Safe Pass', 'Manual Handling', 'Abrasive Wheels', 'MEWP IPAF']
+    user.certifications || pack.defaultCertifications
   );
   const [newCert, setNewCert] = useState('');
 
@@ -214,7 +217,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
           <div className={`p-3 rounded-2xl border space-y-2.5 ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
             <label className="block text-xs font-bold flex items-center space-x-1.5">
               <Award className="w-4 h-4 text-amber-500" />
-              <span>Certifications & Site Tickets (Safe Pass, Manual Handling, IPAF, RECI, etc.)</span>
+              <span>Certifications & Site Tickets ({pack.credentials.site_safety.shortLabel}, Manual Handling, IPAF, {pack.credentials.electrical_registration.shortLabel}, etc.)</span>
             </label>
 
             <div className="flex items-center space-x-2">

@@ -25,6 +25,8 @@ import { useTheme } from '../context/ThemeContext';
 import { EmptyState } from './EmptyState';
 import { IRISH_LOCATIONS } from '../data/locations';
 import { LocationAutocomplete } from './LocationAutocomplete';
+import { useCountryPack } from '../context/CountryContext';
+import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 
 interface CoursesTabProps {
   currentUser: UserProfile;
@@ -50,6 +52,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   onOpenUserProfile,
   onTriggerStripeCheckout,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
   const [courses, setCourses] = useState<CourseListing[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
@@ -63,7 +66,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   const [formCategory, setFormCategory] = useState<CourseListing['category']>('Up-skilling & Certification');
   const [formDesc, setFormDesc] = useState('');
   const [formDuration, setFormDuration] = useState('2 Days');
-  const [formCostText, setFormCostText] = useState('€250');
+  const [formCostText, setFormCostText] = useState(() => formatMoney(pack, 250, { decimals: 0 }));
   const [formCostAmount, setFormCostAmount] = useState<number>(250);
   const [formIsFree, setFormIsFree] = useState<boolean>(false);
   const [formLocation, setFormLocation] = useState<GeoLocation>(currentLocation);
@@ -308,7 +311,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                     </div>
                     <div className="flex items-center space-x-1.5">
                       <MapPin className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span className="truncate">{course.location.town}, Co. {course.location.county}</span>
+                      <span className="truncate">{formatLocation(pack, course.location)}</span>
                     </div>
                     <div className="flex items-center space-x-1.5 col-span-2">
                       <Calendar className="w-3.5 h-3.5 text-amber-500 shrink-0" />
@@ -415,7 +418,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                     className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500"
                   />
                   <label htmlFor="course-free-toggle" className="font-bold cursor-pointer">
-                    Free / State Funded (SOLAS)
+                    {pack.copy.trainingAuthorityFunded}
                   </label>
                 </div>
 
@@ -424,7 +427,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                     <label className="block font-bold mb-1">Cost Text & Fee</label>
                     <input
                       type="text"
-                      placeholder="e.g. €350"
+                      placeholder={`e.g. ${formatMoney(pack, 350, { decimals: 0 })}`}
                       value={formCostText}
                       onChange={(e) => setFormCostText(e.target.value)}
                       className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
@@ -543,7 +546,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-400">Location:</span>
-                  <span className="font-bold">{selectedCourseDetail.location.town}, Co. {selectedCourseDetail.location.county}</span>
+                  <span className="font-bold">{formatLocation(pack, selectedCourseDetail.location)}</span>
                 </div>
               </div>
 
