@@ -3,6 +3,8 @@ import App from './App.tsx';
 import { ThemeProvider } from './context/ThemeContext.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
+import { registerServiceWorker } from './services/pwa.ts';
+import { initNativeShell } from './services/native.ts';
 
 createRoot(document.getElementById('root')!).render(
   <ErrorBoundary>
@@ -11,3 +13,6 @@ createRoot(document.getElementById('root')!).render(
     </ThemeProvider>
   </ErrorBoundary>
 );
+
+registerServiceWorker();
+void initNativeShell(true);

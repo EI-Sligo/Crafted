@@ -9,6 +9,7 @@ import { GeoLocation, UserProfile } from './types';
 import { useTheme } from './context/ThemeContext';
 import { autoDetectLocation } from './services/locationService';
 import { APP_CONFIG } from './config/appConfig';
+import { initPushNotifications } from './services/pushNotifications';
 
 // Lazy-loaded major tab components for effective bundle splitting & faster load times
 const FeedTab = lazy(() => import('./components/FeedTab').then((m) => ({ default: m.FeedTab })));
@@ -121,10 +122,13 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Automatic Multi-Tier Location Detection on initial mount
+  // Automatic location detection only after the user has opted in
+  // (previously chose auto-detect). Never prompt for GPS/IP location
+  // unprompted on first launch — consent first, especially on native
+  // where the OS permission dialog would appear without context.
   useEffect(() => {
     const prefs = storageService.getLocationPrefs();
-    if (!prefs || prefs.isAuto) {
+    if (prefs?.isAuto) {
       setGpsLoading(true);
       autoDetectLocation({ gpsTimeoutMs: 4000 })
         .then((result) => {
@@ -145,6 +149,20 @@ export default function App() {
         });
     }
   }, []);
+
+  // Push notifications (native): stolen-gear alerts open the radar,
+  // message notifications jump to Messages. No-op on web.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void initPushNotifications((payload) => {
+      if (payload.type === 'stolen') {
+        setIsReportingStolen(false);
+        setIsStolenModalOpen(true);
+      } else if (payload.type === 'message') {
+        setActiveTab('messages');
+      }
+    });
+  }, [isAuthenticated]);
 
   const handleDetectGpsLocation = async () => {
     setGpsLoading(true);
@@ -292,7 +310,7 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col font-sans selection:bg-amber-500 selection:text-slate-950 transition-colors pb-20 ${
+      className={`min-h-screen flex flex-col font-sans selection:bg-amber-500 selection:text-slate-950 transition-colors pb-[calc(5rem+env(safe-area-inset-bottom))] ${
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
       }`}
     >

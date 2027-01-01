@@ -207,7 +207,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header
-      className={`sticky top-0 z-40 select-none transition-colors w-full ${
+      className={`sticky top-0 z-40 select-none transition-colors w-full pt-safe ${
         isDark
           ? 'bg-slate-900 text-white border-b border-slate-800 shadow-md'
           : 'bg-white text-slate-900 border-b border-slate-200 shadow-sm'
