@@ -85,13 +85,13 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-md flex items-stretch sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Create advertisement">
       <div
-        className={`border rounded-3xl max-w-2xl w-full p-6 shadow-2xl relative my-8 max-h-[90vh] flex flex-col ${
+        className={`border-0 sm:border rounded-none sm:rounded-3xl max-w-2xl w-full shadow-2xl relative h-[100dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col overflow-hidden ${
           isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
         }`}
       >
-        <div className="flex items-center justify-between pb-4 border-b border-slate-700/40 mb-4">
+        <div className={`sticky top-0 z-10 shrink-0 flex items-center justify-between gap-3 px-5 pb-4 pt-[max(1.25rem,env(safe-area-inset-top))] border-b border-slate-700/40 ${isDark ? 'bg-slate-900' : 'bg-white'}`}>
           <div className="flex items-center space-x-2">
             <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-500 flex items-center justify-center">
               <Sparkles className="w-5 h-5" />
@@ -103,12 +103,12 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white p-1 cursor-pointer">
+          <button onClick={onClose} aria-label="Close ad creator" className="shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-white cursor-pointer">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto space-y-4 pr-1 text-xs">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 px-5 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-xs">
           {/* Tier Selection */}
           <div className="space-y-2">
             <label className="block font-bold uppercase tracking-wider text-[11px] text-amber-500">

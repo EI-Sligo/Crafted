@@ -54,6 +54,7 @@ import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatu
 import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
 import { PROVIDER_PLANS, hasActiveProviderPlan, isPublicProviderCategory, providerPlanForCategory } from '../utils/providerPricing';
 import { fetchPricingEuros, priceEuros } from '../services/pricingService';
+import { fetchFoundingOffer, foundingBannerText, type FoundingOffer } from '../utils/offers';
 
 interface ProfileTabProps {
   currentUser: UserProfile;
@@ -89,8 +90,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   }, [currentUser]);
 
   const [pricing, setPricing] = useState<Map<string, number>>(new Map());
-  const [founding, setFounding] = useState<any>(null);
-  useEffect(() => { fetch('/api/offers').then(r => r.json()).then(d => setFounding(d.founding)).catch(() => {}); }, []);
+  const [founding, setFounding] = useState<FoundingOffer | null>(null);
+  useEffect(() => { fetchFoundingOffer().then(setFounding); }, []);
   // Refresh plan fields from the server on open (and when Tiers/settings
   // opens): local cache can be stale after Stripe webhook grants, which
   // showed the wrong current plan/price.
@@ -1336,9 +1337,9 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               </p>
             </div>
 
-{founding?.enabled && founding.left > 0 && (
+{foundingBannerText(founding) && (
               <div className="rounded-xl p-4 border border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-sm font-black">
-                Founding member offer — {founding.percent}% off Employer Pro, Manufacturer Showcase and provider plans for {founding.months} months. {founding.left} of {founding.places} places left, applied automatically at checkout.
+                {foundingBannerText(founding)} Applies to Employer Pro, Manufacturer Showcase and provider plans.
               </div>
             )}
             {/* Current plan — same for every account type */}

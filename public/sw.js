@@ -4,7 +4,7 @@
    - /api/* and cross-origin (Supabase/Stripe/etc.): network-only, never cached
    - Same-origin static assets: cache-first with runtime caching
    Bump CACHE_VERSION when the caching behaviour changes. */
-const CACHE_VERSION = 'crafted-v1';
+const CACHE_VERSION = 'crafted-v2';
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 const scope = self.registration.scope;

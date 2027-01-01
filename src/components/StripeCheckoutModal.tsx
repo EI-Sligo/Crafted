@@ -7,6 +7,7 @@ import { useTheme } from '../context/ThemeContext';
 import { APP_CONFIG } from '../config/appConfig';
 import { useCountryPack } from '../context/CountryContext';
 import { formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { fetchFoundingOffer, foundingBannerText, type FoundingOffer } from '../utils/offers';
 
 interface StripeCheckoutModalProps {
   isOpen: boolean;
@@ -39,8 +40,8 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [stripeError, setStripeError] = useState<string | null>(null);
   const [promoCode, setPromoCode] = useState('');
-  const [founding, setFounding] = useState<any>(null);
-  useEffect(() => { if (isOpen) fetch('/api/offers').then(r => r.json()).then(d => setFounding(d.founding)).catch(() => {}); }, [isOpen]);
+  const [founding, setFounding] = useState<FoundingOffer | null>(null);
+  useEffect(() => { if (isOpen) fetchFoundingOffer().then(setFounding); }, [isOpen]);
 
   if (!isOpen || !item) return null;
 
@@ -167,7 +168,7 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
 
 {founding?.enabled && ['bus_tier_2','bus_tier_3','provider_public','provider_private'].includes(item.productId || '') && founding.left > 0 && !promoCode && (
               <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-600 dark:text-amber-400 text-xs font-bold">
-                Founding member — {founding.percent}% off for {founding.months} months ({founding.left} of {founding.places} places left). Applied automatically at Stripe.
+                {foundingBannerText(founding)}
               </div>
             )}
             {founding?.freeBoost && item.productId === 'class_tier_2' && (
