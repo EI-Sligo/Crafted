@@ -19,6 +19,8 @@ jurisdiction = "eu"
 VITE_SUPABASE_URL = "https://kzsyvxarfgtycpphtvse.supabase.co"
 VITE_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt6c3l2eGFyZmd0eWNwcGh0dnNlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg4MjgzNzIsImV4cCI6MjExNDQwNDM3Mn0.q652VqU7gfKx2kN3ecijnuxBg3nN8KUBEJGePEzHEAc"
 SUPABASE_URL = "https://kzsyvxarfgtycpphtvse.supabase.co"
+# Server-side copy for Pages Functions (same public anon key).
+SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imt6c3l2eGFyZmd0eWNwcGh0dnNlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg4MjgzNzIsImV4cCI6MjExNDQwNDM3Mn0.q652VqU7gfKx2kN3ecijnuxBg3nN8KUBEJGePEzHEAc"
 APP_ORIGIN = "https://crafted-3k9.pages.dev"
 # Public base URL for R2 media, e.g. https://media.crafted.ie (no trailing slash)
 MEDIA_PUBLIC_BASE_URL = ""
