@@ -34,7 +34,8 @@ import {
   ThumbsUp,
 } from 'lucide-react';
 import { UserProfile, PortfolioProject, WorkHistoryItem, GeoLocation, CustomUserGroup } from '../types';
-import { storageService, compressImageFile } from '../services/storage';
+import { storageService } from '../services/storage';
+import { uploadImageFile } from '../services/mediaUpload';
 import { supabaseService } from '../services/supabaseService';
 import { authService } from '../services/authService';
 import { auditDatabaseIntegrity } from '../utils/calculations';
@@ -153,12 +154,14 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     if (!files || files.length === 0) return;
 
     try {
-      const compressedDataUrl = await compressImageFile(files[0], 600, 0.8);
-      const updatedUser = { ...user, avatar: compressedDataUrl };
+      const uploaded = await uploadImageFile(files[0], { maxDimension: 600, quality: 0.8 });
+      const updatedUser = { ...user, avatar: uploaded.url };
       setUser(updatedUser);
       storageService.updateCurrentUser(updatedUser);
-    } catch (err) {
+      await supabaseService.upsertProfile(updatedUser);
+    } catch (err: any) {
       console.error('Avatar upload failed', err);
+      alert(err?.message || 'Avatar upload failed. Please try again.');
     }
   };
 
@@ -168,10 +171,11 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
     setIsCompressingProjectImg(true);
     try {
-      const compressedDataUrl = await compressImageFile(files[0], 1200, 0.75);
-      setProjectImages([compressedDataUrl]);
-    } catch (err) {
+      const uploaded = await uploadImageFile(files[0]);
+      setProjectImages([uploaded.url]);
+    } catch (err: any) {
       console.error(err);
+      alert(err?.message || 'Photo upload failed. Please try again.');
     } finally {
       setIsCompressingProjectImg(false);
     }
@@ -198,6 +202,10 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     const updatedUser = { ...user, portfolio: updatedPortfolio };
     setUser(updatedUser);
     storageService.updateCurrentUser(updatedUser);
+    void supabaseService.upsertProfile(updatedUser).catch((err) => {
+      console.error('Portfolio sync failed', err);
+      alert('Project saved on this device, but syncing it failed. Please check your connection.');
+    });
 
     setProjectTitle('');
     setProjectDesc('');

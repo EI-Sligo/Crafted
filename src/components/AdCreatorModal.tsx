@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Sparkles, X, Camera, ShieldCheck, CheckCircle, ExternalLink, Tag, DollarSign } from 'lucide-react';
 import { UserProfile, PricingTier, AD_TIERS, TradeType } from '../types';
 import { APP_CONFIG } from '../config/appConfig';
-import { compressImageFile } from '../services/storage';
+import { uploadImageFile } from '../services/mediaUpload';
 import { stripeSubscriptionManager } from '../services/stripeSubscriptionManager';
 import { useTheme } from '../context/ThemeContext';
 import { useCountryPack } from '../context/CountryContext';
@@ -42,10 +42,11 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
     if (!files || files.length === 0) return;
     setIsCompressing(true);
     try {
-      const compressed = await compressImageFile(files[0], 1200, 0.8);
-      setImageUrl(compressed);
-    } catch (err) {
-      console.error('Image compression failed', err);
+      const uploaded = await uploadImageFile(files[0]);
+      setImageUrl(uploaded.url);
+    } catch (err: any) {
+      console.error('Ad image upload failed', err);
+      alert(err?.message || 'Photo upload failed. Please try again.');
     } finally {
       setIsCompressing(false);
     }
