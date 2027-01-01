@@ -44,6 +44,7 @@ import { EditDigitalCvModal } from './EditDigitalCvModal';
 import { ManageCertificationsModal } from './ManageCertificationsModal';
 import { AdCreatorModal } from './AdCreatorModal';
 import { SolasLogbookModal } from './SolasLogbookModal';
+import { AccountDeletionCard } from './AccountDeletionCard';
 
 interface ProfileTabProps {
   currentUser: UserProfile;
@@ -1058,12 +1059,15 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               <button
                 type="button"
                 onClick={onLogout}
-                className="bg-red-600 hover:bg-red-500 text-white font-bold px-4 py-2 rounded-xl text-xs transition cursor-pointer shadow-sm shrink-0"
+                className="bg-red-600 hover:bg-red-500 text-white font-bold px-4 py-2 rounded-xl text-xs transition cursor-pointer shadow-sm shrink-0 min-h-[44px]"
               >
                 Sign Out / Switch Account
               </button>
             </div>
           )}
+
+          {/* PRIVACY / TERMS / ACCOUNT DELETION (store requirement) */}
+          <AccountDeletionCard isDark={isDark} onDeleted={() => onLogout?.()} />
 
           {/* THEME & APPEARANCE SELECTOR: Fulfilling user request for Light Theme */}
           <div

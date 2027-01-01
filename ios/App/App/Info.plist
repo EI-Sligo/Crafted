@@ -64,6 +64,12 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Crafted uses your location to show nearby jobs, tool listings and stolen-gear alerts. You can also pick your town manually.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Crafted uses the camera so you can photograph tools for marketplace listings and stolen-gear alerts.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Crafted accesses your photo library so you can add photos to listings, posts and stolen-gear alerts.</string>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 </dict>

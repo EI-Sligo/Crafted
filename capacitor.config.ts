@@ -21,6 +21,10 @@ const config: CapacitorConfig = {
       splashFullScreen: true,
       splashImmersive: true,
     },
+    PushNotifications: {
+      // Show stolen-gear/message alerts even while the app is foregrounded.
+      presentationOptions: ['badge', 'sound', 'alert'],
+    },
   },
 };
 

@@ -34,7 +34,7 @@ export const TabBar: React.FC<TabBarProps> = ({
         isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-lg'
       }`}
     >
-      <div className="max-w-md mx-auto grid grid-cols-6 h-16">
+      <div className="max-w-md mx-auto grid grid-cols-6 min-h-16">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -42,7 +42,7 @@ export const TabBar: React.FC<TabBarProps> = ({
             <button
               key={tab.id}
               onClick={() => onTabChange(tab.id)}
-              className={`relative flex flex-col items-center justify-center space-y-1 transition-colors cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center space-y-1 transition-colors cursor-pointer min-h-[44px] py-2 ${
                 isActive
                   ? isDark
                     ? 'text-amber-400 font-bold'

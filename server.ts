@@ -36,6 +36,7 @@ const initialServerData = {
   conversations: [] as any[],
   messages: [] as any[],
   comments: {} as Record<string, any[]>,
+  pushTokens: [] as any[],
 };
 
 function loadData() {
@@ -442,6 +443,62 @@ async function startServer() {
     db.stolenAlerts = [alert, ...(db.stolenAlerts || [])];
     saveData(db);
     res.json(alert);
+  });
+
+
+  // --- Push notification device tokens --------------------------------------
+  // The native app registers its APNs/FCM token here after login. Sending
+  // (FCM/APNs) is a separate step once Firebase/APNs credentials exist;
+  // tokens are stored per-user so stolen-gear/message alerts can target
+  // nearby users. Tokens are never returned to other clients.
+  app.post('/api/push/register', requireAuth, (req: AuthedRequest, res) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token.slice(0, 512) : '';
+    const platform = ['ios', 'android', 'web'].includes(req.body?.platform) ? req.body.platform : 'web';
+    if (!token) return res.status(400).json({ error: 'token is required' });
+    db.pushTokens = (db.pushTokens || []).filter((t: any) => t.token !== token);
+    db.pushTokens.push({ token, platform, userId: req.user!.id, updatedAt: new Date().toISOString() });
+    saveData(db);
+    res.json({ success: true });
+  });
+
+  app.delete('/api/push/register', requireAuth, (req: AuthedRequest, res) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token : '';
+    db.pushTokens = (db.pushTokens || []).filter(
+      (t: any) => !(t.token === token && t.userId === req.user!.id)
+    );
+    saveData(db);
+    res.json({ success: true });
+  });
+
+  // --- Account deletion (App Store 5.1.1(v) / Google Play requirement) ------
+  // Deletes the authenticated user's Supabase auth account; the schema's
+  // ON DELETE CASCADE chain removes the profile and owned content (posts,
+  // jobs, listings, messages, logbook, entitlements). Conversations use a
+  // participant_ids array with no FK, so those are cleaned up explicitly,
+  // as are JSON-layer records and push tokens. Stripe subscriptions are NOT
+  // auto-cancelled here — the UI tells users to cancel first; cancelling
+  // server-side can be added once the Stripe customer lookup is wired.
+  app.delete('/api/account', requireAuth, async (req: AuthedRequest, res) => {
+    if (!supabaseAdmin) {
+      return res.status(503).json({ error: 'Account deletion is not configured on the server' });
+    }
+    const userId = req.user!.id;
+    try {
+      await supabaseAdmin.from('conversations').delete().contains('participant_ids', [userId]);
+      const { error } = await supabaseAdmin.auth.admin.deleteUser(userId);
+      if (error) throw error;
+    } catch (err: any) {
+      console.error('[Account] Deletion failed:', err);
+      return res.status(500).json({ error: 'Account deletion failed. Please contact support.' });
+    }
+    // Best-effort cleanup of the legacy JSON data layer.
+    db.posts = (db.posts || []).filter((r: any) => ownerIdOf(r) !== userId);
+    db.jobs = (db.jobs || []).filter((r: any) => ownerIdOf(r) !== userId);
+    db.marketplace = (db.marketplace || []).filter((r: any) => ownerIdOf(r) !== userId);
+    db.stolenAlerts = (db.stolenAlerts || []).filter((r: any) => ownerIdOf(r) !== userId);
+    db.pushTokens = (db.pushTokens || []).filter((t: any) => t.userId !== userId);
+    saveData(db);
+    res.json({ success: true });
   });
 
   // --- Stripe ---------------------------------------------------------------
