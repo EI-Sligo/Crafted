@@ -157,7 +157,7 @@ async function foundingState(env: Env) {
 }
 async function ensureCoupon(env: Env, id: string, params: Record<string,string|number>) {
   try { return await stripeApi(env, `coupons/${id}`, undefined, 'GET'); }
-  catch { return stripeApi(env, 'coupons', { id, ...params }); }
+  catch (e: any) { if (!/No such coupon/i.test(e?.message || '')) throw e; return stripeApi(env, 'coupons', { id, ...params }); }
 }
 const ADMIN_USER_COLS = 'id,name,email,trade,town,county,trade_status,premium_tier,business_tier,is_admin,is_suspended,provider_plan,provider_status,provider_expires_at,is_founding,created_at';
 const ADMIN_USER_COLS_FALLBACK = 'id,name,email,trade,town,county,trade_status,premium_tier,business_tier,created_at';
@@ -791,7 +791,9 @@ export async function onRequest(context: { request: Request; env: Env; params: a
           }
         }
       }
-      const session = await stripeApi(env, 'checkout/sessions', params);
+      let session: any;
+      try { session = await stripeApi(env, 'checkout/sessions', params); }
+      catch (e: any) { return json({ error: `Stripe checkout failed: ${e?.message || 'unknown'}` }, 502); }
       return json({ sessionId: session.id, url: session.url, offerNote });
     }
 
