@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Sparkles, X, Camera, ShieldCheck, CheckCircle, ExternalLink, Tag, DollarSign } from 'lucide-react';
 import { UserProfile, PricingTier, AD_TIERS, TradeType } from '../types';
 import { APP_CONFIG } from '../config/appConfig';
@@ -84,8 +85,10 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-md flex items-stretch sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Create advertisement">
+  // Portal to <body>: a transformed ancestor would otherwise clip the
+  // fixed sheet under the app header on mobile.
+  return createPortal(
+    <div className="fixed inset-0 z-[200] bg-black/80 backdrop-blur-md flex items-stretch sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Create advertisement">
       <div
         className={`border-0 sm:border rounded-none sm:rounded-3xl max-w-2xl w-full shadow-2xl relative h-[100dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col overflow-hidden ${
           isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
@@ -273,5 +276,5 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
         </form>
       </div>
     </div>
-  );
+  , document.body);
 };

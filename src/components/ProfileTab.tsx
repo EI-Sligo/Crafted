@@ -1339,7 +1339,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
 {foundingBannerText(founding) && (
               <div className="rounded-xl p-4 border border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-sm font-black">
-                {foundingBannerText(founding)} Applies to Employer Pro, Manufacturer Showcase and provider plans.
+                {foundingBannerText(founding)}
               </div>
             )}
             {/* Current plan — same for every account type */}
