@@ -6,6 +6,7 @@ import type {
 } from '../types';
 import type { CountryPack } from '../config/countries/types';
 import { credentialById } from '../config/countries';
+import { normalizeTradeStatus } from './tradeStatus';
 
 export const AVAILABILITY_LABELS: Record<AvailabilityStatus, string> = {
   looking_for_work: 'Looking for work',
@@ -79,7 +80,7 @@ export function migrateLegacyCredentials(
 
 /** Fill CV defaults and migrate legacy credential fields; never drops data. */
 export function normalizeProfileCv(profile: UserProfile, pack: CountryPack): UserProfile {
-  return {
+  return normalizeTradeStatus({
     ...profile,
     secondaryTrades: profile.secondaryTrades ?? [],
     availability: profile.availability ?? 'not_specified',
@@ -88,7 +89,8 @@ export function normalizeProfileCv(profile: UserProfile, pack: CountryPack): Use
     credentialRecords: migrateLegacyCredentials(profile, pack),
     portfolio: profile.portfolio ?? [],
     workHistory: profile.workHistory ?? [],
-  };
+    testimonials: profile.testimonials ?? [],
+  });
 }
 
 export interface CvCompleteness {
@@ -103,9 +105,11 @@ export function cvCompleteness(profile: UserProfile, pack: CountryPack): CvCompl
     { done: Boolean(p.headline?.trim()), prompt: 'Add a headline' },
     { done: Boolean(p.bio?.trim()), prompt: 'Write a short bio' },
     { done: Boolean(p.trade), prompt: 'Pick your trade' },
-    { done: (p.yearsExperience ?? 0) > 0 || Boolean(p.isApprentice), prompt: 'Add your experience' },
-    { done: (p.workHistory?.length ?? 0) > 0, prompt: 'Add work history' },
-    { done: (p.credentialRecords?.length ?? 0) > 0, prompt: 'Add qualifications & tickets' },
+    { done: Boolean(p.tradeStatus), prompt: 'Choose your trade status' },
+    { done: (p.yearsExperience ?? 0) > 0 || p.tradeStatus === 'apprentice' || p.tradeStatus === 'employer_business', prompt: 'Add your experience' },
+    { done: (p.workHistory?.length ?? 0) > 0 || p.tradeStatus === 'employer_business', prompt: 'Add work history' },
+    // Credentials are optional add-ons: absence never lowers completeness.
+    { done: Boolean(p.trainedVia?.trim()) || (p.testimonials?.length ?? 0) > 0 || (p.credentialRecords?.length ?? 0) > 0, prompt: 'Add how you trained, a reference, or a ticket' },
     { done: (p.cvSkills?.length ?? 0) > 0 || (p.skills?.length ?? 0) > 0, prompt: 'List your skills' },
     { done: (p.portfolio?.length ?? 0) > 0, prompt: 'Add portfolio photos of your work' },
     { done: p.availability !== 'not_specified', prompt: 'Set your availability' },

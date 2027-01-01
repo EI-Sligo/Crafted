@@ -1,7 +1,9 @@
-import { UserProfile } from '../types';
+import { TradeStatus, UserProfile } from '../types';
+import { tradeStatusOf } from '../utils/tradeStatus';
 import { shareContent } from './native';
 
-export type OnboardingUserType = 'apprentice' | 'tradesperson' | 'employer';
+/** Onboarding asks for inclusive trade status, not just apprentice/tradesperson/employer. */
+export type OnboardingUserType = TradeStatus;
 
 const PENDING_PREFIX = 'crafted_onboarding_pending_v1:';
 const DONE_PREFIX = 'crafted_onboarding_done_v1:';
@@ -51,9 +53,12 @@ export function markOnboardingComplete(userId: string): void {
   safeSet(`${DONE_PREFIX}${userId}`, new Date().toISOString());
 }
 
-export function landingTabForUserType(type?: OnboardingUserType | UserProfile['userType']): 'feed' | 'jobs' | 'courses' {
-  if (type === 'employer') return 'jobs';
-  if (type === 'apprentice') return 'courses';
+export function landingTabForUserType(
+  type?: OnboardingUserType | UserProfile['userType'] | Partial<UserProfile>,
+): 'feed' | 'jobs' | 'courses' {
+  const status = type && typeof type === 'object' ? tradeStatusOf(type) : type;
+  if (status === 'employer' || status === 'employer_business') return 'jobs';
+  if (status === 'apprentice') return 'courses';
   return 'feed';
 }
 

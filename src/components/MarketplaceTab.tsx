@@ -270,13 +270,13 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
         <div className="relative z-10 space-y-3 max-w-2xl">
           <div className="inline-flex items-center space-x-2 bg-amber-500/20 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Verified Gear & Tool Marketplace</span>
+            <span>Gear & Tool Marketplace</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
             Trades Classifieds
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Verified tools, vans, copper, and plant machinery from Irish tradespeople.
+            Tools, vans, copper, and plant machinery from tradespeople.
           </p>
 
           <div className="pt-1">

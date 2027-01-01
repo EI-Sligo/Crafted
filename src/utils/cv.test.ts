@@ -111,6 +111,8 @@ test('normalize fills CV defaults with private contact preferences', () => {
   assert.equal(p.contactPreferences?.showPhone, false);
   assert.equal(p.contactPreferences?.showEmail, false);
   assert.equal(p.contactPreferences?.allowMessages, true);
+  assert.equal(p.tradeStatus, 'self_taught_handyman');
+  assert.deepEqual(p.testimonials, []);
 });
 
 test('CV completeness reports percent and prompts', () => {
@@ -127,7 +129,10 @@ test('CV completeness reports percent and prompts', () => {
       avatar: 'x.jpg',
       availability: 'looking_for_work',
       cvSkills: ['Bathroom fitting'],
-      credentialRecords: [{ credentialId: 'gas_registration' }],
+      tradeStatus: 'experienced_tradesperson',
+      trainedVia: 'Family trade',
+      testimonials: [{ id: 't1', name: 'Sarah K.', context: 'Homeowner', quote: 'Excellent finish.' }],
+      credentialRecords: [], // credentials are optional and never penalised
       workHistory: [{ id: 'w1', role: 'Plumber', company: 'ACME', period: '2020 - Present', location: 'Sligo', summary: '' }],
       portfolio: [{ id: 'p1', title: 'Bathroom', trade: 'Plumbing', completionDate: '2026', description: '', location: 'Sligo', images: ['x.jpg'] }],
     }),

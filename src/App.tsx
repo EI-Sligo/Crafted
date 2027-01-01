@@ -55,7 +55,7 @@ export default function App() {
   const [currentLocation, setCurrentLocation] = useState<GeoLocation>(
     cachedLocationPrefs?.location || currentUser.location || IRISH_LOCATIONS[0]
   );
-  const [activeTab, setActiveTab] = useState<TabType>(() => landingTabForUserType(currentUser.userType));
+  const [activeTab, setActiveTab] = useState<TabType>(() => landingTabForUserType(currentUser));
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => needsOnboarding(currentUser));
   const [unreadCount, setUnreadCount] = useState<number>(storageService.getTotalUnreadMessages());
   const [activeChatConvId, setActiveChatConvId] = useState<string | null>(null);
@@ -233,7 +233,7 @@ export default function App() {
           onLoginSuccess={(user) => {
             setCurrentUser(user);
             setIsAuthenticated(true);
-            setActiveTab(landingTabForUserType(user.userType));
+            setActiveTab(landingTabForUserType(user));
             setShowOnboarding(needsOnboarding(user));
           }}
         />

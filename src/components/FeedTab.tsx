@@ -27,7 +27,7 @@ import {
   Building2,
   UserPlus,
 } from 'lucide-react';
-import { Post, PostComment, TradeType, UserProfile, GeoLocation, GENERATION_APPRENTICESHIP_SECTORS } from '../types';
+import { Post, PostComment, TradeStatus, TradeType, UserProfile, GeoLocation, GENERATION_APPRENTICESHIP_SECTORS } from '../types';
 import { storageService } from '../services/storage';
 import { uploadImageFile, uploadVideoFile } from '../services/mediaUpload';
 import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
@@ -38,7 +38,8 @@ import { useTheme } from '../context/ThemeContext';
 import { EmptyState } from './EmptyState';
 import { IRISH_LOCATIONS } from '../data/locations';
 import { useCountryPack } from '../context/CountryContext';
-import { credentialById, credentialShortLabel, formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { credentialById, credentialShortLabel, formatMoney, formatDistance, formatLocation, tradeStatusLabel, tradeStatusOptions, tradeStatusShortLabel } from '../config/countries';
+import { matchesTradeStatusFilter, tradeStatusOf } from '../utils/tradeStatus';
 import { AVAILABILITY_LABELS, migrateLegacyCredentials } from '../utils/cv';
 import { PickerSheet, PickerField, SelectedChips, tradePickerGroups, flatPickerGroup } from './PickerSheet';
 
@@ -63,7 +64,8 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   const [peopleSearchQuery, setPeopleSearchQuery] = useState('');
   const [peopleSelectedTrade, setPeopleSelectedTrade] = useState('All');
   const [peopleSelectedCounty, setPeopleSelectedCounty] = useState('All');
-  const [peopleSelectedRole, setPeopleSelectedRole] = useState<'all' | 'apprentice' | 'qualified' | 'business'>('all');
+  const [peopleSelectedRole, setPeopleSelectedRole] = useState<'all' | TradeStatus>('all');
+  const [peopleMinExperience, setPeopleMinExperience] = useState<number>(0);
   const [peopleSelectedCredential, setPeopleSelectedCredential] = useState('All');
   const [peopleSelectedAvailability, setPeopleSelectedAvailability] = useState('All');
   const [peopleList, setPeopleList] = useState<UserProfile[]>([]);
@@ -144,13 +146,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
     ) return false;
     if (peopleSelectedAvailability !== 'All' && (p.availability ?? 'not_specified') !== peopleSelectedAvailability) return false;
     if (peopleSelectedCounty !== 'All' && p.location?.county !== peopleSelectedCounty) return false;
-    if (peopleSelectedRole === 'apprentice') {
-      if (p.accountType === 'business' || !p.isApprentice) return false;
-    } else if (peopleSelectedRole === 'qualified') {
-      if (p.accountType === 'business' || p.isApprentice) return false;
-    } else if (peopleSelectedRole === 'business') {
-      if (p.accountType !== 'business') return false;
-    }
+    if (!matchesTradeStatusFilter(p, peopleSelectedRole, peopleMinExperience)) return false;
     return true;
   });
 
@@ -174,9 +170,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newContent, setNewContent] = useState('');
   const [newTradeTag, setNewTradeTag] = useState<TradeType>(currentUser.trade);
-  const [newUserLevel, setNewUserLevel] = useState<string>(
-    currentUser.accountType === 'business' ? 'Employer / Contractor' : 'Qualified Tradesperson'
-  );
+  const [newUserLevel, setNewUserLevel] = useState<string>(tradeStatusLabel(pack, tradeStatusOf(currentUser)));
   const [selectedMediaType, setSelectedMediaType] = useState<'image' | 'video' | 'none'>('none');
   const [mediaUrls, setMediaUrls] = useState<string[]>([]);
   const [videoDuration, setVideoDuration] = useState<number | undefined>(undefined);
@@ -495,7 +489,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             Site Feed & Updates
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Real-time updates, photos, and site notes from qualified tradespeople {pack.copy.acrossCountry}.
+            Real-time updates, photos, and site notes from tradespeople {pack.copy.acrossCountry}.
           </p>
 
           <div className="pt-1">
@@ -713,7 +707,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                         {post.hasSafePass && (
                           <span
                             className="inline-flex items-center space-x-0.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-bold px-1.5 py-0.2 rounded"
-                            title={`${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} Certified & Validated`}
+                            title={`${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} listed by author`}
                           >
                             <ShieldCheck className="w-3 h-3" />
                             <span>{(credentialById(pack, 'site_safety')?.shortLabel ?? '')}</span>
@@ -1125,28 +1119,25 @@ export const FeedTab: React.FC<FeedTabProps> = ({
               </div>
             </div>
 
-            {/* Role Filter Buttons */}
-            <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar pt-1">
-              {[
-                { id: 'all', label: 'All Roles' },
-                { id: 'apprentice', label: 'Apprentices' },
-                { id: 'qualified', label: 'Qualified' },
-                { id: 'business', label: 'Contractors / Co.' },
-              ].map((r) => (
-                <button
-                  key={r.id}
-                  onClick={() => setPeopleSelectedRole(r.id as any)}
-                  className={`min-h-[44px] px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                    peopleSelectedRole === r.id
-                      ? 'bg-amber-500 text-slate-950 font-bold shadow-sm'
-                      : isDark
-                      ? 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'
-                  }`}
-                >
-                  {r.label}
-                </button>
-              ))}
+            {/* Status + experience filters (optional; default shows everyone) */}
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Trade status</label>
+                <select value={peopleSelectedRole} onChange={(e) => setPeopleSelectedRole(e.target.value as 'all' | TradeStatus)} className={`min-h-[44px] w-full text-xs py-2 px-2.5 rounded-xl border focus:outline-none focus:border-amber-500 cursor-pointer ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>
+                  <option value="all">All statuses</option>
+                  {tradeStatusOptions(pack).map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={`block text-[10px] font-bold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Experience</label>
+                <select value={peopleMinExperience} onChange={(e) => setPeopleMinExperience(Number(e.target.value))} className={`min-h-[44px] w-full text-xs py-2 px-2.5 rounded-xl border focus:outline-none focus:border-amber-500 cursor-pointer ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>
+                  <option value={0}>Any experience</option>
+                  <option value={2}>2+ years</option>
+                  <option value={5}>5+ years</option>
+                  <option value={10}>10+ years</option>
+                  <option value={20}>20+ years</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -1183,13 +1174,13 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             <span className={`text-xs font-bold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
               {filteredPeople.length} {filteredPeople.length === 1 ? 'Tradesperson' : 'Tradespeople'} Found
             </span>
-            {(peopleSelectedTrade !== 'All' || peopleSelectedCounty !== 'All' || peopleSelectedRole !== 'all' || peopleSelectedCredential !== 'All' || peopleSelectedAvailability !== 'All' || peopleSearchQuery) && (
+            {(peopleSelectedTrade !== 'All' || peopleSelectedCounty !== 'All' || peopleSelectedRole !== 'all' || peopleMinExperience > 0 || peopleSelectedCredential !== 'All' || peopleSelectedAvailability !== 'All' || peopleSearchQuery) && (
               <button
                 onClick={() => {
                   setPeopleSearchQuery('');
                   setPeopleSelectedTrade('All');
                   setPeopleSelectedCounty('All');
-                  setPeopleSelectedRole('all');
+                  setPeopleSelectedRole('all'); setPeopleMinExperience(0);
                   setPeopleSelectedCredential('All');
                   setPeopleSelectedAvailability('All');
                   fetchPeople('');
@@ -1206,7 +1197,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             <div className={`p-8 text-center rounded-2xl border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
               <div className="animate-spin text-2xl text-amber-500 mb-2">⚡</div>
               <p className={`text-xs font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Searching verified tradespeople {pack.copy.acrossCountry}...
+                Searching tradespeople {pack.copy.acrossCountry}...
               </p>
             </div>
           ) : filteredPeople.length === 0 ? (
@@ -1214,7 +1205,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
               title="No tradespeople found near you yet"
               description="Try your county or trade filters — or be the reason the next person joins: invite site colleagues and your local network starts with your crew."
               secondaryLabel="Show everyone"
-              onSecondary={() => { setPeopleSearchQuery(''); setPeopleSelectedTrade('All'); setPeopleSelectedCounty('All'); setPeopleSelectedRole('all'); setPeopleSelectedCredential('All'); setPeopleSelectedAvailability('All'); }}
+              onSecondary={() => { setPeopleSearchQuery(''); setPeopleSelectedTrade('All'); setPeopleSelectedCounty('All'); setPeopleSelectedRole('all'); setPeopleMinExperience(0); setPeopleSelectedCredential('All'); setPeopleSelectedAvailability('All'); }}
               inviteUser={currentUser}
               inviteContext={`Join me on Crafted — I'm building our ${currentLocation.county} trade network for jobs, tools and stolen-gear alerts.`}
             />
@@ -1261,7 +1252,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                             </span>
                             {person.hasSafePass && (
                               <span
-                                title={`${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} Verified`}
+                                title={`${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} listed`}
                                 className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 shrink-0"
                               >
                                 <ShieldCheck className="w-3 h-3 mr-0.5" />
@@ -1278,6 +1269,9 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                             <div className={`text-xs truncate ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{person.headline}</div>
                           )}
                           <div className="flex flex-wrap gap-1 mt-1">
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                              {tradeStatusShortLabel(pack, tradeStatusOf(person))}
+                            </span>
                             {person.availability && person.availability !== 'not_specified' && (
                               <span className="text-[10px] px-1.5 py-0.5 rounded-md font-bold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
                                 {AVAILABILITY_LABELS[person.availability]}
@@ -1300,10 +1294,10 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                             <span>•</span>
                             <span>
                               {person.yearsExperience > 0
-                                ? `${person.yearsExperience} yrs on site`
-                                : person.isApprentice
+                                ? `${person.yearsExperience} yrs experience`
+                                : tradeStatusOf(person) === 'apprentice'
                                 ? `Apprentice (${person.apprenticePhase || 'Phase 1'})`
-                                : 'New to trade'}
+                                : tradeStatusLabel(pack, tradeStatusOf(person))}
                             </span>
                           </div>
                         </div>
@@ -1381,7 +1375,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             <form onSubmit={handleCreatePost} className="flex-1 overflow-y-auto py-3 space-y-3.5 pr-1 text-xs">
               <div>
                 <label className="block text-xs font-semibold mb-1">
-                  Tag Generation Apprenticeship Discipline
+                  Tag a trade
                 </label>
                 <PickerField
                   ariaLabel="Tag trade discipline"
@@ -1401,7 +1395,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold mb-1">
-                  User Level / Persona
+                  Your trade status
                 </label>
                 <select
                   value={newUserLevel}
@@ -1410,10 +1404,9 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                     isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
                   }`}
                 >
-                  <option value="Apprentice">Apprentice</option>
-                  <option value="Qualified Tradesperson">Qualified Tradesperson</option>
-                  <option value="Employer / Contractor">Employer / Contractor</option>
-                  <option value="Tool / Material Supplier">Tool / Material Supplier</option>
+                  {tradeStatusOptions(pack).map((status) => (
+                    <option key={status.id} value={status.label}>{status.label}</option>
+                  ))}
                 </select>
               </div>
 

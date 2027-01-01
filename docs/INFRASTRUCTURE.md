@@ -24,7 +24,8 @@
    APP_ORIGIN, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY,
    VITE_STRIPE_PUBLISHABLE_KEY. Never commit real values.
 4. Supabase SQL: run SUPABASE_SCHEMA.md §8 (security), §10 (CV), §11
-   (push_tokens, indexes, media bucket). Create Storage bucket `media` (public read).
+   (push_tokens, indexes, media bucket), §12 (inclusive trade status).
+   Create Storage bucket `media` (public read).
 5. Stripe webhook URL updated to the Pages domain (above).
 6. Migrate legacy base64 images:
    `SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... node scripts/migrateBase64Images.mjs`

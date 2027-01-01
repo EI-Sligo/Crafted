@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { X, User } from 'lucide-react';
-import { UserProfile } from '../types';
+import { TradeStatus, UserProfile } from '../types';
+import { useCountryPack } from '../context/CountryContext';
+import { tradeStatusOptions } from '../config/countries';
+import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
 import { storageService } from '../services/storage';
 import { useTheme } from '../context/ThemeContext';
 
@@ -17,6 +20,7 @@ export const EditGeneralProfileModal: React.FC<EditGeneralProfileModalProps> = (
   user,
   onSave,
 }) => {
+  const pack = useCountryPack();
   const { isDark } = useTheme();
   const [name, setName] = useState(user.name);
   const [handle, setHandle] = useState(user.handle);
@@ -24,20 +28,23 @@ export const EditGeneralProfileModal: React.FC<EditGeneralProfileModalProps> = (
   const [phone, setPhone] = useState(user.phone);
   const [email, setEmail] = useState(user.email);
   const [yearsExperience, setYearsExperience] = useState(user.yearsExperience);
+  const [tradeStatus, setTradeStatus] = useState<TradeStatus>(tradeStatusOf(user));
+  const [trainedVia, setTrainedVia] = useState(user.trainedVia || '');
 
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const updated: UserProfile = {
+    const updated: UserProfile = applyTradeStatus({
       ...user,
       name: name.trim(),
       handle: handle.trim(),
       bio: bio.trim(),
       phone: phone.trim(),
       email: email.trim(),
-      yearsExperience: Number(yearsExperience),
-    };
+      yearsExperience: Math.max(0, Number(yearsExperience) || 0),
+      trainedVia: trainedVia.trim() || undefined,
+    }, tradeStatus);
     storageService.updateCurrentUser(updated);
     onSave(updated);
     onClose();
@@ -115,6 +122,16 @@ export const EditGeneralProfileModal: React.FC<EditGeneralProfileModalProps> = (
             </div>
           </div>
 
+          <div>
+            <label className="block text-xs font-semibold mb-1">Trade status</label>
+            <select value={tradeStatus} onChange={(e) => setTradeStatus(e.target.value as TradeStatus)} className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'}`}>
+              {tradeStatusOptions(pack).map((status) => <option key={status.id} value={status.id}>{status.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Trained via (optional)</label>
+            <input type="text" placeholder={pack.trainedViaPlaceholder} value={trainedVia} onChange={(e) => setTrainedVia(e.target.value)} className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'}`} />
+          </div>
           <div>
             <label className="block text-xs font-semibold mb-1">Years on Site / Experience</label>
             <input
