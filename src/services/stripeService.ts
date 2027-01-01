@@ -60,11 +60,12 @@ export const stripeService = {
   async createCheckoutSession(params: {
     productId: string;
     itemId?: string;
-  }): Promise<{ sessionId: string; url: string }> {
+    promoCode?: string;
+  }): Promise<{ sessionId?: string; url?: string; free?: boolean; offerNote?: string }> {
     const res = await fetch('/api/stripe/create-checkout-session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-      body: JSON.stringify({ productId: params.productId, itemId: params.itemId }),
+      body: JSON.stringify({ productId: params.productId, itemId: params.itemId, promoCode: params.promoCode || undefined }),
     });
 
     if (!res.ok) {
@@ -76,13 +77,14 @@ export const stripeService = {
     return res.json();
   },
 
-  async redirectToCheckout(params: { productId: string; itemId?: string }): Promise<void> {
-    const { url } = await this.createCheckoutSession(params);
-    if (url) {
-      window.location.href = url;
-    } else {
-      throw new Error('No checkout URL returned from Stripe');
+  async redirectToCheckout(params: { productId: string; itemId?: string; promoCode?: string }): Promise<{ free?: boolean; offerNote?: string }> {
+    const result = await this.createCheckoutSession(params);
+    if (result.free) return result;
+    if (result.url) {
+      window.location.href = result.url;
+      return result;
     }
+    throw new Error('No checkout URL returned from Stripe');
   },
 
   // No customerId argument: the server looks up the Stripe customer from the

@@ -70,6 +70,7 @@ export interface AdminUser {
   is_suspended: boolean;
   provider_plan: string | null;
   provider_status: string | null;
+  is_founding?: boolean;
   created_at: string | null;
 }
 
@@ -188,7 +189,17 @@ export async function getPublicSettings(): Promise<AdminSettings> {
   }
 }
 
+export interface FoundingState { enabled: boolean; percent: number; months: number; places: number; claimed: number; left: number; freeBoost: boolean; }
+export interface PromoCode { code: string; percent_off: number | null; free_month: boolean; max_uses: number | null; uses: number; expires_at: string | null; active: boolean; }
+
 export const adminService = {
+  getOffers(): Promise<{ founding: FoundingState; promos: PromoCode[] }> { return adminRequest('/api/admin/offers'); },
+  updateOffers(body: Record<string, unknown>): Promise<{ founding: FoundingState }> { return adminRequest('/api/admin/offers', { method: 'PUT', body }); },
+  createPromo(body: Record<string, unknown>): Promise<unknown> { return adminRequest('/api/admin/promos', { method: 'POST', body }); },
+  deactivatePromo(code: string): Promise<unknown> { return adminRequest(`/api/admin/promos?code=${encodeURIComponent(code)}`, { method: 'DELETE' }); },
+  setFounding(userId: string, founding: boolean): Promise<unknown> {
+    return adminRequest(`/api/admin/users/${encodeURIComponent(userId)}/action`, { method: 'POST', body: { action: 'set_founding', founding } });
+  },
   getOverview(): Promise<AdminOverview> {
     return adminRequest<AdminOverview>('/api/admin/overview');
   },

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, CreditCard, Lock, CheckCircle2, ShieldCheck, Sparkles, ExternalLink, Zap, AlertCircle } from 'lucide-react';
 import { storageService } from '../services/storage';
 import { stripeSubscriptionManager } from '../services/stripeSubscriptionManager';
@@ -38,6 +38,9 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
   const [isCompleted, setIsCompleted] = useState(false);
   const [isRedirecting, setIsRedirecting] = useState(false);
   const [stripeError, setStripeError] = useState<string | null>(null);
+  const [promoCode, setPromoCode] = useState('');
+  const [founding, setFounding] = useState<any>(null);
+  useEffect(() => { if (isOpen) fetch('/api/offers').then(r => r.json()).then(d => setFounding(d.founding)).catch(() => {}); }, [isOpen]);
 
   if (!isOpen || !item) return null;
 
@@ -46,7 +49,8 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
     setStripeError(null);
     try {
       if (!item.productId) throw new Error('This item is not available for checkout.');
-      await stripeService.redirectToCheckout({ productId: item.productId, itemId: item.itemId });
+      const result = await stripeService.redirectToCheckout({ productId: item.productId, itemId: item.itemId, promoCode: promoCode.trim() || undefined });
+      if (result.free) { setIsRedirecting(false); onSuccess(); onClose(); }
     } catch (err: any) {
       console.error('[Stripe Checkout Error]', err);
       setIsRedirecting(false);
@@ -161,6 +165,16 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
               </div>
             )}
 
+{founding?.enabled && ['bus_tier_2','bus_tier_3','provider_public','provider_private'].includes(item.productId || '') && founding.left > 0 && !promoCode && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-600 dark:text-amber-400 text-xs font-bold">
+                Founding member — {founding.percent}% off for {founding.months} months ({founding.left} of {founding.places} places left). Applied automatically at Stripe.
+              </div>
+            )}
+            {founding?.freeBoost && item.productId === 'class_tier_2' && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 text-xs font-bold">First boost free offer is on — if you have not used it, this boost is free.</div>
+            )}
+            <input value={promoCode} onChange={e => setPromoCode(e.target.value.toUpperCase())} placeholder="Promo code (optional)" aria-label="Promo code"
+              className={`w-full ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'} border rounded-xl px-3 py-2.5 text-xs font-mono uppercase`} />
             {/* Official Hosted Stripe Checkout Button */}
             <button
               type="button"

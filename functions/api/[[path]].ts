@@ -138,14 +138,28 @@ async function fetchPricing(env: Env): Promise<PricingRow[]> {
   // plans seeded after the table was created) so they stay editable.
   return [...rows, ...fallback.filter(r => !seen.has(r.product_id))];
 }
-const SETTING_DEFAULTS: Record<string, any> = { registration_open: true, maintenance_banner: '' };
+const SETTING_DEFAULTS: Record<string, any> = { registration_open: true, maintenance_banner: '', founding_enabled: true, founding_percent: 50, founding_months: 12, founding_places: 100, free_boost_enabled: false };
 async function fetchSettings(env: Env): Promise<Record<string, any>> {
   const rows = await sbRows(env, 'app_settings?select=key,value');
   const settings = { ...SETTING_DEFAULTS };
   for (const r of rows || []) if (typeof r?.key === 'string') settings[r.key] = r.value;
   return settings;
 }
-const ADMIN_USER_COLS = 'id,name,email,trade,town,county,trade_status,premium_tier,business_tier,is_admin,is_suspended,provider_plan,provider_status,provider_expires_at,created_at';
+
+const FOUNDING_PRODUCTS = ['bus_tier_2','bus_tier_3','provider_public','provider_private'];
+async function foundingState(env: Env) {
+  const s = await fetchSettings(env);
+  const places = Math.max(0, Number(s.founding_places) || 100);
+  const claimed = env.SUPABASE_SERVICE_ROLE_KEY ? await sbCount(env, 'profiles', 'is_founding=eq.true') : 0;
+  return { enabled: s.founding_enabled !== false, percent: Math.min(90, Math.max(1, Number(s.founding_percent) || 50)),
+    months: Math.min(36, Math.max(1, Number(s.founding_months) || 12)), places, claimed, left: Math.max(0, places - claimed),
+    freeBoost: s.free_boost_enabled === true };
+}
+async function ensureCoupon(env: Env, id: string, params: Record<string,string|number>) {
+  try { return await stripeApi(env, `coupons/${id}`, undefined, 'GET'); }
+  catch { return stripeApi(env, 'coupons', { id, ...params }); }
+}
+const ADMIN_USER_COLS = 'id,name,email,trade,town,county,trade_status,premium_tier,business_tier,is_admin,is_suspended,provider_plan,provider_status,provider_expires_at,is_founding,created_at';
 const ADMIN_USER_COLS_FALLBACK = 'id,name,email,trade,town,county,trade_status,premium_tier,business_tier,created_at';
 function normalizeUser(r: any): any {
   return {
@@ -154,7 +168,7 @@ function normalizeUser(r: any): any {
     premium_tier: r.premium_tier ?? null, business_tier: r.business_tier ?? null,
     is_admin: r.is_admin === true, is_suspended: r.is_suspended === true,
     provider_plan: r.provider_plan ?? null, provider_status: r.provider_status ?? null,
-    provider_expires_at: r.provider_expires_at ?? null, created_at: r.created_at ?? null,
+    provider_expires_at: r.provider_expires_at ?? null, is_founding: r.is_founding === true, created_at: r.created_at ?? null,
   };
 }
 async function adminUserRows(env: Env, query: string): Promise<any[]> {
@@ -318,6 +332,11 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
         if (String(target.business_tier || '').startsWith('provider_')) await softPatch({ business_tier: 'standard' }, 'business_tier');
         break;
       }
+      case 'set_founding': {
+        const on = body.founding === true;
+        await mustPatch({ is_founding: on, founding_claimed_at: on ? new Date().toISOString() : null });
+        break;
+      }
       case 'verify_provider':
         await mustPatch({ provider_status: 'verified', is_verified: true });
         break;
@@ -428,6 +447,50 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
     return json({ success: true, settings: await fetchSettings(env) });
   }
 
+
+  if (sub === 'offers' && method === 'GET') {
+    const promos = (await sbRows(env, 'promo_codes?select=*&order=created_at.desc&limit=100')) || [];
+    return json({ founding: await foundingState(env), promos });
+  }
+  if (sub === 'offers' && method === 'PUT') {
+    const body = await readJson(req);
+    const entries: [string, any][] = [
+      ['founding_enabled', body.founding_enabled === true],
+      ['founding_percent', Math.min(90, Math.max(1, Number(body.founding_percent) || 50))],
+      ['founding_months', Math.min(36, Math.max(1, Number(body.founding_months) || 12))],
+      ['founding_places', Math.min(100000, Math.max(0, Number(body.founding_places) || 100))],
+      ['free_boost_enabled', body.free_boost_enabled === true],
+    ];
+    for (const [key, value] of entries) {
+      const rows = await sbRows(env, 'app_settings?on_conflict=key', { method: 'POST', body: JSON.stringify({ key, value, updated_at: new Date().toISOString() }) });
+      if (!rows) return json({ error: 'Could not save offers. Has supabase/founding-offers.sql been run?' }, 500);
+    }
+    await audit(env, user.id, 'offers.update', Object.fromEntries(entries));
+    return json({ success: true, founding: await foundingState(env) });
+  }
+  if (sub === 'promos' && method === 'POST') {
+    const body = await readJson(req);
+    const code = String(body.code || '').trim().toUpperCase().slice(0, 40);
+    if (!/^[A-Z0-9_-]{3,40}$/.test(code)) return json({ error: 'Code must be 3-40 letters/numbers' }, 400);
+    const freeMonth = body.free_month === true;
+    const percent = freeMonth ? 100 : Math.min(100, Math.max(1, Number(body.percent_off) || 0));
+    if (!percent) return json({ error: 'percent_off or free_month required' }, 400);
+    const row = { code, percent_off: percent, free_month: freeMonth,
+      max_uses: Number(body.max_uses) > 0 ? Number(body.max_uses) : null,
+      expires_at: body.expires_at ? new Date(body.expires_at).toISOString() : null, active: true };
+    const rows = await sbRows(env, 'promo_codes?on_conflict=code', { method: 'POST', body: JSON.stringify(row) });
+    if (!rows) return json({ error: 'Could not save promo. Has supabase/founding-offers.sql been run?' }, 500);
+    await audit(env, user.id, 'promo.create', row);
+    return json({ success: true, promo: rows[0] || row });
+  }
+  if (sub === 'promos' && method === 'DELETE') {
+    const code = String(url.searchParams.get('code') || '').toUpperCase();
+    const rows = await sbRows(env, `promo_codes?code=eq.${encodeURIComponent(code)}`, { method: 'PATCH', body: JSON.stringify({ active: false }) });
+    if (!rows?.length) return json({ error: 'Promo not found' }, 404);
+    await audit(env, user.id, 'promo.deactivate', { code });
+    return json({ success: true });
+  }
+
   if (sub === 'audit' && method === 'GET') {
     return json({ entries: (await sbRows(env, 'admin_audit_log?select=id,admin_id,action,detail,created_at&order=created_at.desc&limit=100')) || [] });
   }
@@ -521,6 +584,11 @@ export async function onRequest(context: { request: Request; env: Env; params: a
     // Public app settings (registration gate + maintenance banner). No auth:
     // the app must honour these before/without a session. Defaults apply
     // until supabase/admin-dashboard.sql (§19) has been run.
+    if ((path === 'offers' || path === 'offers/') && req.method === 'GET') {
+      let founding = { enabled: true, percent: 50, months: 12, places: 100, claimed: 0, left: 100, freeBoost: false };
+      try { if (env.SUPABASE_SERVICE_ROLE_KEY) founding = await foundingState(env); } catch { /* defaults */ }
+      return json({ founding });
+    }
     if ((path === 'settings' || path === 'settings/') && req.method === 'GET') {
       // Whitelist only the safe public flags; never return the raw
       // app_settings dict, so future internal keys cannot leak. Fail open
@@ -543,6 +611,19 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       const obj = event.data?.object || {};
       if (event.type === 'checkout.session.completed' && obj.payment_status === 'paid') {
         await applyEntitlement(env, obj.metadata || {}, 'paid', { sessionId: obj.id, subscriptionId: typeof obj.subscription === 'string' ? obj.subscription : undefined, customerId: typeof obj.customer === 'string' ? obj.customer : undefined });
+        // Founding place claimed only on paid webhook, idempotent per user.
+        if (obj.metadata?.founding === '1' && obj.metadata?.userId) {
+          await sb(env, `profiles?id=eq.${obj.metadata.userId}&is_founding=eq.false`, { method: 'PATCH', body: JSON.stringify({ is_founding: true, founding_claimed_at: new Date().toISOString() }) });
+          await audit(env, obj.metadata.userId, 'founding.claim', { product_id: obj.metadata.productId });
+        }
+        if (obj.metadata?.promo && obj.metadata?.userId) {
+          const ins = await sb(env, 'promo_redemptions?on_conflict=session_id', { method: 'POST', headers: { prefer: 'return=representation,resolution=ignore-duplicates' }, body: JSON.stringify({ code: obj.metadata.promo, user_id: obj.metadata.userId, session_id: obj.id }) });
+          const rows: any = ins.ok ? await ins.json().catch(() => []) : [];
+          if (Array.isArray(rows) && rows.length) {
+            const cur = await sbRows(env, `promo_codes?code=eq.${encodeURIComponent(obj.metadata.promo)}&select=uses`);
+            if (cur?.length) await sb(env, `promo_codes?code=eq.${encodeURIComponent(obj.metadata.promo)}`, { method: 'PATCH', body: JSON.stringify({ uses: (cur[0].uses || 0) + 1 }) });
+          }
+        }
       } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
         await applyEntitlement(env, obj.metadata || {}, event.type.endsWith('deleted') ? 'cancelled' : obj.status, { subscriptionId: obj.id, customerId: typeof obj.customer === 'string' ? obj.customer : undefined, periodEnd: typeof obj.current_period_end === 'number' ? obj.current_period_end : undefined });
       } else if (event.type === 'invoice.payment_failed' && typeof obj.subscription === 'string') {
@@ -664,8 +745,54 @@ export async function onRequest(context: { request: Request; env: Env; params: a
         params['line_items[0][price_data][product_data][tax_code]'] = 'txcd_10000000'; // General electronically supplied services — required by Stripe Managed Payments
         if (product.mode === 'subscription') params['line_items[0][price_data][recurring][interval]'] = interval;
       }
+      // Offers: promo code (server-validated) takes precedence; otherwise
+      // founding discount auto-applies to business/provider subscriptions.
+      let offerNote = '';
+      const promoCode = typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase().slice(0, 40) : '';
+      if (promoCode) {
+        const rows = await sbRows(env, `promo_codes?code=eq.${encodeURIComponent(promoCode)}&select=*&limit=1`);
+        const promo = rows?.[0];
+        if (!promo || promo.active === false) return json({ error: 'Promo code not recognised' }, 400);
+        if (promo.expires_at && Date.parse(promo.expires_at) < Date.now()) return json({ error: 'Promo code has expired' }, 400);
+        if (promo.max_uses && (promo.uses || 0) >= promo.max_uses) return json({ error: 'Promo code fully used' }, 400);
+        const pct = promo.free_month ? 100 : Number(promo.percent_off);
+        const coupon = await ensureCoupon(env, `crafted-promo-${promoCode.toLowerCase()}-${pct}`, {
+          percent_off: pct, duration: product.mode === 'subscription' ? 'once' : 'once', name: `Crafted promo ${promoCode}` });
+        params['discounts[0][coupon]'] = coupon.id;
+        params['metadata[promo]'] = promoCode;
+        if (product.mode === 'subscription') params['subscription_data[metadata][promo]'] = promoCode;
+        offerNote = promo.free_month ? 'Promo applied — first month free' : `Promo applied — ${pct}% off`;
+      } else if (FOUNDING_PRODUCTS.includes(productId) && product.mode === 'subscription') {
+        const f = await foundingState(env);
+        const me = await sbRows(env, `profiles?id=eq.${user.id}&select=is_founding`);
+        const already = me?.[0]?.is_founding === true;
+        if (f.enabled && (already || f.left > 0)) {
+          const coupon = await ensureCoupon(env, `crafted-founding-${f.percent}-${f.months}`, {
+            percent_off: f.percent, duration: 'repeating', duration_in_months: f.months, name: `Crafted founding member — ${f.percent}% off for ${f.months} months` });
+          params['discounts[0][coupon]'] = coupon.id;
+          params['metadata[founding]'] = '1';
+          params['subscription_data[metadata][founding]'] = '1';
+          offerNote = `Founding member — ${f.percent}% off for ${f.months} months`;
+        }
+      }
+      // Free first boost offer: no Stripe session, apply directly once.
+      if (productId === 'class_tier_2' && itemId && !promoCode) {
+        const f = await foundingState(env);
+        if (f.freeBoost) {
+          const me = await sbRows(env, `profiles?id=eq.${user.id}&select=free_boost_used_at`);
+          if (me?.length && !me[0].free_boost_used_at) {
+            const until = new Date(Date.now() + 7 * 86400000).toISOString();
+            const rows = await sbRows(env, `marketplace_items?id=eq.${encodeURIComponent(itemId)}&seller_id=eq.${user.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_boosted: true, tier: 'featured', boost_expires_at: until }) });
+            if (rows?.length) {
+              await sb(env, `profiles?id=eq.${user.id}`, { method: 'PATCH', body: JSON.stringify({ free_boost_used_at: new Date().toISOString() }) });
+              await audit(env, user.id, 'offer.free_boost', { item_id: itemId });
+              return json({ free: true, offerNote: 'Free first boost applied — pinned for 7 days' });
+            }
+          }
+        }
+      }
       const session = await stripeApi(env, 'checkout/sessions', params);
-      return json({ sessionId: session.id, url: session.url });
+      return json({ sessionId: session.id, url: session.url, offerNote });
     }
 
     if (path === 'stripe/create-portal-session' && req.method === 'POST') {
