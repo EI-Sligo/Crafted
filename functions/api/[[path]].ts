@@ -769,7 +769,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
         const already = me?.[0]?.is_founding === true;
         if (f.enabled && (already || f.left > 0)) {
           const coupon = await ensureCoupon(env, `crafted-founding-${f.percent}-${f.months}`, {
-            percent_off: f.percent, duration: 'repeating', duration_in_months: f.months, name: `Crafted founding member — ${f.percent}% off for ${f.months} months` });
+            percent_off: f.percent, duration: 'repeating', duration_in_months: f.months, name: `Founding ${f.percent}% off ${f.months}mo` });
           params['discounts[0][coupon]'] = coupon.id;
           params['metadata[founding]'] = '1';
           params['subscription_data[metadata][founding]'] = '1';
