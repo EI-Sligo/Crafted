@@ -63,9 +63,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
   const [selectedAlert, setSelectedAlert] = useState<StolenGearAlert | null>(null);
   const [sightingConfirmedId, setSightingConfirmedId] = useState<string | null>(null);
   const [radiusFilterKm, setRadiusFilterKm] = useState<number | 'all'>(50);
-  const [pushBanner, setPushBanner] = useState<string | null>(
-    `🚨 GEOFENCED PUSH ALERT: Milwaukee M18 Fuel Twin Pack reported stolen within 28km of your active jobsite in ${currentLocation.town}!`
-  );
+  const [pushBanner, setPushBanner] = useState<string | null>(null);
 
   // Broadcast form state
   const [formTitle, setFormTitle] = useState('');

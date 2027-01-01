@@ -318,6 +318,7 @@ export const supabaseMappers = {
       isFeatured: Boolean(row.is_featured),
       createdAt: row.created_at ? new Date(row.created_at).toLocaleDateString() : 'Just now',
       applicationsCount: row.applications_count || 0,
+      status: row.status === 'draft' ? 'draft' : 'active',
     };
   },
 
@@ -341,6 +342,7 @@ export const supabaseMappers = {
       longitude: job.location?.longitude ?? -6.2603,
       tier: job.tier || (job.isFeatured ? 'priority' : 'basic'),
       is_featured: Boolean(job.isFeatured),
+      status: job.status || 'draft',
     };
   },
 
@@ -369,6 +371,7 @@ export const supabaseMappers = {
       tier: row.tier || 'standard',
       isBoosted: Boolean(row.is_boosted),
       isSold: Boolean(row.is_sold),
+      status: row.status === 'draft' ? 'draft' : 'active',
       createdAt: row.created_at ? new Date(row.created_at).toLocaleDateString() : 'Just now',
     };
   },
@@ -388,6 +391,7 @@ export const supabaseMappers = {
       longitude: item.location?.longitude ?? -6.2603,
       tier: item.tier || 'standard',
       is_boosted: Boolean(item.isBoosted),
+      status: item.status || 'draft',
     };
   },
 };
@@ -776,7 +780,7 @@ export const supabaseService = {
       return slicePage(storageService.getJobs(), { limit, offset });
     }
     // required_credential_ids exists only after its migration; retry without.
-    for (const columns of [`${JOB_COLUMNS},required_credential_ids`, JOB_COLUMNS]) {
+    for (const columns of [`${JOB_COLUMNS},required_credential_ids,status`, `${JOB_COLUMNS},status`, JOB_COLUMNS]) {
       try {
         const { data, error } = await supabase
           .from('jobs')
@@ -806,7 +810,7 @@ export const supabaseService = {
   async createJob(jobData: Omit<JobListing, 'id' | 'createdAt' | 'applicationsCount'>): Promise<JobListing> {
     const employerId = await resolveAuthUserId(jobData.employerId);
 
-    const payload = { ...jobData, employerId };
+    const payload = { ...jobData, employerId, status: jobData.status || (isLiveMode() ? 'draft' as const : 'active' as const) };
     const localJob = storageService.createJob(payload);
     if (!isSupabaseConfigured()) return localJob;
 
@@ -817,9 +821,10 @@ export const supabaseService = {
       };
 
       let { data, error } = await supabase.from('jobs').insert(row).select().single();
-      if (error && error.message?.includes('required_credential_ids')) {
+      if (error && (error.message?.includes('required_credential_ids') || error.message?.includes('status'))) {
         const stripped = { ...row };
         delete stripped.required_credential_ids;
+        delete stripped.status;
         ({ data, error } = await supabase.from('jobs').insert(stripped).select().single());
       }
       if (error) {
@@ -872,25 +877,27 @@ export const supabaseService = {
     if (!isSupabaseConfigured()) {
       return slicePage(storageService.getMarketplaceItems(), { limit, offset });
     }
-    try {
-      const { data, error } = await supabase
-        .from('marketplace_items')
-        .select(`
-          ${MARKETPLACE_COLUMNS},
-          profiles:seller_id (name, avatar_url, trade, phone)
-        `)
-        .order('created_at', { ascending: false })
-        .range(offset, offset + limit - 1);
+    for (const columns of [`${MARKETPLACE_COLUMNS},status`, MARKETPLACE_COLUMNS]) {
+      try {
+        const { data, error } = await supabase
+          .from('marketplace_items')
+          .select(`
+            ${columns},
+            profiles:seller_id (name, avatar_url, trade, phone)
+          `)
+          .order('created_at', { ascending: false })
+          .range(offset, offset + limit - 1);
 
-      if (error) throw error;
-      if (data) {
-        return makePage(
-          data.map((r: any) => supabaseMappers.marketplaceItemFromRow(r, r.profiles)),
-          { limit, offset }
-        );
+        if (error) throw error;
+        if (data) {
+          return makePage(
+            data.map((r: any) => supabaseMappers.marketplaceItemFromRow(r, r.profiles)),
+            { limit, offset }
+          );
+        }
+      } catch (err) {
+        if (columns === MARKETPLACE_COLUMNS) console.warn('[Supabase] Failed to fetch marketplace items:', err);
       }
-    } catch (err) {
-      console.warn('[Supabase] Failed to fetch marketplace items:', err);
     }
     return slicePage(storageService.getMarketplaceItems(), { limit, offset });
   },
@@ -903,17 +910,22 @@ export const supabaseService = {
     assertLiveNoDataUrl(itemData.images, 'marketplace images');
     const sellerId = await resolveAuthUserId(itemData.sellerId);
 
-    const payload = { ...itemData, sellerId };
+    const payload = { ...itemData, sellerId, status: itemData.status || (isLiveMode() ? 'draft' as const : 'active' as const) };
     const localItem = storageService.createMarketplaceItem(payload);
     if (!isSupabaseConfigured()) return localItem;
 
     try {
-      const row = {
+      const row: Record<string, any> = {
         ...supabaseMappers.marketplaceItemToRow(payload),
         seller_id: sellerId,
       };
 
-      const { data, error } = await supabase.from('marketplace_items').insert(row).select().single();
+      let { data, error } = await supabase.from('marketplace_items').insert(row).select().single();
+      if (error && error.message?.includes('status')) {
+        const stripped = { ...row };
+        delete stripped.status;
+        ({ data, error } = await supabase.from('marketplace_items').insert(stripped).select().single());
+      }
       if (error) {
         console.warn('[Supabase RLS Note] Classified created locally; Supabase sync skipped:', error.message);
       } else if (data) {

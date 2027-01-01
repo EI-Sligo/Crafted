@@ -17,6 +17,11 @@ export interface AuthSession {
   token: string;
 }
 
+
+function isPlausibleSupabaseToken(token: unknown): boolean {
+  return typeof token === 'string' && token.split('.').length === 3 && token.length > 40;
+}
+
 export const authService = {
   getSession(): AuthSession {
     const isLive = storageService.getAppMode() === 'live';
@@ -24,7 +29,15 @@ export const authService = {
     try {
       const raw = localStorage.getItem(authKey);
       if (raw) {
-        return JSON.parse(raw);
+        const parsed = JSON.parse(raw);
+        // Live mode: only a real Supabase JWT counts. Guest/demo/local
+        // tokens left in storage must never look like a signed-in account.
+        if (isLive && parsed?.isAuthenticated && !isPlausibleSupabaseToken(parsed.token)) {
+          localStorage.removeItem(authKey);
+          localStorage.removeItem('crafted_live_current_user_v2');
+        } else {
+          return parsed;
+        }
       }
     } catch (e) {
       console.error(e);
@@ -53,6 +66,13 @@ export const authService = {
   },
 
   loginAsGuest(): UserProfile {
+    // Guest/preview is a demo-edition feature only. In live it previously
+    // resurrected whatever stale local profile was in storage as a
+    // "signed-in" user with no Supabase account behind it.
+    if (!APP_CONFIG.IS_DEMO) {
+      throw new Error('Guest preview is not available in the live app. Please sign in or register.');
+    }
+    storageService.setAppMode('demo');
     const defaultUser = storageService.getCurrentUser();
     this.setSession({
       isAuthenticated: true,
@@ -347,6 +367,56 @@ export const authService = {
       token: `demo_token_${newUser.id}`,
     });
     return newUser;
+  },
+
+  clearLiveSession(): void {
+    try {
+      localStorage.removeItem(STORAGE_KEY_AUTH_LIVE);
+      localStorage.removeItem('crafted_live_current_user_v2');
+      localStorage.removeItem('crafted_auth_session_v1');
+    } catch (e) {
+      console.error(e);
+    }
+  },
+
+  /**
+   * Live mode source of truth is Supabase, not localStorage. On load we
+   * verify the stored session against the auth server; a deleted user,
+   * revoked session or stale local profile clears local state so the
+   * sign-in screen shows instead of a phantom account.
+   */
+  async validateLiveSession(): Promise<boolean> {
+    if (storageService.getAppMode() !== 'live') return this.getSession().isAuthenticated;
+    if (!isSupabaseConfigured()) {
+      this.clearLiveSession();
+      return false;
+    }
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const session = sessionData?.session;
+      if (!session?.user) {
+        this.clearLiveSession();
+        return false;
+      }
+      const { data: userData, error } = await supabase.auth.getUser();
+      if (error || !userData?.user) {
+        // Network failure is not proof the account is gone; keep the
+        // session and let the next load re-validate.
+        if ((error as any)?.name === 'AuthRetryableFetchError') return true;
+        try { await supabase.auth.signOut(); } catch { /* already invalid */ }
+        this.clearLiveSession();
+        return false;
+      }
+      this.setSession({
+        isAuthenticated: true,
+        userId: userData.user.id,
+        email: userData.user.email || '',
+        token: session.access_token,
+      });
+      return true;
+    } catch {
+      return this.getSession().isAuthenticated;
+    }
   },
 
   async logout(): Promise<void> {

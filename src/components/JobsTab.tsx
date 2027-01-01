@@ -134,6 +134,8 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   };
 
   const filteredJobs = jobs.filter((job) => {
+    // Drafts (unpaid) are owner-only; RLS enforces this server-side too.
+    if (job.status === 'draft' && job.employerId !== currentUser.id) return false;
     // 1. Job Type
     if (selectedType !== 'All' && job.jobType !== selectedType) return false;
 
@@ -481,6 +483,11 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                       <h3 className={`text-sm sm:text-base font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>
                         {job.title}
                       </h3>
+                      {job.status === 'draft' && (
+                        <span className="text-[10px] bg-red-500/15 text-red-500 border border-red-500/40 px-2 py-0.5 rounded-full font-black uppercase">
+                          Draft — payment pending, not public
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -550,6 +557,21 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   </div>
 
                   {isEmployer ? (
+                    <div className="flex items-center space-x-2">
+                    {job.status === 'draft' && (
+                      <button
+                        onClick={() => onTriggerStripeCheckout({
+                          title: `Job Listing (Basic Site Listing) - ${job.title}`,
+                          priceEuros: 0.99,
+                          type: 'job',
+                          productId: 'job_tier_1',
+                          itemId: job.id,
+                        })}
+                        className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-3 py-1.5 rounded-xl text-xs transition cursor-pointer"
+                      >
+                        Complete payment to publish
+                      </button>
+                    )}
                     <button
                       onClick={async () => {
                         await supabaseService.deleteJob(job.id);
@@ -559,6 +581,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                     >
                       Remove Listing
                     </button>
+                    </div>
                   ) : (
                     <button
                       onClick={() => handleApplyClick(job)}

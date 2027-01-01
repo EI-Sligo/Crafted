@@ -12,7 +12,7 @@ import { APP_CONFIG } from './config/appConfig';
 import { initPushNotifications } from './services/pushNotifications';
 import { captureReferralFromUrl, landingTabForUserType, markOnboardingComplete, needsOnboarding } from './services/onboarding';
 import { supabaseService } from './services/supabaseService';
-import { isSupabaseConfigured } from './services/supabaseClient';
+import { isSupabaseConfigured, supabase } from './services/supabaseClient';
 import { CountryProvider } from './context/CountryContext';
 
 // Lazy-loaded major tab components for effective bundle splitting & faster load times
@@ -48,6 +48,10 @@ const TabLoadingFallback: React.FC = () => (
 export default function App() {
   const { isDark } = useTheme();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(authService.getSession().isAuthenticated);
+  // Live mode: don't trust localStorage until Supabase confirms the session.
+  const [authChecking, setAuthChecking] = useState<boolean>(
+    () => storageService.getAppMode() === 'live' && isSupabaseConfigured()
+  );
   const [currentUser, setCurrentUser] = useState<UserProfile>(storageService.getCurrentUser());
 
   // Cached or initial location
@@ -88,6 +92,26 @@ export default function App() {
   const [stripeBannerMsg, setStripeBannerMsg] = useState<string | null>(null);
 
   useEffect(() => { captureReferralFromUrl(); }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (storageService.getAppMode() === 'live' && isSupabaseConfigured()) {
+      authService.validateLiveSession().then((valid) => {
+        if (cancelled) return;
+        setIsAuthenticated(valid);
+        if (valid) setCurrentUser(storageService.getCurrentUser());
+        setAuthChecking(false);
+      });
+      const { data: listener } = supabase.auth.onAuthStateChange((event) => {
+        if (event === 'SIGNED_OUT') {
+          authService.clearLiveSession();
+          setIsAuthenticated(false);
+        }
+      });
+      return () => { cancelled = true; listener.subscription.unsubscribe(); };
+    }
+    setAuthChecking(false);
+  }, []);
 
   // Handle return from Stripe hosted checkout. The return URL grants
   // nothing: entitlements are applied server-side by the signature-verified
@@ -225,6 +249,8 @@ export default function App() {
   };
 
   // If not authenticated, render Login & Registration screen
+  if (authChecking) return <TabLoadingFallback />;
+
   if (!isAuthenticated) {
     return (
       <CountryProvider countryCode={currentUser.countryCode || currentUser.location?.countryCode}>
