@@ -47,6 +47,8 @@ const MARKETPLACE_COLUMNS =
   'id,seller_id,title,category,price_euros,description,condition,images,town,county,latitude,longitude,tier,is_boosted,boost_expires_at,created_at';
 const COURSE_COLUMNS =
   'id,provider_id,provider_name,provider_avatar,provider_type,title,category,description,duration_text,cost_text,cost_amount,town,county,latitude,longitude,start_date,contact_email,contact_phone,is_free,created_at';
+// §16 courses-funding columns; attempted first, retried without pre-migration.
+const COURSE_COLUMNS_V2 = `${COURSE_COLUMNS},funding_type,is_online,enrol_url`;
 const STOLEN_COLUMNS =
   'id,reporter_id,reporter_phone,reporter_trade,item_title,item_description,serial_numbers,distinguishing_marks,theft_location_town,theft_location_county,county,latitude,longitude,date_stolen,images,tier,urgency,status,sightings_count,created_at';
 const MESSAGE_COLUMNS =
@@ -1075,34 +1077,50 @@ export const supabaseService = {
       return slicePage(storageService.getCourses(), { limit, offset });
     }
     try {
-      const { data, error } = await supabase
+      let { data, error }: { data: any[] | null; error: any } = await supabase
         .from('courses')
-        .select(COURSE_COLUMNS)
+        .select(COURSE_COLUMNS_V2)
         .order('created_at', { ascending: false })
         .range(offset, offset + limit - 1);
-
+      if (error) {
+        // Pre-§16 database: retry without funding/online/enrol columns.
+        ({ data, error } = await supabase
+          .from('courses')
+          .select(COURSE_COLUMNS)
+          .order('created_at', { ascending: false })
+          .range(offset, offset + limit - 1));
+      }
       if (error) throw error;
       if (data) {
         const providers = await fetchPublicProfiles(data.map((r: any) => r.provider_id));
-        const courses = data.map((r: any) => ({
-          id: r.id,
-          providerId: r.provider_id,
-          providerName: providers.get(r.provider_id)?.name || r.provider_name || 'Training Provider',
-          providerAvatar: providers.get(r.provider_id)?.avatar_url || r.provider_avatar || '',
-          providerType: r.provider_type || 'Training Provider',
-          title: r.title,
-          category: r.category || 'Up-skilling & Certification',
-          description: r.description || `${r.title} (${r.duration_text || '2 Days'})`,
-          durationText: r.duration_text || '2 Days',
-          costText: r.cost_text || '€250',
-          costAmount: Number(r.cost_amount) || Number(String(r.cost_text || '250').replace(/[^0-9.]/g, '')) || 250,
-          location: locationFromRow(r),
-          startDate: r.start_date || 'Upcoming',
-          contactEmail: r.contact_email || '',
-          contactPhone: r.contact_phone || '',
-          isFree: Boolean(r.is_free),
-          createdAt: r.created_at ? new Date(r.created_at).toLocaleDateString() : 'Just now',
-        }));
+        const courses = data.map((r: any) => {
+          const fundingType = (['free', 'part_funded', 'paid'].includes(r.funding_type)
+            ? r.funding_type
+            : r.is_free ? 'free' : 'paid') as CourseListing['fundingType'];
+          return {
+            id: r.id,
+            providerId: r.provider_id,
+            // Organisation name as listed (SOLAS, ATU, ETB…) wins over poster name.
+            providerName: r.provider_name || providers.get(r.provider_id)?.name || 'Training Provider',
+            providerAvatar: providers.get(r.provider_id)?.avatar_url || r.provider_avatar || '',
+            providerType: r.provider_type || 'Training Provider',
+            title: r.title,
+            category: r.category || 'Up-skilling & Certification',
+            description: r.description || `${r.title} (${r.duration_text || '2 Days'})`,
+            durationText: r.duration_text || '2 Days',
+            costText: r.cost_text || '€250',
+            costAmount: fundingType === 'free' ? 0 : Number(r.cost_amount) || 0,
+            location: locationFromRow(r),
+            startDate: r.start_date || 'Upcoming',
+            applicationUrl: r.enrol_url || undefined,
+            contactEmail: r.contact_email || '',
+            contactPhone: r.contact_phone || '',
+            isFree: fundingType === 'free',
+            fundingType,
+            isOnline: Boolean(r.is_online),
+            createdAt: r.created_at ? new Date(r.created_at).toLocaleDateString() : 'Just now',
+          };
+        });
         return makePage(courses, { limit, offset });
       }
     } catch (err) {
@@ -1117,59 +1135,101 @@ export const supabaseService = {
 
   async createCourse(courseData: Omit<CourseListing, 'id' | 'createdAt'>): Promise<CourseListing> {
     const providerId = await resolveAuthUserId(courseData.providerId);
-
     const payload = { ...courseData, providerId };
     const localCourse = storageService.createCourse(payload);
     if (!isSupabaseConfigured()) return localCourse;
 
-    try {
-      // Aligned strictly with public.courses SQL columns
-      const { data, error } = await supabase
-        .from('courses')
-        .insert({
-          provider_id: providerId,
-          provider_name: payload.providerName || 'Training Provider',
-          provider_avatar: isDataUrl(payload.providerAvatar) ? '' : payload.providerAvatar || '',
-          provider_type: payload.providerType || 'Verified Training Provider',
-          title: payload.title,
-          category: payload.category || 'Up-skilling & Certification',
-          description: payload.description || payload.title,
-          duration_text: payload.durationText || '2 Days',
-          cost_text: payload.costText || '€250',
-          cost_amount: payload.costAmount ?? 250,
-          is_free: Boolean(payload.isFree),
-          town: payload.location?.town || 'Dublin City',
-          county: payload.location?.county || 'Dublin',
-          latitude: payload.location?.latitude ?? 53.3498,
-          longitude: payload.location?.longitude ?? -6.2603,
-          start_date: payload.startDate || new Date().toISOString().split('T')[0],
-          contact_email: payload.contactEmail || '',
-          contact_phone: payload.contactPhone || '',
-        })
-        .select()
-        .single();
-
-      if (error) {
-        console.warn('[Supabase RLS Note] Course created locally; Supabase sync skipped:', error.message);
-      } else if (data) {
-        localCourse.id = data.id;
-      }
-    } catch (err: any) {
-      console.warn('[Supabase] Course created locally; Supabase sync error:', err?.message || err);
+    const fundingType = payload.fundingType ?? (payload.isFree ? 'free' : 'paid');
+    const baseRow = {
+      provider_id: providerId,
+      provider_name: payload.providerName || 'Training Provider',
+      provider_avatar: isDataUrl(payload.providerAvatar) ? '' : payload.providerAvatar || '',
+      provider_type: payload.providerType || 'Training Provider',
+      title: payload.title,
+      category: payload.category || 'Up-skilling & Certification',
+      description: payload.description || payload.title,
+      duration_text: payload.durationText || '2 Days',
+      cost_text: payload.costText || 'Free',
+      cost_amount: fundingType === 'free' ? 0 : payload.costAmount ?? 0,
+      is_free: fundingType === 'free',
+      town: payload.location?.town || 'Dublin City',
+      county: payload.location?.county || 'Dublin',
+      latitude: payload.location?.latitude ?? 53.3498,
+      longitude: payload.location?.longitude ?? -6.2603,
+      start_date: payload.startDate || new Date().toISOString().split('T')[0],
+      contact_email: payload.contactEmail || '',
+      contact_phone: payload.contactPhone || '',
+    };
+    let { data, error }: { data: any; error: any } = await supabase
+      .from('courses')
+      .insert({ ...baseRow, funding_type: fundingType, is_online: Boolean(payload.isOnline), enrol_url: payload.applicationUrl || null })
+      .select('id')
+      .single();
+    if (error) {
+      // Pre-§16 database: retry without the new columns.
+      ({ data, error } = await supabase.from('courses').insert(baseRow).select('id').single());
     }
+    if (error) {
+      storageService.deleteCourse(localCourse.id);
+      throw new Error(error.message || 'Course could not be published.');
+    }
+    if (data) localCourse.id = (data as any).id as string;
     return localCourse;
+  },
+
+  async editCourse(courseId: string, updatedData: Partial<CourseListing>): Promise<void> {
+    // Whitelist editable fields only; owner identity never sent.
+    const editable: Partial<CourseListing> = {};
+    const allowed: (keyof CourseListing)[] = [
+      'providerName', 'providerType', 'title', 'category', 'description', 'durationText',
+      'costText', 'costAmount', 'location', 'startDate', 'applicationUrl',
+      'contactEmail', 'contactPhone', 'isFree', 'fundingType', 'isOnline',
+    ];
+    for (const k of allowed) if (k in updatedData) (editable as any)[k] = updatedData[k];
+
+    if (!isSupabaseConfigured()) {
+      storageService.editCourse(courseId, editable);
+      return;
+    }
+    const row: Record<string, any> = {};
+    if (editable.providerName !== undefined) row.provider_name = editable.providerName;
+    if (editable.providerType !== undefined) row.provider_type = editable.providerType;
+    if (editable.title !== undefined) row.title = editable.title;
+    if (editable.category !== undefined) row.category = editable.category;
+    if (editable.description !== undefined) row.description = editable.description;
+    if (editable.durationText !== undefined) row.duration_text = editable.durationText;
+    if (editable.costText !== undefined) row.cost_text = editable.costText;
+    if (editable.costAmount !== undefined) row.cost_amount = editable.costAmount;
+    if (editable.isFree !== undefined) row.is_free = editable.isFree;
+    if (editable.startDate !== undefined) row.start_date = editable.startDate;
+    if (editable.contactEmail !== undefined) row.contact_email = editable.contactEmail;
+    if (editable.contactPhone !== undefined) row.contact_phone = editable.contactPhone;
+    if (editable.location) {
+      row.town = editable.location.town;
+      row.county = editable.location.county;
+      row.latitude = editable.location.latitude;
+      row.longitude = editable.location.longitude;
+    }
+    const v2Row = {
+      ...row,
+      ...(editable.fundingType !== undefined ? { funding_type: editable.fundingType } : {}),
+      ...(editable.isOnline !== undefined ? { is_online: editable.isOnline } : {}),
+      ...(editable.applicationUrl !== undefined ? { enrol_url: editable.applicationUrl || null } : {}),
+    };
+    let { data, error }: { data: any[] | null; error: any } = await supabase.from('courses').update(v2Row).eq('id', courseId).select('id');
+    if (error) {
+      ({ data, error } = await supabase.from('courses').update(row).eq('id', courseId).select('id'));
+    }
+    if (error) throw error;
+    if (!data?.length) throw new Error('Course could not be updated — it may not belong to your account.');
+    storageService.editCourse(courseId, editable);
   },
 
   async deleteCourse(courseId: string): Promise<void> {
     storageService.deleteCourse(courseId);
     if (!isSupabaseConfigured()) return;
-
-    try {
-      const { error } = await supabase.from('courses').delete().eq('id', courseId);
-      if (error) throw error;
-    } catch (err) {
-      console.error('[Supabase] Error deleting course:', err);
-    }
+    const { error } = await supabase.from('courses').delete().eq('id', courseId);
+    if (error) throw error;
   },
 
   // ==========================================

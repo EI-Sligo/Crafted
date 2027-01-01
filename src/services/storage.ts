@@ -723,6 +723,21 @@ export const storageService = {
     return course;
   },
 
+  editCourse(courseId: string, updatedData: Partial<CourseListing>): CourseListing | undefined {
+    const isLive = this.getAppMode() === 'live';
+    const key = isLive ? STORAGE_KEYS.LIVE_COURSES : STORAGE_KEYS.COURSES;
+    const courses = this.getCourses();
+    const idx = courses.findIndex((c) => c.id === courseId);
+    if (idx >= 0) {
+      const { providerId, id, createdAt, ...safe } = updatedData as any;
+      courses[idx] = { ...courses[idx], ...safe };
+      localStorage.setItem(key, JSON.stringify(courses));
+      notifyStoreChange();
+      return courses[idx];
+    }
+    return undefined;
+  },
+
   deleteCourse(courseId: string): void {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_COURSES : STORAGE_KEYS.COURSES;
