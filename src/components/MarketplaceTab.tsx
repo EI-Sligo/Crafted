@@ -375,7 +375,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
               placeholder="Search Makita, Rothenberger, Fluke, Transit vans, generators..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className={`w-full pl-9 pr-3 py-2 rounded-xl text-xs border focus:outline-none focus:border-amber-500 ${
+              className={`w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl text-xs border focus:outline-none focus:border-amber-500 ${
                 isDark ? 'bg-slate-800 border-slate-700 text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
               }`}
             />
@@ -390,7 +390,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
               placeholder="Max Price"
               value={maxPrice}
               onChange={(e) => setMaxPrice(e.target.value === '' ? '' : Number(e.target.value))}
-              className={`w-full pl-16 pr-3 py-2 rounded-xl text-xs border focus:outline-none focus:border-amber-500 ${
+              className={`w-full min-h-[44px] pl-16 pr-3 py-2 rounded-xl text-xs border focus:outline-none focus:border-amber-500 ${
                 isDark ? 'bg-slate-800 border-slate-700 text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
               }`}
             />

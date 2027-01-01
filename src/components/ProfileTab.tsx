@@ -34,6 +34,7 @@ import {
   ThumbsUp,
 } from 'lucide-react';
 import { UserProfile, PortfolioProject, WorkHistoryItem, GeoLocation, CustomUserGroup } from '../types';
+import { initialsFor } from '../utils/initials';
 import { storageService } from '../services/storage';
 import { APP_CONFIG } from '../config/appConfig';
 import { uploadImageFile } from '../services/mediaUpload';
@@ -909,7 +910,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                         />
                       ) : (
                         <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-amber-500 to-amber-700 text-slate-950 font-bold text-xs flex items-center justify-center shrink-0">
-                          {fu.name.substring(0, 2).toUpperCase()}
+                          {initialsFor(fu.name)}
                         </div>
                       )}
                       <div>

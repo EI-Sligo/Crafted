@@ -1,4 +1,5 @@
 import { APP_CONFIG } from '../config/appConfig';
+import { initialsFor } from '../utils/initials';
 import React, { useState, useEffect } from 'react';
 import {
   Briefcase,
@@ -381,7 +382,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
               placeholder="Search job title, company, town, or trade..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className={`w-full pl-9 pr-3 py-2 rounded-xl text-xs border focus:outline-none focus:border-amber-500 ${
+              className={`w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl text-xs border focus:outline-none focus:border-amber-500 ${
                 isDark ? 'bg-slate-800 border-slate-700 text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
               }`}
             />
@@ -393,7 +394,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
               onChange={(e) =>
                 setSelectedRadiusKm(e.target.value === 'all' ? 'all' : Number(e.target.value))
               }
-              className={`w-full py-2 px-3 rounded-xl text-xs border focus:outline-none focus:border-amber-500 cursor-pointer ${
+              className={`w-full min-h-[44px] py-2 px-3 rounded-xl text-xs border focus:outline-none focus:border-amber-500 cursor-pointer ${
                 isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
               }`}
             >
@@ -518,7 +519,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                         />
                       ) : (
                         <div className="w-10 h-10 rounded-xl bg-slate-800 text-amber-500 border border-amber-500/50 flex items-center justify-center font-bold text-xs select-none">
-                          {job.employerName ? job.employerName.substring(0, 2).toUpperCase() : <User className="w-5 h-5" />}
+                          {job.employerName ? initialsFor(job.employerName) : <User className="w-5 h-5" />}
                         </div>
                       )}
                     </button>
