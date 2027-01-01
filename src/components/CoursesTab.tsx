@@ -1,55 +1,59 @@
 import React, { useState, useEffect } from 'react';
 import {
-  BookOpen,
-  Plus,
-  MapPin,
-  Clock,
-  Award,
-  Search,
-  CheckCircle,
-  ExternalLink,
-  Trash2,
-  Euro,
-  Building2,
-  Calendar,
-  Sparkles,
-  Phone,
-  Mail,
-  ShieldCheck,
-  X,
+  BookOpen, Plus, MapPin, Clock, Award, Search, ExternalLink, Trash2,
+  Calendar, Phone, Mail, X, Pencil, Globe, MessageCircle,
 } from 'lucide-react';
-import { COURSE_CATEGORIES, CourseListing, UserProfile, GeoLocation } from '../types';
+import { COURSE_CATEGORIES, CourseFundingType, CourseListing, UserProfile, GeoLocation } from '../types';
 import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
 import { LoadMoreButton } from './LoadMoreButton';
 import { supabaseService } from '../services/supabaseService';
 import { useTheme } from '../context/ThemeContext';
 import { EmptyState } from './EmptyState';
-import { IRISH_LOCATIONS } from '../data/locations';
 import { LocationAutocomplete } from './LocationAutocomplete';
 import { PickerSheet, PickerField, flatPickerGroup } from './PickerSheet';
 import { useCountryPack } from '../context/CountryContext';
-import { formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { formatMoney, formatLocation } from '../config/countries';
+import { initialsFor } from '../utils/initials';
 
 interface CoursesTabProps {
   currentUser: UserProfile;
   currentLocation: GeoLocation;
   onOpenUserProfile: (user: UserProfile) => void;
   onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; itemId?: string; productId?: string }) => void;
+  /** Open an in-app chat with the person who posted the course. */
+  onMessageProvider?: (course: CourseListing) => void;
 }
 
 const COURSE_FILTER_CATEGORIES = ['All', ...COURSE_CATEGORIES] as const;
 
-/** Legacy stored categories from before the all-trades category list. */
 const LEGACY_CATEGORY_MAP: Record<string, string> = {
   'Electrical Regs (IS 10101)': 'Electrical & Instrumentation',
   'Apprenticeship Programs': 'Apprenticeship Off-the-Job',
 };
 
+export const PROVIDER_TYPES = [
+  'SOLAS / State Agency',
+  'ATU / University',
+  'ETB',
+  'Private Training Provider',
+  'Employer',
+  'Other',
+] as const;
+
+export function courseFunding(course: Pick<CourseListing, 'fundingType' | 'isFree'>): CourseFundingType {
+  return course.fundingType ?? (course.isFree ? 'free' : 'paid');
+}
+
+const FUNDING_BADGE: Record<CourseFundingType, string> = {
+  free: 'bg-emerald-500/20 text-emerald-500 border border-emerald-500/40',
+  part_funded: 'bg-amber-500/20 text-amber-500 border border-amber-500/40',
+  paid: 'bg-sky-500/20 text-sky-500 border border-sky-500/40',
+};
+
 export const CoursesTab: React.FC<CoursesTabProps> = ({
   currentUser,
   currentLocation,
-  onOpenUserProfile,
-  onTriggerStripeCheckout,
+  onMessageProvider,
 }) => {
   const pack = useCountryPack();
   const { isDark } = useTheme();
@@ -57,26 +61,40 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   const [hasMoreCourses, setHasMoreCourses] = useState(false);
   const [isLoadingMoreCourses, setIsLoadingMoreCourses] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
-  const [picker, setPicker] = useState<null | 'filterCategory' | 'formCategory'>(null);
-  const [selectedPricing, setSelectedPricing] = useState<'all' | 'free' | 'paid'>('all');
+  const [picker, setPicker] = useState<null | 'filterCategory' | 'formCategory' | 'filterPlace' | 'formProviderType'>(null);
+  const [selectedPricing, setSelectedPricing] = useState<'all' | CourseFundingType>('all');
+  const [selectedPlace, setSelectedPlace] = useState<string>('All locations');
   const [searchQuery, setSearchQuery] = useState('');
   const [showPostModal, setShowPostModal] = useState(false);
+  const [editingCourse, setEditingCourse] = useState<CourseListing | null>(null);
   const [selectedCourseDetail, setSelectedCourseDetail] = useState<CourseListing | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
 
-  // Form states for posting a new course (Training Provider)
+  // Form state (create + edit share the form)
   const [formTitle, setFormTitle] = useState('');
+  const [formProviderName, setFormProviderName] = useState('');
+  const [formProviderType, setFormProviderType] = useState<string>('Private Training Provider');
   const [formCategory, setFormCategory] = useState<CourseListing['category']>('Up-skilling & Certification');
   const [formDesc, setFormDesc] = useState('');
   const [formDuration, setFormDuration] = useState('2 Days');
-  const [formCostText, setFormCostText] = useState(() => formatMoney(pack, 250, { decimals: 0 }));
-  const [formCostAmount, setFormCostAmount] = useState<number>(250);
-  const [formIsFree, setFormIsFree] = useState<boolean>(false);
+  const [formFunding, setFormFunding] = useState<CourseFundingType>('paid');
+  const [formPrice, setFormPrice] = useState('');
+  const [formIsOnline, setFormIsOnline] = useState(false);
   const [formLocation, setFormLocation] = useState<GeoLocation>(currentLocation);
-  const [formStartDate, setFormStartDate] = useState('2026-12-01');
-  const [formContactEmail, setFormContactEmail] = useState(currentUser.email);
-  const [formContactPhone, setFormContactPhone] = useState(currentUser.phone);
+  const [formStartDate, setFormStartDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [formEnrolUrl, setFormEnrolUrl] = useState('');
+  const [formContactEmail, setFormContactEmail] = useState(currentUser.email || '');
+  const [formContactPhone, setFormContactPhone] = useState(currentUser.phone || '');
 
-  const isTrainingProvider = currentUser.accountType === 'training_provider';
+  const inputCls = `w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`;
+
+  const priceLabel = (course: CourseListing): string => {
+    const funding = courseFunding(course);
+    if (funding === 'free') return 'Free';
+    const amount = formatMoney(pack, course.costAmount || 0, { decimals: (course.costAmount || 0) % 1 === 0 ? 0 : 2 });
+    return funding === 'part_funded' ? `Part-funded — you pay ${amount}` : amount;
+  };
 
   const fetchCourses = async () => {
     try {
@@ -102,62 +120,150 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
     }
   };
 
-  useEffect(() => {
-    fetchCourses();
-  }, []);
+  useEffect(() => { fetchCourses(); }, []);
 
-  const handlePostCourse = async (e: React.FormEvent) => {
+  const openCreate = () => {
+    setEditingCourse(null);
+    setFormError('');
+    setFormTitle('');
+    setFormProviderName(currentUser.accountType === 'training_provider' ? currentUser.name : '');
+    setFormProviderType(
+      currentUser.trainingProviderCategory === 'etb' ? 'ETB'
+        : currentUser.trainingProviderCategory === 'technological_university' ? 'ATU / University'
+        : currentUser.trainingProviderCategory === 'government_nonprofit' ? 'SOLAS / State Agency'
+        : 'Private Training Provider',
+    );
+    setFormCategory('Up-skilling & Certification');
+    setFormDesc('');
+    setFormDuration('2 Days');
+    setFormFunding('paid');
+    setFormPrice('');
+    setFormIsOnline(false);
+    setFormLocation(currentLocation);
+    setFormStartDate(new Date().toISOString().split('T')[0]);
+    setFormEnrolUrl('');
+    setFormContactEmail(currentUser.email || '');
+    setFormContactPhone(currentUser.phone || '');
+    setShowPostModal(true);
+  };
+
+  const openEdit = (course: CourseListing) => {
+    setEditingCourse(course);
+    setFormError('');
+    setFormTitle(course.title);
+    setFormProviderName(course.providerName);
+    setFormProviderType(course.providerType || 'Private Training Provider');
+    setFormCategory((LEGACY_CATEGORY_MAP[course.category] ?? course.category) as CourseListing['category']);
+    setFormDesc(course.description);
+    setFormDuration(course.durationText);
+    setFormFunding(courseFunding(course));
+    setFormPrice(courseFunding(course) === 'free' ? '' : String(course.costAmount || ''));
+    setFormIsOnline(Boolean(course.isOnline));
+    setFormLocation(course.location);
+    setFormStartDate(/^\d{4}-\d{2}-\d{2}/.test(course.startDate) ? course.startDate.slice(0, 10) : new Date().toISOString().split('T')[0]);
+    setFormEnrolUrl(course.applicationUrl || '');
+    setFormContactEmail(course.contactEmail || '');
+    setFormContactPhone(course.contactPhone || '');
+    setSelectedCourseDetail(null);
+    setShowPostModal(true);
+  };
+
+  const handleSubmitCourse = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formTitle.trim() || !formDesc.trim()) return;
-
+    setFormError('');
+    const price = Number(formPrice);
+    if (!formTitle.trim() || !formDesc.trim() || !formProviderName.trim()) {
+      setFormError('Title, provider and description are required.');
+      return;
+    }
+    if (formFunding !== 'free' && (!Number.isFinite(price) || price <= 0)) {
+      setFormError(formFunding === 'part_funded'
+        ? 'Enter what the learner pays for a part-funded course.'
+        : 'Enter the course price.');
+      return;
+    }
+    const enrolUrl = formEnrolUrl.trim();
+    if (enrolUrl && !/^https?:\/\/[^\s]+\.[^\s]+/i.test(enrolUrl)) {
+      setFormError('Enrolment link must be a valid web address (starting https://).');
+      return;
+    }
+    const costAmount = formFunding === 'free' ? 0 : price;
+    const fields = {
+      providerName: formProviderName.trim(),
+      providerType: formProviderType,
+      title: formTitle.trim(),
+      category: formCategory,
+      description: formDesc.trim(),
+      durationText: formDuration.trim() || '2 Days',
+      costText: formFunding === 'free' ? 'Free'
+        : formFunding === 'part_funded' ? `Part-funded — you pay ${formatMoney(pack, costAmount, { decimals: costAmount % 1 === 0 ? 0 : 2 })}`
+        : formatMoney(pack, costAmount, { decimals: costAmount % 1 === 0 ? 0 : 2 }),
+      costAmount,
+      location: formLocation,
+      startDate: formStartDate,
+      applicationUrl: enrolUrl || undefined,
+      contactEmail: formContactEmail.trim(),
+      contactPhone: formContactPhone.trim(),
+      isFree: formFunding === 'free',
+      fundingType: formFunding,
+      isOnline: formIsOnline,
+    };
+    setSaving(true);
     try {
-      await supabaseService.createCourse({
-        providerId: currentUser.id,
-        providerName: currentUser.name,
-        providerAvatar: currentUser.avatar || 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=300&q=80',
-        providerType: currentUser.trainingProviderCategory === 'government_nonprofit' ? 'Government Agency' : 'Training Provider',
-        title: formTitle.trim(),
-        category: formCategory,
-        description: formDesc.trim(),
-        durationText: formDuration.trim(),
-        costText: formIsFree ? 'Free (Sponsored / Funded)' : formCostText,
-        costAmount: formIsFree ? 0 : formCostAmount,
-        location: formLocation,
-        startDate: formStartDate,
-        contactEmail: formContactEmail.trim() || currentUser.email,
-        contactPhone: formContactPhone.trim() || currentUser.phone,
-        isFree: formIsFree,
-      });
-
-      setFormTitle('');
-      setFormDesc('');
+      if (editingCourse) {
+        await supabaseService.editCourse(editingCourse.id, fields);
+      } else {
+        await supabaseService.createCourse({
+          ...fields,
+          providerId: currentUser.id,
+          providerAvatar: currentUser.avatar || '',
+        });
+      }
       setShowPostModal(false);
+      setEditingCourse(null);
       fetchCourses();
     } catch (err: any) {
-      alert(`Could not post course: ${err.message || 'Please check connection'}`);
+      setFormError(err?.message || 'Could not save course. Please check connection.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleDeleteCourse = async (courseId: string) => {
-    await supabaseService.deleteCourse(courseId);
-    fetchCourses();
+  const handleDeleteCourse = async (course: CourseListing) => {
+    if (!window.confirm(`Remove "${course.title}"? This cannot be undone.`)) return;
+    try {
+      await supabaseService.deleteCourse(course.id);
+      setSelectedCourseDetail(null);
+      fetchCourses();
+    } catch (err: any) {
+      alert(`Could not remove course: ${err?.message || 'Please check connection'}`);
+    }
   };
+
+  const placeOptions = ['All locations', 'Online', ...Array.from(new Set(courses.filter((c) => !c.isOnline).map((c) => c.location.county).filter(Boolean))).sort()];
 
   const filteredCourses = courses.filter((c) => {
     if (selectedCategory !== 'All' && (LEGACY_CATEGORY_MAP[c.category] ?? c.category) !== selectedCategory) return false;
-    if (selectedPricing === 'free' && !c.isFree) return false;
-    if (selectedPricing === 'paid' && c.isFree) return false;
+    if (selectedPricing !== 'all' && courseFunding(c) !== selectedPricing) return false;
+    if (selectedPlace === 'Online' && !c.isOnline) return false;
+    if (selectedPlace !== 'All locations' && selectedPlace !== 'Online' && (c.isOnline || c.location.county !== selectedPlace)) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
-      return (
-        c.title.toLowerCase().includes(q) ||
-        c.providerName.toLowerCase().includes(q) ||
-        c.description.toLowerCase().includes(q) ||
-        c.location.town.toLowerCase().includes(q)
-      );
+      return [c.title, c.providerName, c.description, c.location.town, c.location.county]
+        .some((v) => (v || '').toLowerCase().includes(q));
     }
     return true;
   });
+
+  const fundingBadge = (course: CourseListing) => {
+    const funding = courseFunding(course);
+    return (
+      <span className={`text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider shrink-0 ${FUNDING_BADGE[funding]}`}>
+        {priceLabel(course)}
+      </span>
+    );
+  };
+
 
   return (
     <div className="pb-20 max-w-5xl mx-auto px-3 sm:px-4 py-4 space-y-4">
@@ -171,85 +277,70 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
         <div className="relative z-10 space-y-3 max-w-2xl">
           <div className="inline-flex items-center space-x-2 bg-amber-500/20 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider">
             <Award className="w-3.5 h-3.5" />
-            <span>Global Training & Qualifications Hub</span>
+            <span>Training & Qualifications</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-            Apprenticeships, Up-Skilling & Site Tickets
+            Courses, Up-Skilling & Site Tickets
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Browse government/state-funded programs, polytechnics, universities, and accredited training provider courses worldwide.
+            Courses from SOLAS, ATU, ETBs and private trainers — free, part-funded and paid.
+            Listing a course is free; enrolment and payment happen with the provider.
           </p>
-
-          <div className="flex flex-wrap items-center gap-2 pt-2">
-            {isTrainingProvider ? (
-              <button
-                onClick={() => setShowPostModal(true)}
-                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center space-x-2 shadow-lg"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Publish Training Course</span>
-              </button>
-            ) : (
-              <div className="text-[11px] text-amber-400/90 font-medium bg-amber-500/10 border border-amber-500/20 px-3 py-1.5 rounded-xl">
-                💡 Are you an educational institution, university or training provider? Switch your account profile to <strong>Training Provider</strong> to publish courses.
-              </div>
-            )}
-          </div>
+          <button
+            onClick={openCreate}
+            className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 min-h-[44px] rounded-xl text-xs transition cursor-pointer flex items-center space-x-2 shadow-lg"
+          >
+            <Plus className="w-4 h-4" />
+            <span>List a course</span>
+          </button>
         </div>
       </div>
 
-      {/* Filters Bar */}
+      {/* Filters */}
       <div className={`p-4 rounded-2xl border shadow-sm space-y-3 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-          {/* Search */}
-          <div className="relative w-full sm:w-72">
-            <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search courses, providers, towns..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className={`w-full pl-10 pr-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${
-                isDark ? 'bg-slate-800 border-slate-700 text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900'
-              }`}
-            />
-          </div>
-
-          {/* Pricing Filter */}
-          <div className="flex items-center space-x-1.5 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0">
-            {[
-              { id: 'all', label: 'All Courses' },
-              { id: 'free', label: 'Free / State Funded' },
-              { id: 'paid', label: 'Paid courses' },
-            ].map((p) => (
-              <button
-                key={p.id}
-                onClick={() => setSelectedPricing(p.id as any)}
-                className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
-                  selectedPricing === p.id
-                    ? 'bg-amber-500 text-slate-950 shadow-sm'
-                    : isDark ? 'bg-slate-800 text-slate-300 hover:bg-slate-700' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+        <div className="relative w-full">
+          <Search className="absolute left-3.5 top-3.5 w-4 h-4 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Search courses, providers, towns..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className={`w-full pl-10 pr-3 py-2.5 min-h-[44px] rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${
+              isDark ? 'bg-slate-800 border-slate-700 text-white placeholder-slate-500' : 'bg-slate-50 border-slate-300 text-slate-900'
+            }`}
+          />
         </div>
-
-        {/* Category picker (14 categories — pop-up list, not a pill row) */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {([
+            { id: 'all', label: 'All courses' },
+            { id: 'free', label: 'Free' },
+            { id: 'part_funded', label: 'Part-funded' },
+            { id: 'paid', label: 'Paid' },
+          ] as const).map((p) => (
+            <button
+              key={p.id}
+              onClick={() => setSelectedPricing(p.id)}
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
+                selectedPricing === p.id
+                  ? 'bg-amber-500 text-slate-950 shadow-sm'
+                  : isDark ? 'bg-slate-800 text-slate-300 hover:bg-slate-700' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <PickerField
-            className="flex-1"
             ariaLabel="Filter courses by category"
             valueLabel={selectedCategory === 'All' ? 'All categories' : selectedCategory}
             onClick={() => setPicker('filterCategory')}
           />
-          {selectedCategory !== 'All' && (
-            <button type="button" onClick={() => setSelectedCategory('All')} className="min-h-[44px] px-2 text-xs font-bold text-amber-500 cursor-pointer shrink-0">
-              Clear
-            </button>
-          )}
+          <PickerField
+            ariaLabel="Filter courses by county or online"
+            valueLabel={selectedPlace}
+            onClick={() => setPicker('filterPlace')}
+          />
         </div>
         <PickerSheet
           open={picker === 'filterCategory'}
@@ -260,6 +351,15 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
           searchPlaceholder="Search categories…"
           onApply={(v) => setSelectedCategory(v[0] === 'All categories' ? 'All' : (v[0] ?? 'All'))}
         />
+        <PickerSheet
+          open={picker === 'filterPlace'}
+          onClose={() => setPicker(null)}
+          title="County / online"
+          groups={flatPickerGroup(placeOptions)}
+          selected={[selectedPlace]}
+          searchPlaceholder="Search counties…"
+          onApply={(v) => setSelectedPlace(v[0] ?? 'All locations')}
+        />
       </div>
 
       {/* Courses Grid */}
@@ -267,14 +367,14 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
         {filteredCourses.length === 0 ? (
           <div className="col-span-full">
             <EmptyState
-              title={courses.length === 0 ? 'No courses listed yet' : 'No training courses found'}
+              title={courses.length === 0 ? 'No courses listed yet' : 'No courses found'}
               description={courses.length === 0
-                ? 'Training providers have not listed here yet. Run a course? Post it so apprentices and tradespeople in your county can find it.'
-                : 'Try adjusting your category, pricing filter or search keywords.'}
-              actionLabel="Post a course"
-              onAction={() => setShowPostModal(true)}
-              secondaryLabel="Clear filters"
-              onSecondary={() => { setSelectedCategory('All'); setSelectedPricing('all'); setSearchQuery(''); }}
+                ? 'SOLAS, ATU, ETBs and private trainers can list free, part-funded and paid courses here. Run a course? List it so apprentices and tradespeople can find it.'
+                : 'Try adjusting your category, funding, county or search.'}
+              actionLabel="List a course"
+              onAction={openCreate}
+              secondaryLabel={courses.length === 0 ? undefined : 'Clear filters'}
+              onSecondary={() => { setSelectedCategory('All'); setSelectedPricing('all'); setSelectedPlace('All locations'); setSearchQuery(''); }}
               inviteUser={currentUser}
             />
           </div>
@@ -289,84 +389,79 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                 }`}
               >
                 <div className="space-y-3">
-                  {/* Header */}
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center space-x-3">
-                      <img src={course.providerAvatar || 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=300&q=80'} alt={course.providerName} className="w-10 h-10 rounded-xl object-cover border border-slate-700" />
-                      <div>
-                        <div className="text-xs font-bold text-amber-500 flex items-center space-x-1">
-                          <span>{course.providerName}</span>
-                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+                    <div className="flex items-center space-x-3 min-w-0">
+                      {course.providerAvatar ? (
+                        <img src={course.providerAvatar} alt="" className="w-10 h-10 rounded-xl object-cover border border-slate-700 shrink-0" />
+                      ) : (
+                        <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-500 font-black text-xs flex items-center justify-center shrink-0" aria-hidden>
+                          {initialsFor(course.providerName) || 'TP'}
                         </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-amber-500 truncate">{course.providerName}</div>
                         <div className="text-[10px] text-slate-400">{course.providerType}</div>
                       </div>
                     </div>
-                    <span className={`text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider ${
-                      course.isFree
-                        ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                        : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                    }`}>
-                      {course.costText}
-                    </span>
+                    {fundingBadge(course)}
                   </div>
 
-                  {/* Title & Category */}
                   <div>
-                    <span className="text-[10px] font-bold bg-slate-800 text-slate-300 px-2 py-0.5 rounded-md border border-slate-700 uppercase tracking-wider">
-                      {course.category}
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border uppercase tracking-wider ${isDark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                      {LEGACY_CATEGORY_MAP[course.category] ?? course.category}
                     </span>
-                    <h2 className="text-base font-black tracking-tight mt-1.5 leading-snug">{course.title}</h2>
+                    <button type="button" onClick={() => setSelectedCourseDetail(course)} className="block text-left cursor-pointer">
+                      <h2 className="text-base font-black tracking-tight mt-1.5 leading-snug">{course.title}</h2>
+                    </button>
                   </div>
 
-                  {/* Description */}
                   <p className={`text-xs line-clamp-3 leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                     {course.description}
                   </p>
                 </div>
 
-                {/* Details Footer */}
-                <div className="pt-3 border-t border-slate-800/60 space-y-3">
+                <div className={`pt-3 border-t space-y-3 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
                   <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-400">
-                    <div className="flex items-center space-x-1.5">
+                    <div className="flex items-center space-x-1.5 min-w-0">
                       <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                       <span className="truncate">{course.durationText}</span>
                     </div>
-                    <div className="flex items-center space-x-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span className="truncate">{formatLocation(pack, course.location)}</span>
+                    <div className="flex items-center space-x-1.5 min-w-0">
+                      {course.isOnline ? <Globe className="w-3.5 h-3.5 text-amber-500 shrink-0" /> : <MapPin className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
+                      <span className="truncate">{course.isOnline ? 'Online' : formatLocation(pack, course.location)}</span>
                     </div>
                     <div className="flex items-center space-x-1.5 col-span-2">
                       <Calendar className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      <span>Starts: <strong className="text-slate-200">{course.startDate}</strong></span>
+                      <span>Starts: <strong>{course.startDate}</strong></span>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
                     {isOwner ? (
-                      <button
-                        onClick={() => handleDeleteCourse(course.id)}
-                        className="text-xs text-red-500 hover:text-red-400 font-semibold px-3 py-1.5 rounded-xl border border-red-500/30 bg-red-500/10 cursor-pointer flex items-center space-x-1"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Remove Course</span>
-                      </button>
-                    ) : (
-                      <a
-                        href={`mailto:${course.contactEmail}?subject=Inquiry regarding ${encodeURIComponent(course.title)}`}
-                        className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2 rounded-xl text-xs transition cursor-pointer flex items-center space-x-1.5 shadow-sm"
-                      >
-                        <Mail className="w-3.5 h-3.5" />
-                        <span>Enquire / Apply</span>
+                      <>
+                        <button onClick={() => openEdit(course)} className="min-h-[44px] text-xs font-bold px-3 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-500 cursor-pointer flex items-center space-x-1">
+                          <Pencil className="w-3.5 h-3.5" /><span>Edit</span>
+                        </button>
+                        <button onClick={() => handleDeleteCourse(course)} className="min-h-[44px] text-xs text-red-500 font-semibold px-3 py-2 rounded-xl border border-red-500/30 bg-red-500/10 cursor-pointer flex items-center space-x-1">
+                          <Trash2 className="w-3.5 h-3.5" /><span>Remove</span>
+                        </button>
+                      </>
+                    ) : course.applicationUrl ? (
+                      <a href={course.applicationUrl} target="_blank" rel="noopener noreferrer" className="min-h-[44px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2 rounded-xl text-xs transition cursor-pointer flex items-center space-x-1.5 shadow-sm">
+                        <span>Enrol with provider</span><ExternalLink className="w-3.5 h-3.5" />
                       </a>
-                    )}
-
+                    ) : onMessageProvider ? (
+                      <button onClick={() => onMessageProvider(course)} className="min-h-[44px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2 rounded-xl text-xs transition cursor-pointer flex items-center space-x-1.5 shadow-sm">
+                        <MessageCircle className="w-3.5 h-3.5" /><span>Message provider</span>
+                      </button>
+                    ) : null}
                     <button
                       onClick={() => setSelectedCourseDetail(course)}
-                      className={`text-xs font-bold px-3 py-2 rounded-xl border transition cursor-pointer ${
+                      className={`min-h-[44px] text-xs font-bold px-3 py-2 rounded-xl border transition cursor-pointer ml-auto ${
                         isDark ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200' : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
                       }`}
                     >
-                      View Details
+                      View details
                     </button>
                   </div>
                 </div>
@@ -377,41 +472,54 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
       </div>
       <LoadMoreButton hasMore={hasMoreCourses} loading={isLoadingMoreCourses} onClick={loadMoreCourses} label="Load more courses" />
 
-      {/* Post Course Modal */}
+      {/* Create / Edit Course Modal */}
       {showPostModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className={`border rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[92vh] flex flex-col ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
-            <div className="flex items-center justify-between pb-3 border-b border-slate-700/40 mb-3">
+            <div className={`flex items-center justify-between pb-3 border-b mb-3 ${isDark ? 'border-slate-700/40' : 'border-slate-200'}`}>
               <h3 className="text-base font-black flex items-center space-x-2">
                 <BookOpen className="w-5 h-5 text-amber-500" />
-                <span>Publish Training Course</span>
+                <span>{editingCourse ? 'Edit course' : 'List a course'}</span>
               </h3>
-              <button onClick={() => setShowPostModal(false)} className="text-slate-400 hover:text-white p-1 cursor-pointer">
+              <button onClick={() => setShowPostModal(false)} aria-label="Close" className="text-slate-400 hover:text-amber-500 p-2 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handlePostCourse} className="flex-1 overflow-y-auto space-y-4 pr-1 text-xs">
+            <form onSubmit={handleSubmitCourse} className="flex-1 overflow-y-auto space-y-4 pr-1 text-xs">
+              <p className={isDark ? 'text-slate-400' : 'text-slate-500'}>
+                Listing is free. Enrolment and any course fee are handled by the provider — Crafted does not take course payments.
+              </p>
+              {formError && <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-500 font-semibold">{formError}</div>}
+
               <div>
-                <label className="block font-bold mb-1">Course Title</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Advanced Low Voltage Switchgear & Testing"
-                  value={formTitle}
-                  onChange={(e) => setFormTitle(e.target.value)}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
-                  required
-                />
+                <label className="block font-bold mb-1">Course title</label>
+                <input type="text" placeholder="e.g. Safe Pass, Welding Level 6, Heat Pump Installation" value={formTitle} onChange={(e) => setFormTitle(e.target.value)} className={inputCls} required />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold mb-1">Category</label>
-                  <PickerField
-                    ariaLabel="Course category"
-                    valueLabel={formCategory}
-                    onClick={() => setPicker('formCategory')}
+                  <label className="block font-bold mb-1">Provider / organisation</label>
+                  <input type="text" placeholder="e.g. SOLAS, ATU Sligo, Mayo Sligo Leitrim ETB" value={formProviderName} onChange={(e) => setFormProviderName(e.target.value)} className={inputCls} required />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Provider type</label>
+                  <PickerField ariaLabel="Provider type" valueLabel={formProviderType} onClick={() => setPicker('formProviderType')} />
+                  <PickerSheet
+                    open={picker === 'formProviderType'}
+                    onClose={() => setPicker(null)}
+                    title="Provider type"
+                    groups={flatPickerGroup([...PROVIDER_TYPES])}
+                    selected={[formProviderType]}
+                    onApply={(v) => { if (v[0]) setFormProviderType(v[0]); }}
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold mb-1">Trade / category</label>
+                  <PickerField ariaLabel="Course category" valueLabel={formCategory} onClick={() => setPicker('formCategory')} />
                   <PickerSheet
                     open={picker === 'formCategory'}
                     onClose={() => setPicker(null)}
@@ -422,110 +530,91 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                     onApply={(v) => { if (v[0]) setFormCategory(v[0] as typeof formCategory); }}
                   />
                 </div>
-
                 <div>
                   <label className="block font-bold mb-1">Duration</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 3 Days / 12 Weeks"
-                    value={formDuration}
-                    onChange={(e) => setFormDuration(e.target.value)}
-                    className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
-                    required
-                  />
+                  <input type="text" placeholder="e.g. 1 Day / 12 Weeks / 2 Years" value={formDuration} onChange={(e) => setFormDuration(e.target.value)} className={inputCls} required />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="flex items-center space-x-2 pt-6">
-                  <input
-                    type="checkbox"
-                    id="course-free-toggle"
-                    checked={formIsFree}
-                    onChange={(e) => setFormIsFree(e.target.checked)}
-                    className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500"
-                  />
-                  <label htmlFor="course-free-toggle" className="font-bold cursor-pointer">
-                    {pack.copy.trainingAuthorityFunded}
-                  </label>
+              <div>
+                <label className="block font-bold mb-1">Funding</label>
+                <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Course funding">
+                  {([
+                    { id: 'free', label: 'Free' },
+                    { id: 'part_funded', label: 'Part-funded' },
+                    { id: 'paid', label: 'Paid' },
+                  ] as const).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={formFunding === f.id}
+                      onClick={() => setFormFunding(f.id)}
+                      className={`min-h-[44px] px-2 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                        formFunding === f.id
+                          ? 'bg-amber-500 text-slate-950 border-amber-500'
+                          : isDark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-50 text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
                 </div>
-
-                {!formIsFree && (
-                  <div>
-                    <label className="block font-bold mb-1">Cost Text & Fee</label>
-                    <input
-                      type="text"
-                      placeholder={`e.g. ${formatMoney(pack, 350, { decimals: 0 })}`}
-                      value={formCostText}
-                      onChange={(e) => setFormCostText(e.target.value)}
-                      className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
-                    />
+                {formFunding !== 'free' && (
+                  <div className="mt-3">
+                    <label className="block font-bold mb-1">
+                      {formFunding === 'part_funded' ? 'Learner pays (€) — after funding' : 'Course price (€)'}
+                    </label>
+                    <input type="number" min="0" step="0.01" inputMode="decimal" placeholder="e.g. 150" value={formPrice} onChange={(e) => setFormPrice(e.target.value)} className={inputCls} required />
+                    {formFunding === 'part_funded' && (
+                      <p className={`mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Shown as “Part-funded — you pay €{formPrice || '…'}”.</p>
+                    )}
                   </div>
                 )}
               </div>
 
               <div>
-                <label className="block font-bold mb-1">Course Description & Requirements</label>
-                <textarea
-                  rows={4}
-                  placeholder="Provide details on course content, certifications awarded, entry prerequisites..."
-                  value={formDesc}
-                  onChange={(e) => setFormDesc(e.target.value)}
-                  className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
-                  required
-                />
+                <label className="block font-bold mb-1">Description & requirements</label>
+                <textarea rows={4} placeholder="Course content, qualification awarded, entry requirements, who it suits..." value={formDesc} onChange={(e) => setFormDesc(e.target.value)} className={inputCls} required />
               </div>
 
-              <div className="space-y-1">
-                <label className="block font-bold">Training Location / Campus</label>
-                <LocationAutocomplete
-                  currentLocation={formLocation}
-                  onLocationSelect={(loc) => setFormLocation(loc)}
-                />
-              </div>
+              <label className="flex items-center space-x-2 cursor-pointer min-h-[44px]">
+                <input type="checkbox" checked={formIsOnline} onChange={(e) => setFormIsOnline(e.target.checked)} className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500" />
+                <span className="font-bold">Online course</span>
+              </label>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {!formIsOnline && (
+                <div className="space-y-1">
+                  <label className="block font-bold">Town / campus</label>
+                  <LocationAutocomplete currentLocation={formLocation} onLocationSelect={(loc) => setFormLocation(loc)} />
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold mb-1">Start Date</label>
-                  <input
-                    type="date"
-                    value={formStartDate}
-                    onChange={(e) => setFormStartDate(e.target.value)}
-                    className={`w-full px-3 py-2.5 rounded-xl border text-xs ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
-                    required
-                  />
+                  <label className="block font-bold mb-1">Start date</label>
+                  <input type="date" value={formStartDate} onChange={(e) => setFormStartDate(e.target.value)} className={inputCls} required />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Contact Email</label>
-                  <input
-                    type="email"
-                    value={formContactEmail}
-                    onChange={(e) => setFormContactEmail(e.target.value)}
-                    className={`w-full px-3 py-2.5 rounded-xl border text-xs ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
-                    required
-                  />
+                  <label className="block font-bold mb-1">Enrolment / info link (optional)</label>
+                  <input type="url" placeholder="https://provider.ie/course" value={formEnrolUrl} onChange={(e) => setFormEnrolUrl(e.target.value)} className={inputCls} />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Phone Number</label>
-                  <input
-                    type="tel"
-                    value={formContactPhone}
-                    onChange={(e) => setFormContactPhone(e.target.value)}
-                    className={`w-full px-3 py-2.5 rounded-xl border text-xs ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}
-                    required
-                  />
+                  <label className="block font-bold mb-1">Contact email (optional)</label>
+                  <input type="email" value={formContactEmail} onChange={(e) => setFormContactEmail(e.target.value)} className={inputCls} />
+                </div>
+                <div>
+                  <label className="block font-bold mb-1">Contact phone (optional)</label>
+                  <input type="tel" value={formContactPhone} onChange={(e) => setFormContactPhone(e.target.value)} className={inputCls} />
                 </div>
               </div>
 
-              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-700/40">
-                <button type="button" onClick={() => setShowPostModal(false)} className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white cursor-pointer">
+              <div className={`flex items-center justify-end space-x-2 pt-3 border-t ${isDark ? 'border-slate-700/40' : 'border-slate-200'}`}>
+                <button type="button" onClick={() => setShowPostModal(false)} className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-amber-500 cursor-pointer">
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md"
-                >
-                  Publish Course Listing
+                <button type="submit" disabled={saving} className="min-h-[44px] bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md">
+                  {saving ? 'Saving…' : editingCourse ? 'Save changes' : 'Publish course'}
                 </button>
               </div>
             </form>
@@ -537,69 +626,89 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
       {selectedCourseDetail && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className={`border rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[92vh] overflow-y-auto space-y-4 ${isDark ? 'bg-slate-900 border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'}`}>
-            <div className="flex items-center justify-between pb-3 border-b border-slate-700/40">
-              <div className="flex items-center space-x-3">
-                <img src={selectedCourseDetail.providerAvatar || 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?auto=format&fit=crop&w=300&q=80'} alt={selectedCourseDetail.providerName} className="w-10 h-10 rounded-xl object-cover border border-slate-700" />
-                <div>
-                  <div className="text-xs font-bold text-amber-500">{selectedCourseDetail.providerName}</div>
+            <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-slate-700/40' : 'border-slate-200'}`}>
+              <div className="flex items-center space-x-3 min-w-0">
+                {selectedCourseDetail.providerAvatar ? (
+                  <img src={selectedCourseDetail.providerAvatar} alt="" className="w-10 h-10 rounded-xl object-cover border border-slate-700 shrink-0" />
+                ) : (
+                  <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-500 font-black text-xs flex items-center justify-center shrink-0" aria-hidden>
+                    {initialsFor(selectedCourseDetail.providerName) || 'TP'}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-amber-500 truncate">{selectedCourseDetail.providerName}</div>
                   <div className="text-[10px] text-slate-400">{selectedCourseDetail.providerType}</div>
                 </div>
               </div>
-              <button onClick={() => setSelectedCourseDetail(null)} className="text-slate-400 hover:text-white p-1 cursor-pointer">
+              <button onClick={() => setSelectedCourseDetail(null)} aria-label="Close" className="text-slate-400 hover:text-amber-500 p-2 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="space-y-3">
-              <span className="text-[10px] font-bold bg-slate-800 text-slate-300 px-2.5 py-1 rounded-md border border-slate-700 uppercase tracking-wider">
-                {selectedCourseDetail.category}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`text-[10px] font-bold px-2.5 py-1 rounded-md border uppercase tracking-wider ${isDark ? 'bg-slate-800 text-slate-300 border-slate-700' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                  {LEGACY_CATEGORY_MAP[selectedCourseDetail.category] ?? selectedCourseDetail.category}
+                </span>
+                {fundingBadge(selectedCourseDetail)}
+              </div>
               <h2 className="text-lg font-black tracking-tight">{selectedCourseDetail.title}</h2>
-              <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+              <p className={`text-xs leading-relaxed whitespace-pre-wrap ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                 {selectedCourseDetail.description}
               </p>
 
               <div className={`p-4 rounded-2xl border space-y-2 text-xs ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Duration:</span>
-                  <span className="font-bold">{selectedCourseDetail.durationText}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Cost / Funding:</span>
-                  <span className="font-bold text-amber-500">{selectedCourseDetail.costText}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Start Date:</span>
-                  <span className="font-bold">{selectedCourseDetail.startDate}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Location:</span>
-                  <span className="font-bold">{formatLocation(pack, selectedCourseDetail.location)}</span>
-                </div>
+                <div className="flex justify-between gap-3"><span className="text-slate-400">Funding:</span><span className="font-bold text-right">{priceLabel(selectedCourseDetail)}</span></div>
+                <div className="flex justify-between gap-3"><span className="text-slate-400">Duration:</span><span className="font-bold text-right">{selectedCourseDetail.durationText}</span></div>
+                <div className="flex justify-between gap-3"><span className="text-slate-400">Start date:</span><span className="font-bold text-right">{selectedCourseDetail.startDate}</span></div>
+                <div className="flex justify-between gap-3"><span className="text-slate-400">Location:</span><span className="font-bold text-right">{selectedCourseDetail.isOnline ? 'Online' : formatLocation(pack, selectedCourseDetail.location)}</span></div>
               </div>
 
-              <div className={`p-4 rounded-2xl border space-y-2 text-xs ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
-                <div className="font-bold text-amber-500 mb-1">Contact Provider:</div>
-                <div className="flex items-center space-x-2">
-                  <Mail className="w-3.5 h-3.5 text-slate-400" />
-                  <a href={`mailto:${selectedCourseDetail.contactEmail}`} className="text-amber-400 hover:underline">{selectedCourseDetail.contactEmail}</a>
+              {(selectedCourseDetail.contactEmail || selectedCourseDetail.contactPhone) && (
+                <div className={`p-4 rounded-2xl border space-y-2 text-xs ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+                  <div className="font-bold text-amber-500 mb-1">Contact provider</div>
+                  {selectedCourseDetail.contactEmail && (
+                    <div className="flex items-center space-x-2 break-all">
+                      <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <a href={`mailto:${selectedCourseDetail.contactEmail}`} className="text-amber-500 hover:underline">{selectedCourseDetail.contactEmail}</a>
+                    </div>
+                  )}
+                  {selectedCourseDetail.contactPhone && (
+                    <div className="flex items-center space-x-2">
+                      <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span>{selectedCourseDetail.contactPhone}</span>
+                    </div>
+                  )}
                 </div>
-                <div className="flex items-center space-x-2">
-                  <Phone className="w-3.5 h-3.5 text-slate-400" />
-                  <span>{selectedCourseDetail.contactPhone}</span>
-                </div>
-              </div>
+              )}
             </div>
 
-            <div className="pt-2">
-              <a
-                href={`mailto:${selectedCourseDetail.contactEmail}?subject=Enrollment Inquiry: ${encodeURIComponent(selectedCourseDetail.title)}`}
-                className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3 rounded-xl text-xs transition cursor-pointer shadow-md flex items-center justify-center space-x-2"
-              >
-                <span>Enquire / Register Now</span>
-                <ExternalLink className="w-4 h-4" />
-              </a>
-            </div>
+            {selectedCourseDetail.providerId === currentUser.id ? (
+              <div className="flex gap-2">
+                <button onClick={() => openEdit(selectedCourseDetail)} className="flex-1 min-h-[44px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3 rounded-xl text-xs cursor-pointer flex items-center justify-center space-x-2">
+                  <Pencil className="w-4 h-4" /><span>Edit course</span>
+                </button>
+                <button onClick={() => handleDeleteCourse(selectedCourseDetail)} className="min-h-[44px] px-4 text-xs text-red-500 font-bold rounded-xl border border-red-500/30 bg-red-500/10 cursor-pointer flex items-center space-x-1">
+                  <Trash2 className="w-4 h-4" /><span>Remove</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {selectedCourseDetail.applicationUrl && (
+                  <a href={selectedCourseDetail.applicationUrl} target="_blank" rel="noopener noreferrer" className="w-full min-h-[44px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-3 rounded-xl text-xs transition cursor-pointer shadow-md flex items-center justify-center space-x-2">
+                    <span>Enrol with provider</span><ExternalLink className="w-4 h-4" />
+                  </a>
+                )}
+                {onMessageProvider && (
+                  <button onClick={() => onMessageProvider(selectedCourseDetail)} className={`w-full min-h-[44px] font-black py-3 rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-2 border ${selectedCourseDetail.applicationUrl ? (isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-100 border-slate-300 text-slate-800') : 'bg-amber-500 hover:bg-amber-400 text-slate-950 border-amber-500 shadow-md'}`}>
+                    <MessageCircle className="w-4 h-4" /><span>Message provider</span>
+                  </button>
+                )}
+                <p className={`text-[11px] text-center ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  Enrolment and payment are with the provider, not through Crafted.
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}

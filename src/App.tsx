@@ -328,6 +328,18 @@ export default function App() {
             currentLocation={currentLocation}
             onOpenUserProfile={handleOpenUserProfile}
             onTriggerStripeCheckout={(item) => setStripeItem(item)}
+            onMessageProvider={(course) => {
+              const convId = storageService.startOrOpenConversationWithUser(
+                {
+                  id: course.providerId,
+                  name: course.providerName,
+                  avatar: course.providerAvatar,
+                  trade: currentUser.trade,
+                } as UserProfile,
+                { tag: course.title, type: 'general' },
+              );
+              handleOpenChatWithItem(convId);
+            }}
           />
         );
       case 'messages':

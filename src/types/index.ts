@@ -294,6 +294,8 @@ export const COURSE_CATEGORIES: CourseCategory[] = [
   'Management & Safety',
 ];
 
+export type CourseFundingType = 'free' | 'part_funded' | 'paid';
+
 export interface CourseListing {
   id: string;
   providerId: string;
@@ -312,6 +314,9 @@ export interface CourseListing {
   contactEmail: string;
   contactPhone: string;
   isFree: boolean;
+  /** Free / part-funded (learner pays costAmount) / paid in full by learner. */
+  fundingType?: CourseFundingType;
+  isOnline?: boolean;
   createdAt: string;
 }
 
