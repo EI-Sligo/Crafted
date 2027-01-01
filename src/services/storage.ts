@@ -44,6 +44,7 @@ function demoData(): DemoSeedData | null {
 }
 import { isWithin50KmRadius, calculateHaversineDistanceKm } from '../utils/calculations';
 import { APP_CONFIG } from '../config/appConfig';
+import { normalizeTradeStatus } from '../utils/tradeStatus';
 
 const STORAGE_KEYS = {
   CURRENT_USER: 'crafted_current_user_v3',
@@ -80,6 +81,8 @@ export const BLANK_LIVE_USER: UserProfile = {
   name: 'New Tradesperson',
   handle: '@new_tradesperson',
   trade: 'General Contractor',
+  tradeStatus: 'experienced_tradesperson',
+  testimonials: [],
   accountType: 'personal',
   hasSafePass: false,
   hasCifBadge: false,
@@ -264,13 +267,13 @@ export const storageService = {
             localStorage.setItem(key, JSON.stringify(user));
           }
         }
-        return user;
+        return normalizeTradeStatus(user);
       }
       if (isLive) return BLANK_LIVE_USER;
     } catch (e) {
       console.error(e);
     }
-    return demoData()?.INITIAL_CURRENT_USER ?? BLANK_LIVE_USER;
+    return normalizeTradeStatus(demoData()?.INITIAL_CURRENT_USER ?? BLANK_LIVE_USER);
   },
 
   hasLiveProfile(): boolean {
@@ -282,7 +285,8 @@ export const storageService = {
     }
   },
 
-  updateCurrentUser(user: UserProfile): void {
+  updateCurrentUser(input: UserProfile): void {
+    const user = normalizeTradeStatus(input);
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_CURRENT_USER : STORAGE_KEYS.CURRENT_USER;
     const usersKey = isLive ? STORAGE_KEYS.LIVE_USERS : STORAGE_KEYS.USERS;
@@ -310,11 +314,11 @@ export const storageService = {
     const key = isLive ? STORAGE_KEYS.LIVE_USERS : STORAGE_KEYS.USERS;
     try {
       const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
+      if (raw) return (JSON.parse(raw) as UserProfile[]).map(normalizeTradeStatus);
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : (demoData()?.INITIAL_USERS ?? []);
+    return isLive ? [] : (demoData()?.INITIAL_USERS ?? []).map(normalizeTradeStatus);
   },
 
   getUserById(userId: string): UserProfile | undefined {

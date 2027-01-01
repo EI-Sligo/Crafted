@@ -71,7 +71,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                     className={`absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-emerald-500 ring-2 ${
                       isDark ? 'ring-slate-900' : 'ring-white'
                     }`}
-                    title={`${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} Verified`}
+                    title={`${(credentialById(pack, 'site_safety')?.shortLabel ?? '')} listed`}
                   />
                 ) : null}
               </div>

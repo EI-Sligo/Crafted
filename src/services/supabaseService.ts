@@ -12,6 +12,7 @@ import {
   CourseListing,
 } from '../types';
 import { storageService } from './storage';
+import { deriveTradeStatus, isTradeStatus, legacyUserTypeForStatus } from '../utils/tradeStatus';
 
 /**
  * Helper to resolve the active authenticated Supabase user UUID,
@@ -36,6 +37,19 @@ async function resolveAuthUserId(fallbackId?: string): Promise<string> {
  */
 export const supabaseMappers = {
   profileFromRow(row: any): UserProfile {
+    const tradeStatus = isTradeStatus(row.trade_status)
+      ? row.trade_status
+      : deriveTradeStatus({
+          accountType: row.account_type === 'business' ? 'business' : 'personal',
+          businessCategory: row.business_category || undefined,
+          trade: row.trade,
+          isApprentice: Boolean(row.is_apprentice),
+          apprenticePhase: row.apprentice_phase ? parseInt(String(row.apprentice_phase).replace(/\D/g, ''), 10) || undefined : undefined,
+          solasId: row.solas_id || undefined,
+          yearsExperience: row.years_experience || 0,
+          credentialRecords: Array.isArray(row.credential_records) ? row.credential_records : [],
+          certifications: Array.isArray(row.certifications) ? row.certifications : [],
+        });
     return {
       id: row.id,
       name: row.name,
@@ -47,7 +61,7 @@ export const supabaseMappers = {
       premiumTier: row.premium_tier || 'none',
       hasSafePass: Boolean(row.has_safe_pass),
       safePassExpiry: row.safe_pass_expiry || 'May 2028',
-      isApprentice: Boolean(row.is_apprentice),
+      isApprentice: tradeStatus === 'apprentice',
       solasId: row.solas_id || undefined,
       apprenticePhase: row.apprentice_phase
         ? parseInt(String(row.apprentice_phase).replace(/\D/g, ''), 10) || undefined
@@ -72,6 +86,10 @@ export const supabaseMappers = {
       workHistory: Array.isArray(row.work_history) ? row.work_history : [],
       skills: Array.isArray(row.skills) ? row.skills : [],
       countryCode: row.country_code === 'GB' ? 'GB' : 'IE',
+      tradeStatus,
+      trainedVia: row.trained_via || undefined,
+      testimonials: Array.isArray(row.testimonials) ? row.testimonials : [],
+      userType: legacyUserTypeForStatus(tradeStatus),
       // CV / portfolio columns (optional pre-migration; see SUPABASE_SCHEMA.md §10).
       // public_profiles exposes these but never phone/email/solas_id.
       headline: row.headline || undefined,
@@ -134,6 +152,10 @@ export const supabaseMappers = {
     if (profile.apprenticeEmployer !== undefined) row.apprentice_employer = profile.apprenticeEmployer || null;
     if (profile.apprenticeHours !== undefined) row.apprentice_hours = profile.apprenticeHours;
     if (profile.cvLink !== undefined) row.cv_link = profile.cvLink || null;
+    // Inclusive status columns (schema §11; optional pre-migration).
+    row.trade_status = deriveTradeStatus(profile);
+    if (profile.trainedVia !== undefined) row.trained_via = profile.trainedVia || null;
+    if (profile.testimonials !== undefined) row.testimonials = profile.testimonials;
     // Optional column (see SUPABASE_SCHEMA.md country-pack section):
     // only sent when known, so pre-migration databases keep working.
     const cc = profile.countryCode || profile.location?.countryCode;
@@ -146,7 +168,7 @@ export const supabaseMappers = {
     return {
       id: row.id,
       userId: row.user_id,
-      userName: authorProfile?.name || row.user_name || 'Verified Tradesperson',
+      userName: authorProfile?.name || row.user_name || 'Tradesperson',
       userHandle: authorProfile?.handle || row.user_handle || '@trader',
       userAvatar:
         authorProfile?.avatar_url ||
@@ -215,7 +237,7 @@ export const supabaseMappers = {
           ? ['site_safety']
           : [],
       title: row.title,
-      jobType: row.job_type || 'Qualified Hire',
+      jobType: row.job_type || 'Experienced Hire',
       trade: row.trade || 'Electrician',
       targetApprenticePhase: row.target_apprentice_phase || undefined,
       description: row.description,
@@ -239,7 +261,7 @@ export const supabaseMappers = {
     return {
       employer_id: job.employerId,
       title: job.title,
-      job_type: job.jobType || 'Qualified Hire',
+      job_type: job.jobType || 'Experienced Hire',
       trade: job.trade || 'Electrician',
       target_apprentice_phase: job.targetApprenticePhase ? String(job.targetApprenticePhase) : null,
       description: job.description,
@@ -262,7 +284,7 @@ export const supabaseMappers = {
     return {
       id: row.id,
       sellerId: row.seller_id,
-      sellerName: sellerProfile?.name || 'Verified Trader',
+      sellerName: sellerProfile?.name || 'Trader',
       sellerAvatar:
         sellerProfile?.avatar_url ||
         'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
@@ -353,6 +375,9 @@ export const supabaseService = {
           (u.headline ?? '').toLowerCase().includes(q) ||
           (u.cvSkills ?? []).some((t) => t.toLowerCase().includes(q)) ||
           (u.credentialRecords ?? []).some((r) => (r.label ?? r.credentialId).toLowerCase().includes(q)) ||
+          deriveTradeStatus(u).replace(/_/g, ' ').includes(q) ||
+          (u.trainedVia ?? '').toLowerCase().includes(q) ||
+          (u.testimonials ?? []).some((t) => `${t.name} ${t.context ?? ''} ${t.quote}`.toLowerCase().includes(q)) ||
           u.location.town.toLowerCase().includes(q) ||
           u.location.county.toLowerCase().includes(q)
       );
@@ -412,7 +437,7 @@ export const supabaseService = {
       if (error) {
         // Pre-migration database without CV columns: retry without them so
         // the rest of the profile still syncs (CV stays local-first).
-        const optional = ['headline','secondary_trades','availability','contact_preferences','cv_skills','credential_records','apprentice_employer','apprentice_hours','cv_link','country_code'];
+        const optional = ['headline','secondary_trades','availability','contact_preferences','cv_skills','credential_records','apprentice_employer','apprentice_hours','cv_link','country_code','trade_status','trained_via','testimonials'];
         if (optional.some((c) => error.message?.includes(c))) {
           const stripped = { ...row };
           optional.forEach((c) => delete stripped[c]);
@@ -823,7 +848,7 @@ export const supabaseService = {
           providerId: r.provider_id,
           providerName: r.profiles?.name || r.provider_name || 'Training Provider',
           providerAvatar: r.profiles?.avatar_url || r.provider_avatar || '',
-          providerType: r.provider_type || 'Verified Training Provider',
+          providerType: r.provider_type || 'Training Provider',
           title: r.title,
           category: r.category || 'Up-skilling & Certification',
           description: r.description || `${r.title} (${r.duration || '2 Days'})`,
@@ -1050,7 +1075,7 @@ export const supabaseService = {
         return data.map((r: any) => ({
           id: r.id,
           reporterId: r.reporter_id,
-          reporterName: r.profiles?.name || r.reporter_name || 'Verified Tradesperson',
+          reporterName: r.profiles?.name || r.reporter_name || 'Tradesperson',
           reporterPhone: r.reporter_phone || r.profiles?.phone || '',
           reporterTrade: r.reporter_trade || r.profiles?.trade || 'Electrician',
           itemTitle: r.item_title,

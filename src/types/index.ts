@@ -163,6 +163,39 @@ export interface ContactPreferences {
   showEmail: boolean;
 }
 
+/**
+ * Self-declared trade status. This describes how someone works/trained; it
+ * is not a verification badge and never gates core Crafted features.
+ * Formal tickets live separately in credentialRecords and are optional.
+ */
+export type TradeStatus =
+  | 'apprentice'
+  | 'qualified_tradesperson'
+  | 'experienced_tradesperson'
+  | 'self_taught_handyman'
+  | 'labourer_general_operative'
+  | 'retired_tradesperson'
+  | 'employer_business';
+
+export const TRADE_STATUSES: TradeStatus[] = [
+  'apprentice',
+  'qualified_tradesperson',
+  'experienced_tradesperson',
+  'self_taught_handyman',
+  'labourer_general_operative',
+  'retired_tradesperson',
+  'employer_business',
+];
+
+export interface ProfileTestimonial {
+  id: string;
+  /** Person giving the reference/testimonial (self-declared, not verified). */
+  name: string;
+  /** e.g. "Homeowner, Sligo", "Site manager", "Repeat customer". */
+  context?: string;
+  quote: string;
+}
+
 export interface CredentialRecord {
   /** Catalogue id from the country pack, or 'custom' for free-text tickets. */
   credentialId: string;
@@ -179,6 +212,11 @@ export interface UserProfile {
   name: string;
   handle: string;
   trade: TradeType;
+  /** Inclusive self-declared status; legacy fields below stay in sync. */
+  tradeStatus?: TradeStatus;
+  /** Optional free text, e.g. SOLAS, employer-trained, self-taught, family trade. */
+  trainedVia?: string;
+  testimonials?: ProfileTestimonial[];
   isApprentice?: boolean;
   apprenticePhase?: number; // 1 to 7
   solasId?: string;
@@ -355,7 +393,20 @@ export interface MarketplaceItem {
   isSold?: boolean;
 }
 
-export type JobType = 'Apprentice' | 'Qualified Hire' | 'Subcontract';
+export type JobType =
+  | 'Apprentice'
+  | 'Qualified Hire'
+  | 'Experienced Hire'
+  | 'Labourer / General Operative'
+  | 'Subcontract';
+
+export const JOB_TYPES: JobType[] = [
+  'Apprentice',
+  'Qualified Hire',
+  'Experienced Hire',
+  'Labourer / General Operative',
+  'Subcontract',
+];
 export type RateType = 'hourly' | 'daily' | 'piece-rate' | 'salary';
 
 export interface JobListing {
@@ -491,7 +542,7 @@ export const JOB_POSTING_TIERS: PricingTier[] = [
     priceEuros: 2.99,
     durationText: '30 Days Active',
     isPopular: true,
-    features: ['30 Days listing', 'Featured badge in Trade Feed', 'Alert sent to qualified apprentices'],
+    features: ['30 Days listing', 'Featured badge in Trade Feed', 'Alert sent to matching apprentices'],
   },
   {
     id: 'job_tier_3',
@@ -516,14 +567,14 @@ export const BUSINESS_PROFILE_TIERS: PricingTier[] = [
     priceEuros: 19.99,
     durationText: 'Monthly Subscription',
     isPopular: true,
-    features: ['Featured hiring badge in Trade Feed', 'Unlimited priority job listings', 'Direct apprentice candidate dispatch', 'Verified Contractor Pro checkmark'],
+    features: ['Featured hiring badge in Trade Feed', 'Unlimited priority job listings', 'Direct apprentice candidate dispatch', 'Contractor Pro badge'],
   },
   {
     id: 'bus_tier_3',
     name: 'Tool & Material Manufacturer Showcase',
     priceEuros: 49.99,
     durationText: 'Monthly Subscription',
-    features: ['Verified Manufacturer badge', 'Pinned product showcase in Marketplace', 'Direct lead generation from site crews', 'Sponsored tool radar & safety bulletins'],
+    features: ['Manufacturer showcase badge', 'Pinned product showcase in Marketplace', 'Direct lead generation from site crews', 'Sponsored tool radar & safety bulletins'],
   },
 ];
 
@@ -558,7 +609,7 @@ export const AD_TIERS: PricingTier[] = [
     name: 'Single Feed Ad Campaign',
     priceEuros: 29.99,
     durationText: '7 Days Pinned in Trade Feed',
-    features: ['Pinned at top of community feed', 'Verified Business / Manufacturer badge', 'Direct CTA button for site crews'],
+    features: ['Pinned at top of community feed', 'Business / Manufacturer badge', 'Direct CTA button for site crews'],
     isPopular: true,
   },
   {

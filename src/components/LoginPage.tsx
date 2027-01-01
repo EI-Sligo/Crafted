@@ -26,12 +26,12 @@ import {
 } from 'lucide-react';
 import { authService } from '../services/authService';
 import { storageService } from '../services/storage';
-import { UserProfile, TradeType, GeoLocation } from '../types';
+import { UserProfile, TradeStatus, TradeType, GeoLocation } from '../types';
 import { IRISH_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
 import { autoDetectLocation } from '../services/locationService';
 import { APP_CONFIG } from '../config/appConfig';
-import { getCountryPack, selectableCountryPacks, formatLocation, type CountryCode } from '../config/countries';
+import { getCountryPack, selectableCountryPacks, formatLocation, tradeStatusOptions, type CountryCode } from '../config/countries';
 import { PickerSheet, PickerField, tradePickerGroups, locationPickerGroups } from './PickerSheet';
 
 interface LoginPageProps {
@@ -53,8 +53,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [regPhone, setRegPhone] = useState('');
   const [regTrade, setRegTrade] = useState<TradeType | ''>('');
   const [picker, setPicker] = useState<null | 'trade' | 'location'>(null);
-  const [regUserType, setRegUserType] = useState<'apprentice' | 'tradesperson' | 'employer'>('tradesperson');
-  const regAccountType: 'personal' | 'business' = regUserType === 'employer' ? 'business' : 'personal';
+  const [regTradeStatus, setRegTradeStatus] = useState<TradeStatus>('experienced_tradesperson');
+  const regAccountType: 'personal' | 'business' = regTradeStatus === 'employer_business' ? 'business' : 'personal';
   const [regPhase, setRegPhase] = useState(1);
   const [regBusinessCategory, setRegBusinessCategory] = useState<'contractor_employer' | 'tool_manufacturer' | 'material_supplier'>('contractor_employer');
   const [regCountry, setRegCountry] = useState<CountryCode>('IE');
@@ -117,8 +117,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       phone: regPhone.trim(),
       location: regLocation,
       yearsExperience: Number(regExperience),
-      userType: regUserType,
-      apprenticePhase: regUserType === 'apprentice' ? regPhase : undefined,
+      tradeStatus: regTradeStatus,
+      apprenticePhase: regTradeStatus === 'apprentice' ? regPhase : undefined,
       countryCode: regCountry,
     }, appMode);
 
@@ -326,18 +326,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold mb-1">I am joining as</label>
+                  <label className="block text-xs font-semibold mb-1">Trade status</label>
                   <select
-                    value={regUserType}
-                    onChange={(e) => setRegUserType(e.target.value as typeof regUserType)}
+                    value={regTradeStatus}
+                    onChange={(e) => setRegTradeStatus(e.target.value as TradeStatus)}
                     className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${
                       isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                     }`}
                   >
-                    <option value="apprentice">Apprentice</option>
-                    <option value="tradesperson">Tradesperson / Sole Trader</option>
-                    <option value="employer">Employer / Business</option>
+                    {tradeStatusOptions(regPack).map((status) => (
+                      <option key={status.id} value={status.id}>{status.label}</option>
+                    ))}
                   </select>
+                  <p className="mt-1 text-[11px] text-slate-400">Every status gets full access — tickets are optional add-ons.</p>
                 </div>
 
                 <div>
@@ -377,7 +378,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                 </div>
               )}
 
-              {regUserType === 'apprentice' && (
+              {regTradeStatus === 'apprentice' && (
                 <div>
                   <label className="block text-xs font-semibold mb-1">Apprentice Phase</label>
                   <select value={regPhase} onChange={(e) => setRegPhase(Number(e.target.value))} className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>

@@ -35,6 +35,16 @@ export const IE_PACK: CountryPack = {
   ],
   apprenticeStages: [1,2,3,4,5,6,7].map((p) => ({ value: p, label: `Phase ${p}` })),
   apprenticeStageLabel: 'Apprentice phase',
+  tradeStatuses: {
+    apprentice: { label: 'Apprentice', shortLabel: 'Apprentice', description: 'Currently training as an apprentice' },
+    qualified_tradesperson: { label: 'Qualified tradesperson', shortLabel: 'Qualified', description: 'Qualified in my trade' },
+    experienced_tradesperson: { label: 'Experienced tradesperson', shortLabel: 'Experienced', description: 'Experienced in my trade' },
+    self_taught_handyman: { label: 'Self-taught / handyman', shortLabel: 'Self-taught', description: 'Learned on the job, from family, or by doing' },
+    labourer_general_operative: { label: 'Labourer / general operative', shortLabel: 'General operative', description: 'Site labouring and general operative work' },
+    retired_tradesperson: { label: 'Retired tradesperson', shortLabel: 'Retired', description: 'Retired from the tools, still part of the trade community' },
+    employer_business: { label: 'Employer / business', shortLabel: 'Employer', description: 'Hiring, contracting, supplying or running a trade business' },
+  },
+  trainedViaPlaceholder: 'e.g. SOLAS, employer-trained, self-taught, family trade',
   trades: GENERATION_APPRENTICESHIP_SECTORS.flatMap((s) => s.trades),
   legal: {
     privacyLaw: 'GDPR and the Data Protection Act 2018',

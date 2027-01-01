@@ -1210,3 +1210,141 @@ Credential records are self-declared (`credential_records` jsonb:
 ids and labels come from `src/config/countries/` (IE: Safe Pass, RGII,
 F-Gas, CSCS categories, IPAF, CIF, SOLAS, …). No verification flow exists
 yet — `verified` must only ever be set server-side when one is built.
+
+## 11. Inclusive trade status (experienced, self-taught, labourer, retired)
+
+Trade status is self-declared and positive for every route into the trades:
+`apprentice`, `qualified_tradesperson`, `experienced_tradesperson`,
+`self_taught_handyman`, `labourer_general_operative`,
+`retired_tradesperson`, `employer_business`. It never gates posting, jobs,
+marketplace, CV or stolen-gear alerts. Credentials/tickets remain optional
+add-ons; a `VERIFIED` badge is only for server-verified credential records,
+everything else is shown as self-declared.
+
+Run this idempotent block after §10. Until it runs, the app derives status
+from legacy fields locally and retries profile writes without the new
+columns, so nothing breaks on a pre-migration database.
+
+```sql
+-- Inclusive status + CV trust fields
+alter table public.profiles
+  add column if not exists trade_status text
+    check (trade_status in (
+      'apprentice','qualified_tradesperson','experienced_tradesperson',
+      'self_taught_handyman','labourer_general_operative',
+      'retired_tradesperson','employer_business'
+    )),
+  add column if not exists trained_via text,
+  add column if not exists testimonials jsonb default '[]'::jsonb;
+
+-- Backfill existing users. The old UI forced non-apprentices to display as
+-- qualified, so do not preserve that claim without formal-registration
+-- evidence; experience-based statuses are editable in one tap.
+update public.profiles
+set trade_status = case
+  when account_type = 'business' or business_category is not null then 'employer_business'
+  when is_apprentice or apprentice_phase is not null then 'apprentice'
+  when trade::text = 'General Operative' then 'labourer_general_operative'
+  when solas_id is not null
+    or credential_records @> '[{"credentialId":"apprenticeship_authority"}]'::jsonb
+    or credential_records @> '[{"credentialId":"electrical_registration"}]'::jsonb
+    or credential_records @> '[{"credentialId":"gas_registration"}]'::jsonb
+    or credential_records @> '[{"credentialId":"f_gas"}]'::jsonb
+    then 'qualified_tradesperson'
+  when coalesce(years_experience, 0) >= 2 then 'experienced_tradesperson'
+  else 'self_taught_handyman'
+end
+where trade_status is null;
+
+update public.profiles set is_apprentice = (trade_status = 'apprentice');
+
+-- Jobs: experienced and labourer/general-operative roles alongside existing types.
+-- Default is open (no required tickets) in the app; employers add only
+-- tickets genuinely required for the work.
+alter type public.job_type add value if not exists 'Experienced Hire';
+alter type public.job_type add value if not exists 'Labourer / General Operative';
+alter table public.jobs alter column job_type set default 'Experienced Hire';
+
+-- Public view: status/CV trust fields are public; phone, email and
+-- solas_id never are.
+create or replace view public.public_profiles as
+select
+  id, name, handle, trade, account_type, business_category, business_tier,
+  has_safe_pass, safe_pass_expiry, is_apprentice, apprentice_phase,
+  years_experience, avatar_url, bio, town, county, country, country_code,
+  round(latitude::numeric, 2)::double precision as latitude,
+  round(longitude::numeric, 2)::double precision as longitude,
+  has_cif_badge, premium_tier, followers_count, following_user_ids,
+  portfolio, work_history, skills, is_verified, created_at,
+  headline, secondary_trades, availability, contact_preferences,
+  cv_skills, credential_records, apprentice_employer, apprentice_hours, cv_link,
+  trade_status, trained_via, testimonials
+from public.profiles;
+grant select on public.public_profiles to anon, authenticated;
+```
+
+After running the block above, update the signup trigger so registration
+metadata (`tradeStatus`, `trainedVia`, `yearsExperience`) provisions the
+profile directly. This replaces the §5 function; the trigger itself is
+unchanged.
+
+```sql
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer set search_path = ''
+as $$
+declare
+  v_trade text;
+  v_name text;
+  v_status text;
+begin
+  v_name := coalesce(new.raw_user_meta_data ->> 'name', split_part(new.email, '@', 1));
+  v_trade := coalesce(new.raw_user_meta_data ->> 'trade', 'General Contractor');
+  v_status := coalesce(new.raw_user_meta_data ->> 'tradeStatus', 'experienced_tradesperson');
+  if v_status not in (
+    'apprentice','qualified_tradesperson','experienced_tradesperson',
+    'self_taught_handyman','labourer_general_operative',
+    'retired_tradesperson','employer_business'
+  ) then
+    v_status := 'experienced_tradesperson';
+  end if;
+
+  insert into public.profiles (
+    id, name, handle, trade, account_type, email, phone, avatar_url,
+    town, county, latitude, longitude, has_safe_pass, is_apprentice,
+    solas_id, apprentice_phase, years_experience, following_user_ids,
+    followers_count, skills, portfolio, work_history,
+    trade_status, trained_via, testimonials
+  )
+  values (
+    new.id,
+    v_name,
+    coalesce(new.raw_user_meta_data ->> 'handle', '@' || lower(regexp_replace(v_name, '[^a-zA-Z0-9]', '', 'g'))),
+    v_trade::public.trade_type,
+    case when v_status = 'employer_business' then 'business'::public.account_type else 'individual'::public.account_type end,
+    coalesce(new.email, ''),
+    coalesce(new.raw_user_meta_data ->> 'phone', ''),
+    null,
+    coalesce(new.raw_user_meta_data ->> 'town', 'Dublin City'),
+    coalesce(new.raw_user_meta_data ->> 'county', 'Dublin'),
+    coalesce((new.raw_user_meta_data ->> 'latitude')::double precision, 53.3498),
+    coalesce((new.raw_user_meta_data ->> 'longitude')::double precision, -6.2603),
+    false,
+    v_status = 'apprentice',
+    null,
+    case when v_status = 'apprentice' then new.raw_user_meta_data ->> 'apprenticePhase' else null end,
+    coalesce((new.raw_user_meta_data ->> 'yearsExperience')::integer, 0),
+    '{}'::text[], 0, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb,
+    v_status,
+    nullif(new.raw_user_meta_data ->> 'trainedVia', ''),
+    '[]'::jsonb
+  )
+  on conflict (id) do update set
+    email = excluded.email,
+    updated_at = timezone('utc'::text, now());
+
+  return new;
+end;
+$$;
+```

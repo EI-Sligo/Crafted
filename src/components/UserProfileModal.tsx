@@ -21,7 +21,8 @@ import { UserProfile, CustomUserGroup } from '../types';
 import { storageService } from '../services/storage';
 import { useTheme } from '../context/ThemeContext';
 import { useCountryPack } from '../context/CountryContext';
-import { credentialById, formatMoney, formatDistance, formatLocation } from '../config/countries';
+import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatusLabel } from '../config/countries';
+import { tradeStatusOf } from '../utils/tradeStatus';
 import { CvPortfolioSection } from './CvPortfolioSection';
 import { contactPreferencesOf } from '../utils/cv';
 
@@ -236,13 +237,17 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
           {/* Badges */}
           <div className="flex items-center space-x-2 flex-wrap gap-y-1.5">
+            <span className="inline-flex items-center space-x-1 bg-amber-500/15 text-amber-500 border border-amber-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
+              <Award className="w-3.5 h-3.5" />
+              <span>{tradeStatusLabel(pack, tradeStatusOf(profileUser))}</span>
+            </span>
             {profileUser.hasSafePass && (
               <span className="inline-flex items-center space-x-1 bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                <span>{(credentialById(pack, 'site_safety')?.shortLabel ?? '')} Valid (Expires: {profileUser.safePassExpiry})</span>
+                <span>{(credentialById(pack, 'site_safety')?.shortLabel ?? '')} listed (expires: {profileUser.safePassExpiry})</span>
               </span>
             )}
-            {profileUser.accountType !== 'business' && (profileUser.isApprentice || profileUser.trade.includes('Apprentice')) && profileUser.apprenticePhase && (
+            {tradeStatusOf(profileUser) === 'apprentice' && profileUser.apprenticePhase && (
               <span className="inline-flex items-center space-x-1 bg-sky-500/15 text-sky-500 border border-sky-500/30 text-[10px] font-bold px-2 py-0.5 rounded-lg">
                 <Award className="w-3.5 h-3.5" />
                 <span>Phase {profileUser.apprenticePhase} Apprentice</span>
@@ -327,7 +332,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             </div>
 
             <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'} leading-relaxed`}>
-              Verified trade competencies endorsed by peers. Tap any chip to endorse {isMe ? 'your skills' : `${profileUser.name.split(' ')[0]}'s trade expertise`}.
+              Trade skills endorsed by peers. Tap any chip to endorse {isMe ? 'your skills' : `${profileUser.name.split(' ')[0]}'s trade expertise`}.
             </p>
 
             {endorseFeedback && (

@@ -41,6 +41,16 @@ export const GB_PACK: CountryPack = {
   ],
   apprenticeStages: [1,2,3,4].map((y) => ({ value: y, label: `Year ${y}` })),
   apprenticeStageLabel: 'Apprenticeship year',
+  tradeStatuses: {
+    apprentice: { label: 'Apprentice', shortLabel: 'Apprentice', description: 'Currently training as an apprentice' },
+    qualified_tradesperson: { label: 'Qualified tradesperson', shortLabel: 'Qualified', description: 'Qualified in my trade' },
+    experienced_tradesperson: { label: 'Experienced tradesperson', shortLabel: 'Experienced', description: 'Experienced in my trade' },
+    self_taught_handyman: { label: 'Self-taught / handyman', shortLabel: 'Self-taught', description: 'Learned on the job, from family, or by doing' },
+    labourer_general_operative: { label: 'Labourer / general operative', shortLabel: 'Labourer', description: 'Site labouring and general operative work' },
+    retired_tradesperson: { label: 'Retired tradesperson', shortLabel: 'Retired', description: 'Retired from the tools, still part of the trade community' },
+    employer_business: { label: 'Employer / business', shortLabel: 'Employer', description: 'Hiring, contracting, supplying or running a trade business' },
+  },
+  trainedViaPlaceholder: 'e.g. apprenticeship, employer-trained, self-taught, family trade',
   trades: ['Electrician','Plumber','Carpenter & Joiner','Bricklayer','Plasterer','Painter & Decorator','Roofer','Scaffolder','Heating Engineer','Groundworker','Plant Operator','Welder & Fabricator','Tiler','Floor Layer','Landscaper','General Operative','Glazier','General Contractor'],
   legal: {
     privacyLaw: 'UK GDPR and the Data Protection Act 2018',

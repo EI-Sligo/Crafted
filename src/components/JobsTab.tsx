@@ -27,6 +27,7 @@ import {
   UserProfile,
   GeoLocation,
   JOB_POSTING_TIERS,
+  JOB_TYPES,
   GENERATION_APPRENTICESHIP_SECTORS,
 } from '../types';
 import { storageService } from '../services/storage';
@@ -94,7 +95,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
 
   // Form states for posting a new job
   const [formTitle, setFormTitle] = useState('');
-  const [formType, setFormType] = useState<JobType>('Apprentice');
+  const [formType, setFormType] = useState<JobType>('Experienced Hire');
   const [formTrade, setFormTrade] = useState<TradeType>(currentUser.trade);
   const [formTargetPhase, setFormTargetPhase] = useState('Phase 1 (Junior/Entry)');
   const [formDesc, setFormDesc] = useState('');
@@ -103,7 +104,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   const [formRateType, setFormRateType] = useState<JobListing['rateType']>('hourly');
   const [formCompany, setFormCompany] = useState(currentUser.name + ' Contracting');
   const [formTown, setFormTown] = useState(currentLocation.town);
-  const [formRequiredCredentials, setFormRequiredCredentials] = useState<string[]>(['site_safety']);
+  const [formRequiredCredentials, setFormRequiredCredentials] = useState<string[]>([]); // default open; employers add legally required tickets
   const formSafePassRequired = formRequiredCredentials.includes('site_safety');
   const [selectedTier, setSelectedTier] = useState<JobListing['tier']>('basic');
 
@@ -235,7 +236,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
             Trades & Apprenticeship Jobs
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-            Advertise for registered apprentices, qualified site crew, or subcontract packages {pack.copy.acrossCountry}.
+            Advertise for apprentices, qualified and experienced tradespeople, labourers, or subcontract packages {pack.copy.acrossCountry}.
           </p>
 
           <div className="flex flex-wrap items-center gap-2 pt-2">
@@ -333,7 +334,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
 
         {/* Role Type Filter Tabs */}
         <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 scrollbar-none">
-          {(['All', 'Apprentice', 'Qualified Hire', 'Subcontract'] as Array<'All' | JobType>).map((type) => (
+          {(['All', ...JOB_TYPES] as Array<'All' | JobType>).map((type) => (
             <button
               key={type}
               onClick={() => setSelectedType(type)}
@@ -474,7 +475,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   </div>
                 </div>
 
-                {/* Badges strip: Role, Trade, SOLAS Phase, Safe Pass, Distance */}
+                {/* Badges strip: role, trade, apprentice phase, required tickets, distance */}
                 <div className="flex items-center space-x-2 text-xs flex-wrap gap-y-1">
                   <span className="bg-amber-500 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full">
                     {job.jobType}
@@ -581,7 +582,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. Apprentice Plumber (Phase 2-4) – Domestic Heating"
+                  placeholder="e.g. Experienced Painter – Domestic & Commercial"
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
                   className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
@@ -603,15 +604,13 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                       isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
                     }`}
                   >
-                    <option value="Apprentice">Apprentice Position</option>
-                    <option value="Qualified Hire">Qualified Hire</option>
-                    <option value="Subcontract">Subcontract Work</option>
+                    {JOB_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
                   </select>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold mb-1">
-                    Trade Discipline (Generation Apprenticeship)
+                    Trade
                   </label>
                   <PickerField
                     ariaLabel="Trade discipline"
@@ -722,13 +721,14 @@ export const JobsTab: React.FC<JobsTabProps> = ({
               </div>
 
               <fieldset className={`p-3 rounded-2xl border space-y-2 ${isDark ? 'bg-slate-800/60 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
-                <legend className="text-xs font-bold px-1">Required qualifications & tickets</legend>
+                <legend className="text-xs font-bold px-1">Required qualifications & tickets (optional)</legend>
                 <PickerField
                   ariaLabel="Required qualifications and tickets"
                   valueLabel={formRequiredCredentials.length ? `${formRequiredCredentials.length} ticket${formRequiredCredentials.length > 1 ? 's' : ''} required` : 'Add required tickets (optional)'}
                   placeholder={formRequiredCredentials.length === 0}
                   onClick={() => setPicker('formCredentials')}
                 />
+                <p className="text-[11px] text-slate-400">Default is open to every status. Only require tickets the work genuinely needs.</p>
                 <div className="pt-1">
                   <SelectedChips
                     values={formRequiredCredentials.map((id) => credentialShortLabel(pack, id))}
@@ -760,7 +760,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 open={picker === 'formCredentials'}
                 onClose={() => setPicker(null)}
                 title="Required tickets"
-                subtitle={`Tickets relevant to ${formTrade}.`}
+                subtitle={`Only add tickets genuinely required for this role — e.g. Safe Pass, RGII or Safe Electric where the work requires them. Leave empty to keep the job open to every status.`}
                 groups={[{ options: credentialsForTrades(pack, [formTrade]).map((c) => ({ value: c.id, label: c.label, sublabel: c.shortLabel })) }]}
                 selected={formRequiredCredentials}
                 multi
