@@ -22,15 +22,191 @@ export const PRICE_CATALOGUE: Record<string, CatalogueProduct> = {
 };
 // Row shape of public.pricing (admin-editable prices). The catalogue above is
 // the fallback seed when the pricing table is missing/empty.
-export interface PricingRow { product_id: string; label: string; amount_cents: number; currency: string; interval: string | null; active: boolean; vat_inclusive: boolean; updated_at: string | null; }
+export interface PricingRow { product_id: string; label: string; amount_cents: number; currency: string; interval: string | null; active: boolean; vat_inclusive: boolean; updated_at: string | null; tagline?: string; duration_text?: string; benefits?: string[]; }
+/** Honest seeded offering copy (admin-editable in pricing table). */
+export const OFFERING_DEFAULTS: Record<string, { label: string; tagline: string; duration_text: string; benefits: string[] }> = {
+ "apprentice_sponsor": {
+  "label": "Apprentice Sponsor",
+  "tagline": "Back the next generation coming through the trade.",
+  "duration_text": "Per month",
+  "benefits": [
+   "Sponsor badge on your profile",
+   "Show support for apprentices starting out",
+   "Cancel anytime"
+  ]
+ },
+ "master_contractor": {
+  "label": "Master Contractor",
+  "tagline": "For established contractors who want to stand out.",
+  "duration_text": "Per month",
+  "benefits": [
+   "Master Contractor badge on your profile",
+   "2 free classified boosts included every month",
+   "Cancel anytime"
+  ]
+ },
+ "bus_tier_2": {
+  "label": "Employer Pro",
+  "tagline": "For employers hiring tradespeople and apprentices.",
+  "duration_text": "Per month",
+  "benefits": [
+   "Employer Pro business status",
+   "4 free Basic job postings included every month",
+   "Then pay per job — credits tracked in admin",
+   "Cancel anytime"
+  ]
+ },
+ "bus_tier_3": {
+  "label": "Manufacturer Showcase",
+  "tagline": "For tool and material brands reaching site crews.",
+  "duration_text": "Per month",
+  "benefits": [
+   "Manufacturer Showcase business status",
+   "Business profile for your brand",
+   "1 free Standard feed ad included every month",
+   "Cancel anytime"
+  ]
+ },
+ "provider_public": {
+  "label": "Training Provider \u2014 Public / Reduced Rate",
+  "tagline": "Reduced rate for SOLAS/state agencies, ETBs and technological universities/colleges.",
+  "duration_text": "Per month",
+  "benefits": [
+   "Unlimited course listings while subscribed",
+   "Verification required for the reduced rate",
+   "Enrolment and course fees handled by you",
+   "Cancel anytime"
+  ]
+ },
+ "provider_private": {
+  "label": "Training Provider \u2014 Private",
+  "tagline": "For private training providers listing courses.",
+  "duration_text": "Per month",
+  "benefits": [
+   "Unlimited course listings while subscribed",
+   "Free, part-funded or paid courses",
+   "Enrolment and course fees handled by you",
+   "Cancel anytime"
+  ]
+ },
+ "ad_tier_1": {
+  "label": "Standard Feed Ad",
+  "tagline": "A sponsored ad in the trade feed.",
+  "duration_text": "7 days",
+  "benefits": [
+   "Sponsored ad shown in the trade feed",
+   "Headline, text, image and link",
+   "Clearly labelled as sponsored"
+  ]
+ },
+ "ad_tier_2": {
+  "label": "Featured Feed Ad",
+  "tagline": "Longer-running sponsored ad with priority placement.",
+  "duration_text": "30 days",
+  "benefits": [
+   "Sponsored ad shown in the trade feed",
+   "Priority placement over standard ads",
+   "Headline, text, image and link",
+   "Clearly labelled as sponsored"
+  ]
+ },
+ "job_tier_1": {
+  "label": "Basic Job Listing",
+  "tagline": "Standard listing on the jobs board.",
+  "duration_text": "14 days",
+  "benefits": [
+   "Listed on the jobs board",
+   "Candidates message you in the app"
+  ]
+ },
+ "job_tier_2": {
+  "label": "Priority Trade Hiring",
+  "tagline": "Featured job listing that stands out.",
+  "duration_text": "30 days",
+  "benefits": [
+   "Featured badge on your job listing",
+   "Listed ahead of basic jobs",
+   "Candidates message you in the app"
+  ]
+ },
+ "job_tier_3": {
+  "label": "Contractor Pro Blast",
+  "tagline": "Top placement for hard-to-fill roles.",
+  "duration_text": "60 days",
+  "benefits": [
+   "Top placement on the jobs board",
+   "Featured badge on your job listing",
+   "Candidates message you in the app"
+  ]
+ },
+ "class_tier_1": {
+  "label": "Standard Classified",
+  "tagline": "Sell tools and gear to local tradespeople.",
+  "duration_text": "30 days",
+  "benefits": [
+   "Listed in Classifieds",
+   "Buyers message you in the app",
+   "Photo gallery"
+  ]
+ },
+ "class_tier_2": {
+  "label": "Boosted Classified",
+  "tagline": "Pin your listing above standard classifieds.",
+  "duration_text": "7 days pinned",
+  "benefits": [
+   "Pinned above standard listings",
+   "Featured badge",
+   "Buyers message you in the app"
+  ]
+ },
+ "class_tier_3": {
+  "label": "Premium Showcase Classified",
+  "tagline": "Top-of-category placement for bigger items.",
+  "duration_text": "14 days pinned",
+  "benefits": [
+   "Top-of-category placement",
+   "Featured badge",
+   "Buyers message you in the app"
+  ]
+ },
+ "stolen_tier_1": {
+  "label": "Stolen Gear \u2014 Local Alert",
+  "tagline": "Free alert to tradespeople near you.",
+  "duration_text": "Local (50km)",
+  "benefits": [
+   "Alert shown to users within 50km",
+   "Free \u2014 safety first"
+  ]
+ },
+ "stolen_tier_2": {
+  "label": "Stolen Gear \u2014 Regional Alert",
+  "tagline": "Wider alert across your region.",
+  "duration_text": "Regional (150km)",
+  "benefits": [
+   "Alert shown to users within 150km",
+   "Red alert banner in the app"
+  ]
+ },
+ "stolen_tier_3": {
+  "label": "Stolen Gear \u2014 National Alert",
+  "tagline": "Alert across Ireland.",
+  "duration_text": "National",
+  "benefits": [
+   "Alert shown to users nationwide",
+   "Red alert banner in the app"
+  ]
+ }
+};
 export function cataloguePricingRows(): PricingRow[] {
   return Object.entries(PRICE_CATALOGUE).map(([product_id, p]) => ({
-    product_id, label: p.name, amount_cents: p.amountCents, currency: 'eur',
+    product_id, label: OFFERING_DEFAULTS[product_id]?.label || p.name, amount_cents: p.amountCents, currency: 'eur',
     interval: p.mode === 'subscription' ? 'month' : 'one_time',
     active: true, vat_inclusive: true, updated_at: null,
+    tagline: OFFERING_DEFAULTS[product_id]?.tagline || '', duration_text: OFFERING_DEFAULTS[product_id]?.duration_text || '',
+    benefits: OFFERING_DEFAULTS[product_id]?.benefits || [],
   }));
 }
-export function validatePricingInput(body: any): { ok: true; product_id: string; label: string; amount_cents: number; active: boolean } | { ok: false; error: string } {
+export function validatePricingInput(body: any): { ok: true; product_id: string; label: string; amount_cents: number; active: boolean; tagline: string; duration_text: string; benefits: string[] } | { ok: false; error: string } {
   const product_id = typeof body?.product_id === 'string' ? body.product_id : '';
   if (!PRICE_CATALOGUE[product_id]) return { ok: false, error: 'Unknown product_id' };
   const label = typeof body?.label === 'string' ? body.label.trim() : '';
@@ -39,7 +215,11 @@ export function validatePricingInput(body: any): { ok: true; product_id: string;
   if (!Number.isInteger(amount_cents) || amount_cents < 50 || amount_cents > 1_000_000) return { ok: false, error: 'amount_cents must be an integer between 50 and 1000000' };
   const active = body?.active === undefined ? true : body.active;
   if (typeof active !== 'boolean') return { ok: false, error: 'active must be a boolean' };
-  return { ok: true, product_id, label, amount_cents, active };
+  const tagline = typeof body?.tagline === 'string' ? body.tagline.trim().slice(0, 200) : '';
+  const duration_text = typeof body?.duration_text === 'string' ? body.duration_text.trim().slice(0, 60) : '';
+  const benefits = Array.isArray(body?.benefits)
+    ? body.benefits.filter((b: any) => typeof b === 'string' && b.trim()).map((b: string) => b.trim().slice(0, 140)).slice(0, 8) : [];
+  return { ok: true, product_id, label, amount_cents, active, tagline, duration_text, benefits };
 }
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 15 * 1024 * 1024;

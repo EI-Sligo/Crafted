@@ -51,7 +51,7 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
     try {
       if (!item.productId) throw new Error('This item is not available for checkout.');
       const result = await stripeService.redirectToCheckout({ productId: item.productId, itemId: item.itemId, promoCode: promoCode.trim() || undefined });
-      if (result.free) { setIsRedirecting(false); onSuccess(); onClose(); }
+      if (result.free) { setIsRedirecting(false); if (result.offerNote) alert(result.offerNote); onSuccess(); onClose(); }
     } catch (err: any) {
       console.error('[Stripe Checkout Error]', err);
       setIsRedirecting(false);

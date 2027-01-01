@@ -554,6 +554,22 @@ export const storageService = {
     this.toggleLikePost(postId);
   },
 
+  /** Set exact like state (server truth / optimistic rollback). */
+  setPostLike(postId: string, liked: boolean, count: number): void {
+    const isLive = this.getAppMode() === 'live';
+    const key = isLive ? STORAGE_KEYS.LIVE_POSTS : STORAGE_KEYS.POSTS;
+    const posts = this.getPosts();
+    const post = posts.find((p) => p.id === postId);
+    if (post) {
+      post.isLiked = liked;
+      post.likedByCurrentUser = liked;
+      post.likes = Math.max(0, count);
+      post.likesCount = post.likes;
+      localStorage.setItem(key, JSON.stringify(posts));
+      notifyStoreChange();
+    }
+  },
+
   getComments(): PostComment[] {
     const isLive = this.getAppMode() === 'live';
     const key = isLive ? STORAGE_KEYS.LIVE_COMMENTS : STORAGE_KEYS.COMMENTS;

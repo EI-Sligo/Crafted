@@ -54,6 +54,9 @@ export interface AdminPricingItem {
   interval: string | null;
   active: boolean;
   vat_inclusive: boolean;
+  tagline?: string;
+  duration_text?: string;
+  benefits?: string[];
 }
 
 export interface AdminUser {
@@ -71,6 +74,7 @@ export interface AdminUser {
   provider_plan: string | null;
   provider_status: string | null;
   is_founding?: boolean;
+  credits?: { job_basic: number; ad_standard: number; class_boost: number };
   created_at: string | null;
 }
 
@@ -200,6 +204,9 @@ export const adminService = {
   deactivateOfferPlan(slug: string): Promise<{ plans: OfferPlan[]; freeBoost: boolean }> { return adminRequest(`/api/admin/offer-plans?slug=${encodeURIComponent(slug)}`, { method: 'DELETE' }); },
   createPromo(body: Record<string, unknown>): Promise<unknown> { return adminRequest('/api/admin/promos', { method: 'POST', body }); },
   deactivatePromo(code: string): Promise<unknown> { return adminRequest(`/api/admin/promos?code=${encodeURIComponent(code)}`, { method: 'DELETE' }); },
+  adjustCredits(userId: string, creditType: string, delta: number): Promise<{ left: number }> {
+    return adminRequest(`/api/admin/users/${encodeURIComponent(userId)}/action`, { method: 'POST', body: { action: 'adjust_credits', credit_type: creditType, delta } });
+  },
   setFounding(userId: string, founding: boolean): Promise<unknown> {
     return adminRequest(`/api/admin/users/${encodeURIComponent(userId)}/action`, { method: 'POST', body: { action: 'set_founding', founding } });
   },
@@ -217,6 +224,9 @@ export const adminService = {
     label: string;
     amount_cents: number;
     active: boolean;
+    tagline?: string;
+    duration_text?: string;
+    benefits?: string[];
   }): Promise<unknown> {
     return adminRequest('/api/admin/pricing', { method: 'PUT', body: item });
   },

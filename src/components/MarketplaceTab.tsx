@@ -28,6 +28,7 @@ import { useCountryPack } from '../context/CountryContext';
 import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 import { PickerSheet, PickerField, flatPickerGroup } from './PickerSheet';
 import { dedupePreferServer } from '../utils/dedupe';
+import { fetchOfferings, applyOfferings, type Offering } from '../services/pricingService';
 
 interface MarketplaceTabProps {
   currentUser: UserProfile;
@@ -59,6 +60,9 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   const isDark = theme === 'dark';
 
   const [items, setItems] = useState<MarketplaceItem[]>(storageService.getMarketplaceItems({ limit: DEFAULT_PAGE_SIZE, offset: 0 }));
+  const [offerings, setOfferings] = useState<Map<string, Offering>>(new Map());
+  useEffect(() => { let m = true; fetchOfferings().then((o) => { if (m) setOfferings(o); }); return () => { m = false; }; }, []);
+  const classifiedTiers = applyOfferings(CLASSIFIEDS_TIERS, offerings);
   const [hasMoreItems, setHasMoreItems] = useState(false);
   const [isLoadingMoreItems, setIsLoadingMoreItems] = useState(false);
   const [offlineStatus, setOfflineStatus] = useState(storageService.getCachedMarketplaceWithStatus());
@@ -796,7 +800,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   Select Classified Placement Tier (From {formatMoney(pack, 0.99)})
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {CLASSIFIEDS_TIERS.map((tier, idx) => {
+                  {classifiedTiers.map((tier, idx) => {
                     const isSelected = formTierIndex === idx;
                     return (
                       <button
@@ -855,7 +859,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   disabled={!formTitle.trim() || !formDesc.trim() || formPrice <= 0 || isCompressing || isSaving}
                   className="bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md min-h-[44px]"
                 >
-                  {editingItem ? (isSaving ? 'Saving…' : 'Save changes') : `Proceed & Pay ${formatMoney(pack, CLASSIFIEDS_TIERS[formTierIndex].priceEuros)}`}
+                  {editingItem ? (isSaving ? 'Saving…' : 'Save changes') : `Proceed & Pay ${formatMoney(pack, classifiedTiers[formTierIndex].priceEuros)}`}
                 </button>
               </div>
             </form>

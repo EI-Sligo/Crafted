@@ -53,7 +53,7 @@ import { useCountryPack } from '../context/CountryContext';
 import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatusLabel } from '../config/countries';
 import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
 import { PROVIDER_PLANS, hasActiveProviderPlan, isPublicProviderCategory, providerPlanForCategory } from '../utils/providerPricing';
-import { fetchPricingEuros, priceEuros } from '../services/pricingService';
+import { fetchOfferings, fetchPricingEuros, priceEuros, type Offering } from '../services/pricingService';
 import { fetchFoundingOffer, foundingBannerText, type FoundingOffer } from '../utils/offers';
 
 interface ProfileTabProps {
@@ -90,6 +90,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   }, [currentUser]);
 
   const [pricing, setPricing] = useState<Map<string, number>>(new Map());
+  const [offerings, setOfferings] = useState<Map<string, Offering>>(new Map());
   const [founding, setFounding] = useState<FoundingOffer | null>(null);
   useEffect(() => { fetchFoundingOffer().then(setFounding); }, []);
   // Refresh plan fields from the server on open (and when Tiers/settings
@@ -98,6 +99,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   useEffect(() => {
     let mounted = true;
     fetchPricingEuros().then((p) => { if (mounted) setPricing(p); });
+    fetchOfferings().then((o) => { if (mounted) setOfferings(o); });
     supabaseService.getProfileById(currentUser.id).then((fresh) => {
       if (!mounted || !fresh) return;
       setUser((prev) => {
@@ -1388,11 +1390,16 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 return (
                 <div key={plan.productId} className={`rounded-xl p-4 flex flex-col justify-between border ${isCurrentPlan ? 'border-emerald-500/60' : ''} ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
                   <div>
-                    <div className="text-xs font-bold text-amber-500">{plan.name}</div>
+                    <div className="text-xs font-bold text-amber-500">{offerings.get(plan.productId)?.name || plan.name}</div>
                     <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
                       {formatMoney(pack, priceEuros(pricing, plan.productId, plan.price))} <span className="text-xs font-normal text-slate-400">/ month</span>
                     </div>
-                    <p className={`text-[11px] mt-2 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{plan.blurb}</p>
+                    <p className={`text-[11px] mt-2 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{offerings.get(plan.productId)?.tagline || plan.blurb}</p>
+                    {(offerings.get(plan.productId)?.benefits?.length ?? 0) > 0 && (
+                      <ul className={`text-[11px] mt-2 space-y-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                        {offerings.get(plan.productId)!.benefits.map((b) => <li key={b}>✓ {b}</li>)}
+                      </ul>
+                    )}
                   </div>
                   <button
                     disabled={isCurrentPlan}

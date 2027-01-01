@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Sparkles, X, Camera, ShieldCheck, CheckCircle, ExternalLink, Tag, DollarSign } from 'lucide-react';
 import { UserProfile, PricingTier, AD_TIERS, TradeType } from '../types';
@@ -9,12 +9,14 @@ import { useTheme } from '../context/ThemeContext';
 import { useCountryPack } from '../context/CountryContext';
 import { formatMoney, formatDistance, formatLocation } from '../config/countries';
 import { PickerSheet, PickerField, tradePickerGroups } from './PickerSheet';
+import { fetchOfferings, applyOfferings } from '../services/pricingService';
+import { supabaseService } from '../services/supabaseService';
 
 interface AdCreatorModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentUser: UserProfile;
-  onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; productId?: string }) => void;
+  onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; productId?: string; itemId?: string }) => void;
 }
 
 export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
@@ -25,7 +27,9 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
 }) => {
   const pack = useCountryPack();
   const { isDark } = useTheme();
+  const [adTiers, setAdTiers] = useState<PricingTier[]>(AD_TIERS);
   const [selectedTier, setSelectedTier] = useState<PricingTier>(AD_TIERS[0]);
+  useEffect(() => { let m = true; fetchOfferings().then((o) => { if (m) { const t = applyOfferings(AD_TIERS, o); setAdTiers(t); setSelectedTier((prev) => t.find((x) => x.id === prev.id) || t[0]); } }); return () => { m = false; }; }, []);
   const [adTitle, setAdTitle] = useState('');
   const [adContent, setAdContent] = useState('');
   const [targetTrade, setTargetTrade] = useState<TradeType>(currentUser.trade);
@@ -53,24 +57,25 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adTitle.trim() || !adContent.trim()) return;
-
-    // Trigger Stripe Checkout simulation for advertisement campaign
+    if (!APP_CONFIG.IS_DEMO) {
+      // Live: draft ad first; included credit or Stripe webhook activates it.
+      try {
+        const itemId = await supabaseService.createAdDraft({ title: adTitle.trim(), content: adContent.trim(),
+          imageUrl: imageUrl || undefined, tradeTag: targetTrade, ctaLabel: ctaLabel.trim(), ctaUrl: ctaUrl.trim(), userId: currentUser.id });
+        onTriggerStripeCheckout({ title: `${selectedTier.name}: ${adTitle.trim()}`, priceEuros: selectedTier.priceEuros, type: 'job', productId: selectedTier.id, itemId });
+        onClose();
+      } catch (err: any) { alert(err?.message || 'Could not create ad draft. Please try again.'); }
+      return;
+    }
     onTriggerStripeCheckout({
       title: `${selectedTier.name}: ${adTitle.trim()}`,
       priceEuros: selectedTier.priceEuros,
       type: 'job',
       productId: selectedTier.id,
     });
-
-    if (!APP_CONFIG.IS_DEMO) {
-      // Live: the ad is published only after Stripe confirms payment via webhook.
-      alert('Complete Stripe checkout to publish your advertisement. It will go live once payment is confirmed.');
-      onClose();
-      return;
-    }
     // Demo only: simulate purchase and publish to feed
     stripeSubscriptionManager.purchaseAdCampaign(currentUser.id, selectedTier, {
       title: adTitle.trim(),
@@ -118,7 +123,7 @@ export const AdCreatorModal: React.FC<AdCreatorModalProps> = ({
               1. Select Advertisement Campaign Package
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {AD_TIERS.map((tier) => (
+              {adTiers.map((tier) => (
                 <div
                   key={tier.id}
                   onClick={() => setSelectedTier(tier)}
