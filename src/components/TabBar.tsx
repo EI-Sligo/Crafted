@@ -30,6 +30,7 @@ export const TabBar: React.FC<TabBarProps> = ({
 
   return (
     <nav
+      aria-label="Main"
       className={`shrink-0 select-none pb-safe transition-colors border-t ${
         isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-lg'
       }`}
@@ -41,6 +42,9 @@ export const TabBar: React.FC<TabBarProps> = ({
           return (
             <button
               key={tab.id}
+              type="button"
+              aria-label={tab.badge ? `${tab.label}, ${tab.badge} unread` : tab.label}
+              aria-current={isActive ? 'page' : undefined}
               onClick={() => onTabChange(tab.id)}
               className={`relative flex flex-col items-center justify-center space-y-1 transition-colors cursor-pointer min-h-[44px] py-2 ${
                 isActive
@@ -53,7 +57,7 @@ export const TabBar: React.FC<TabBarProps> = ({
               }`}
             >
               <div className="relative">
-                <Icon className={`w-5 h-5 transition-transform ${isActive ? 'scale-110' : ''}`} />
+                <Icon aria-hidden className={`w-5 h-5 transition-transform ${isActive ? 'scale-110' : ''}`} />
                 {tab.badge && tab.badge > 0 ? (
                   <span className="absolute -top-1.5 -right-2 bg-red-600 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-slate-900 animate-pulse">
                     {tab.badge}

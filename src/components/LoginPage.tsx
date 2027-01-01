@@ -27,7 +27,7 @@ import {
 import { authService } from '../services/authService';
 import { storageService } from '../services/storage';
 import { UserProfile, TradeType, GENERATION_APPRENTICESHIP_SECTORS, GeoLocation } from '../types';
-import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/seedData';
+import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
 import { autoDetectLocation } from '../services/locationService';
 import { APP_CONFIG } from '../config/appConfig';
@@ -50,7 +50,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
   const [regPassword, setRegPassword] = useState('');
   const [regPhone, setRegPhone] = useState('');
   const [regTrade, setRegTrade] = useState<TradeType>('Electrician');
-  const [regAccountType, setRegAccountType] = useState<'personal' | 'business'>('personal');
+  const [regUserType, setRegUserType] = useState<'apprentice' | 'tradesperson' | 'employer'>('tradesperson');
+  const regAccountType: 'personal' | 'business' = regUserType === 'employer' ? 'business' : 'personal';
+  const [regPhase, setRegPhase] = useState(1);
   const [regBusinessCategory, setRegBusinessCategory] = useState<'contractor_employer' | 'tool_manufacturer' | 'material_supplier'>('contractor_employer');
   const [regLocation, setRegLocation] = useState<GeoLocation>(GLOBAL_LOCATIONS[0] || IRISH_LOCATIONS[0]);
   const [regExperience, setRegExperience] = useState<number>(0);
@@ -106,11 +108,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
       phone: regPhone.trim(),
       location: regLocation,
       yearsExperience: Number(regExperience),
-    } as any, appMode);
+      userType: regUserType,
+      apprenticePhase: regUserType === 'apprentice' ? regPhase : undefined,
+    }, appMode);
 
     onLoginSuccess(newUser);
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Registration failed. Please try again.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Registration failed. Please try again.');
     }
   };
 
@@ -312,16 +316,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold mb-1">Account Persona Type</label>
+                  <label className="block text-xs font-semibold mb-1">I am joining as</label>
                   <select
-                    value={regAccountType}
-                    onChange={(e) => setRegAccountType(e.target.value as any)}
+                    value={regUserType}
+                    onChange={(e) => setRegUserType(e.target.value as typeof regUserType)}
                     className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${
                       isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                     }`}
                   >
-                    <option value="personal">Personal (Apprentice / Qualified / Sole Trader)</option>
-                    <option value="business">Business (Employer / Tool or Material Manufacturer)</option>
+                    <option value="apprentice">Apprentice</option>
+                    <option value="tradesperson">Tradesperson / Sole Trader</option>
+                    <option value="employer">Employer / Business</option>
                   </select>
                 </div>
 
@@ -348,7 +353,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                   <label className="block text-xs font-semibold mb-1">Business Category</label>
                   <select
                     value={regBusinessCategory}
-                    onChange={(e) => setRegBusinessCategory(e.target.value as any)}
+                    onChange={(e) => setRegBusinessCategory(e.target.value as typeof regBusinessCategory)}
                     className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${
                       isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                     }`}
@@ -356,6 +361,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
                     <option value="contractor_employer">Contractor & Employer (Hiring site crews)</option>
                     <option value="tool_manufacturer">Tool Manufacturer (Power tools & equipment)</option>
                     <option value="material_supplier">Material Supplier (Building supplies & cables)</option>
+                  </select>
+                </div>
+              )}
+
+              {regUserType === 'apprentice' && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Apprentice Phase</label>
+                  <select value={regPhase} onChange={(e) => setRegPhase(Number(e.target.value))} className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>
+                    {[1,2,3,4,5,6,7].map((ph) => <option key={ph} value={ph}>Phase {ph}</option>)}
                   </select>
                 </div>
               )}

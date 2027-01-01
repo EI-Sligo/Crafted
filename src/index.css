@@ -39,3 +39,9 @@ html, body {
     -webkit-tap-highlight-color: transparent;
   }
 }
+
+/* Visible keyboard focus everywhere (accessibility basics) */
+:focus-visible {
+  outline: 2px solid #f59e0b;
+  outline-offset: 2px;
+}

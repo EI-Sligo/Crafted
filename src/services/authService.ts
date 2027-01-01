@@ -1,9 +1,10 @@
-import { UserProfile } from '../types';
+import { GeoLocation, TradeType, UserProfile } from '../types';
 import { storageService } from './storage';
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import { supabaseService } from './supabaseService';
-import { IRISH_LOCATIONS } from '../data/seedData';
+import { IRISH_LOCATIONS } from '../data/locations';
 import { APP_CONFIG } from '../config/appConfig';
+import { getReferralSource, markOnboardingPending } from './onboarding';
 
 const STORAGE_KEY_AUTH_DEMO = 'crafted_auth_session_demo_v2';
 const STORAGE_KEY_AUTH_LIVE = 'crafted_auth_session_live_v2';
@@ -118,7 +119,7 @@ export const authService = {
               id: userId,
               name: userName,
               handle: `@${userName.toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
-              trade: data.user.user_metadata?.trade || 'Electrician',
+              trade: (data.user.user_metadata?.trade as TradeType) || 'Electrician',
               accountType: data.user.user_metadata?.accountType === 'business' ? 'business' : 'personal',
               hasSafePass: Boolean(data.user.user_metadata?.hasSafePass ?? false),
               safePassExpiry: '',
@@ -126,7 +127,7 @@ export const authService = {
               avatar: data.user.user_metadata?.avatar || '',
               phone: data.user.user_metadata?.phone || '',
               email: data.user.email || email,
-              location: data.user.user_metadata?.location || IRISH_LOCATIONS[0],
+              location: (data.user.user_metadata?.location as GeoLocation) || IRISH_LOCATIONS[0],
               followingUserIds: [],
               followersCount: 0,
               bio: data.user.user_metadata?.bio || 'Qualified Irish tradesperson active on site.',
@@ -139,7 +140,11 @@ export const authService = {
               apprenticePhase: data.user.user_metadata?.apprenticePhase,
               trackSolasLogbook: Boolean(data.user.user_metadata?.trackLogbook ?? true),
               solasId: data.user.user_metadata?.solasId,
+              userType: data.user.user_metadata?.userType,
             };
+            // Profile created from registration metadata (e.g. after email
+            // confirmation): first-run onboarding still applies.
+            if (data.user.user_metadata?.onboardingPending) markOnboardingPending(userId);
             await supabaseService.upsertProfile(profile);
           } else {
             // Sanitize any stale demo IDs from existing profiles
@@ -159,8 +164,8 @@ export const authService = {
 
           return { success: true, user: profile };
         }
-      } catch (err: any) {
-        return { success: false, error: err.message || 'Failed to authenticate with Supabase' };
+      } catch (err) {
+        return { success: false, error: err instanceof Error ? err.message : 'Failed to authenticate with Supabase' };
       }
     }
 
@@ -213,17 +218,20 @@ export const authService = {
       name: string;
       email: string;
       password?: string;
-      trade: any;
+      trade: TradeType;
       accountType: 'personal' | 'business';
-      businessCategory?: any;
+      businessCategory?: UserProfile['businessCategory'];
       phone: string;
-      location: any;
+      location: GeoLocation;
+      userType?: UserProfile['userType'];
+      apprenticePhase?: number;
+      yearsExperience?: number;
     },
     mode?: 'demo' | 'live'
   ): Promise<UserProfile> {
     const activeMode = mode || storageService.getAppMode();
     storageService.setAppMode(activeMode);
-    const isApprentice = data.accountType !== 'business' && data.trade.includes('Apprentice');
+    const isApprentice = data.userType ? data.userType === 'apprentice' : data.accountType !== 'business' && data.trade.includes('Apprentice');
     const userId = `usr_${Date.now()}`;
     const newUser: UserProfile = {
       id: userId,
@@ -231,7 +239,7 @@ export const authService = {
       handle: `@${data.name.toLowerCase().replace(/\s+/g, '_')}`,
       trade: data.trade,
       isApprentice,
-      apprenticePhase: isApprentice ? 1 : undefined,
+      apprenticePhase: isApprentice ? (data.apprenticePhase || 1) : undefined,
       trackSolasLogbook: isApprentice ? true : false,
       avatar: '',
       bio: `${data.name} - Verified ${
@@ -241,8 +249,8 @@ export const authService = {
       email: data.email,
       location: data.location,
       yearsExperience:
-        (data as any).yearsExperience !== undefined
-          ? Math.max(0, Number((data as any).yearsExperience))
+        data.yearsExperience !== undefined
+          ? Math.max(0, Number(data.yearsExperience))
           : isApprentice
           ? 1
           : 0,
@@ -259,6 +267,7 @@ export const authService = {
       premiumTier: 'none', // paid tiers come from Stripe webhook entitlements only
       followingUserIds: [],
       followersCount: 0,
+      userType: data.userType || (data.accountType === 'business' ? 'employer' : isApprentice ? 'apprentice' : 'tradesperson'),
     };
 
     // Live mode: register with Supabase Auth. Errors surface to the caller
@@ -283,6 +292,10 @@ export const authService = {
             county: data.location?.county || 'Dublin',
             location: data.location,
             isApprentice,
+            userType: newUser.userType,
+            apprenticePhase: newUser.apprenticePhase,
+            onboardingPending: true,
+            referredBy: getReferralSource(),
           },
         },
       });
@@ -294,6 +307,7 @@ export const authService = {
         throw new Error('Account created — check your email to confirm your account, then sign in.');
       }
       await supabaseService.upsertProfile(newUser);
+      markOnboardingPending(newUser.id);
       storageService.updateCurrentUser(newUser);
       this.setSession({
         isAuthenticated: true,
@@ -305,6 +319,7 @@ export const authService = {
     }
 
     // Demo mode: local-only profile, no real credentials involved.
+    markOnboardingPending(newUser.id);
     storageService.updateCurrentUser(newUser);
     this.setSession({
       isAuthenticated: true,

@@ -1,5 +1,5 @@
 import { GeoLocation } from '../types';
-import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/seedData';
+import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/locations';
 import { findClosestIrishLocation, LatLon } from '../utils/calculations';
 import { storageService } from './storage';
 import { Capacitor } from '@capacitor/core';

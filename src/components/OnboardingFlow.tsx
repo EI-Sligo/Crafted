@@ -1,0 +1,161 @@
+import React, { useState } from 'react';
+import { GraduationCap, HardHat, Briefcase, ArrowRight, MapPin } from 'lucide-react';
+import { GENERATION_APPRENTICESHIP_SECTORS, GeoLocation, TradeType, UserProfile } from '../types';
+import { IRISH_LOCATIONS } from '../data/locations';
+import { useTheme } from '../context/ThemeContext';
+import { landingTabForUserType, OnboardingUserType } from '../services/onboarding';
+import { TabType } from './TabBar';
+
+interface OnboardingFlowProps {
+  user: UserProfile;
+  onComplete: (updated: UserProfile, landingTab: TabType) => void;
+}
+
+const USER_TYPES: { id: OnboardingUserType; label: string; blurb: string; icon: React.ElementType }[] = [
+  { id: 'apprentice', label: "I'm an apprentice", blurb: 'Courses, logbook, jobs for your phase', icon: GraduationCap },
+  { id: 'tradesperson', label: "I'm a tradesperson", blurb: 'Feed, classifieds, work near you', icon: HardHat },
+  { id: 'employer', label: "I'm an employer / business", blurb: 'Post jobs and find site crews', icon: Briefcase },
+];
+
+/**
+ * First-run setup for new accounts only. Every step is skippable; the goal
+ * is a relevant home tab and enough profile detail for local matching.
+ */
+export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({ user, onComplete }) => {
+  const { isDark } = useTheme();
+  const [step, setStep] = useState(0);
+  const [userType, setUserType] = useState<OnboardingUserType>(
+    user.accountType === 'business' ? 'employer' : user.isApprentice ? 'apprentice' : 'tradesperson',
+  );
+  const [trade, setTrade] = useState<TradeType>(user.trade);
+  const [location, setLocation] = useState<GeoLocation>(user.location || IRISH_LOCATIONS[0]);
+  const [phase, setPhase] = useState<number>(user.apprenticePhase || 1);
+
+  const finish = (skipped = false) => {
+    const updated: UserProfile = skipped
+      ? { ...user, onboardingCompletedAt: new Date().toISOString() }
+      : {
+          ...user,
+          userType,
+          trade,
+          location,
+          accountType: userType === 'employer' ? 'business' : 'personal',
+          isApprentice: userType === 'apprentice',
+          apprenticePhase: userType === 'apprentice' ? phase : undefined,
+          trackSolasLogbook: userType === 'apprentice' ? true : user.trackSolasLogbook,
+          onboardingCompletedAt: new Date().toISOString(),
+        };
+    onComplete(updated, landingTabForUserType(skipped ? user.userType : userType));
+  };
+
+  const card = isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200';
+  const input = `w-full rounded-xl border px-3 py-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`;
+
+  return (
+    <div className={`flex min-h-screen items-center justify-center p-4 ${isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'}`}>
+      <div className={`w-full max-w-xl rounded-3xl border p-6 shadow-xl sm:p-8 ${card}`} role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-amber-500">Welcome to Crafted · Step {step + 1} of 3</p>
+        <h1 id="onboarding-title" className="mt-1 text-xl font-black">
+          {step === 0 ? 'What best describes you?' : step === 1 ? 'Your trade and area' : 'Nearly there'}
+        </h1>
+        <p className={`mt-1 text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+          This tunes your feed, jobs and stolen-gear alerts to people near you. Skip anything you like.
+        </p>
+
+        {step === 0 && (
+          <div className="mt-5 space-y-2" role="radiogroup" aria-label="User type">
+            {USER_TYPES.map(({ id, label, blurb, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={userType === id}
+                onClick={() => setUserType(id)}
+                className={`flex min-h-[56px] w-full items-center gap-3 rounded-2xl border p-4 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer ${userType === id ? 'border-amber-500 bg-amber-500/10' : isDark ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-200 hover:bg-slate-50'}`}
+              >
+                <Icon className="h-6 w-6 shrink-0 text-amber-500" aria-hidden />
+                <span>
+                  <span className="block text-sm font-bold">{label}</span>
+                  <span className={`block text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>{blurb}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {step === 1 && (
+          <div className="mt-5 space-y-4">
+            <div>
+              <label htmlFor="onboarding-trade" className="mb-1 block text-xs font-semibold">Trade</label>
+              <select id="onboarding-trade" value={trade} onChange={(e) => setTrade(e.target.value as TradeType)} className={input}>
+                {GENERATION_APPRENTICESHIP_SECTORS.flatMap((s) => s.trades).map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="onboarding-location" className="mb-1 block text-xs font-semibold">County / area</label>
+              <select
+                id="onboarding-location"
+                value={`${location.town}|${location.county}`}
+                onChange={(e) => {
+                  const [town, county] = e.target.value.split('|');
+                  const found = IRISH_LOCATIONS.find((l) => l.town === town && l.county === county);
+                  if (found) setLocation(found);
+                }}
+                className={input}
+              >
+                {IRISH_LOCATIONS.map((loc) => (
+                  <option key={`${loc.town}-${loc.county}`} value={`${loc.town}|${loc.county}`}>
+                    {loc.town}, Co. {loc.county}
+                  </option>
+                ))}
+              </select>
+              <p className={`mt-1 flex items-center gap-1 text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                <MapPin className="h-3 w-3 text-amber-500" aria-hidden />
+                Jobs, classifieds and stolen-gear alerts are matched around this area. Exact location is never shown publicly.
+              </p>
+            </div>
+            {userType === 'apprentice' && (
+              <div>
+                <label htmlFor="onboarding-phase" className="mb-1 block text-xs font-semibold">Apprentice phase</label>
+                <select id="onboarding-phase" value={phase} onChange={(e) => setPhase(Number(e.target.value))} className={input}>
+                  {[1, 2, 3, 4, 5, 6, 7].map((p) => <option key={p} value={p}>Phase {p}</option>)}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
+
+        {step === 2 && (
+          <div className={`mt-5 space-y-2 rounded-2xl border p-4 text-sm ${isDark ? 'border-slate-700 bg-slate-800/60' : 'border-slate-200 bg-slate-50'}`}>
+            <p><strong>Home tab:</strong> {userType === 'employer' ? 'Jobs — post your first role' : userType === 'apprentice' ? 'Courses — training for your phase' : 'Feed — tradespeople near you'}</p>
+            <p><strong>Trade:</strong> {trade}{userType === 'apprentice' ? ` · Phase ${phase}` : ''}</p>
+            <p><strong>Area:</strong> {location.town}, Co. {location.county}</p>
+            <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>You can change all of this later in your profile.</p>
+          </div>
+        )}
+
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
+          <button type="button" onClick={() => finish(true)} className="min-h-[44px] px-3 text-xs font-bold text-slate-400 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer">
+            Skip setup
+          </button>
+          <div className="flex gap-2">
+            {step > 0 && (
+              <button type="button" onClick={() => setStep(step - 1)} className={`min-h-[44px] rounded-xl border px-4 text-xs font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 cursor-pointer ${isDark ? 'border-slate-700' : 'border-slate-300'}`}>
+                Back
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => (step < 2 ? setStep(step + 1) : finish())}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-amber-500 px-5 text-xs font-black text-slate-950 transition hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 cursor-pointer"
+            >
+              {step < 2 ? 'Continue' : 'Start using Crafted'} <ArrowRight className="h-4 w-4" aria-hidden />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

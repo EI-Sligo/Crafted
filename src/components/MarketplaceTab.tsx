@@ -19,6 +19,7 @@ import { storageService, compressImageFile } from '../services/storage';
 import { supabaseService } from '../services/supabaseService';
 import { calculateHaversineDistanceKm } from '../utils/calculations';
 import { useTheme } from '../context/ThemeContext';
+import { EmptyState } from './EmptyState';
 
 interface MarketplaceTabProps {
   currentUser: UserProfile;
@@ -317,20 +318,17 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
 
       {/* 2-Column Masonry Grid */}
       {filteredItems.length === 0 ? (
-        <div className={`${isDark ? 'bg-slate-900 border-slate-800 text-slate-400' : 'bg-white border-slate-200 text-slate-600'} border rounded-2xl p-12 text-center`}>
-          <Tag className="w-8 h-8 mx-auto text-slate-400 mb-2" />
-          <p className="text-sm">No classifieds match your criteria.</p>
-          <button
-            onClick={() => {
-              setSelectedCategory('All');
-              setSearchQuery('');
-              setMaxPrice('');
-            }}
-            className="mt-3 text-amber-500 text-xs font-semibold hover:underline"
-          >
-            Clear all filters
-          </button>
-        </div>
+        <EmptyState
+          title={items.length === 0 ? 'No tools listed yet' : 'No classifieds match your criteria'}
+          description={items.length === 0
+            ? 'Got a spare drill, ladder or van gear gathering dust? List the first item — local trades are the best buyers.'
+            : 'Try clearing the price cap or category to see more gear near you.'}
+          actionLabel="List a tool"
+          onAction={() => setShowCreateModal(true)}
+          secondaryLabel="Clear filters"
+          onSecondary={() => { setSelectedCategory('All'); setSearchQuery(''); setMaxPrice(''); }}
+          inviteUser={currentUser}
+        />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {filteredItems.map((item) => {

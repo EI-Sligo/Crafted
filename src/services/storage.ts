@@ -12,20 +12,37 @@ import {
   SolasLogEntry,
   CourseListing,
 } from '../types';
-import {
-  INITIAL_CURRENT_USER,
-  INITIAL_USERS,
-  INITIAL_POSTS,
-  INITIAL_COMMENTS,
-  INITIAL_MARKETPLACE,
-  INITIAL_STOLEN_ALERTS,
-  INITIAL_CONVERSATIONS,
-  INITIAL_MESSAGES,
-  INITIAL_JOBS,
-  INITIAL_CUSTOM_GROUPS,
-  INITIAL_COURSES,
-  IRISH_LOCATIONS,
-} from '../data/seedData';
+import { IRISH_LOCATIONS } from '../data/locations';
+
+export interface DemoSeedData {
+  INITIAL_CURRENT_USER: UserProfile;
+  INITIAL_USERS: UserProfile[];
+  INITIAL_POSTS: Post[];
+  INITIAL_COMMENTS: PostComment[];
+  INITIAL_MARKETPLACE: MarketplaceItem[];
+  INITIAL_STOLEN_ALERTS: StolenGearAlert[];
+  INITIAL_CONVERSATIONS: Conversation[];
+  INITIAL_MESSAGES: { [conversationId: string]: ChatMessage[] };
+  INITIAL_JOBS: JobListing[];
+  INITIAL_CUSTOM_GROUPS: CustomUserGroup[];
+  INITIAL_COURSES: CourseListing[];
+}
+
+let demoSeed: DemoSeedData | null = null;
+
+/**
+ * Demo seed data is injected by main.tsx only in demo builds. Live builds
+ * never import seedData.ts, so fictional people/listings are not shipped in
+ * the live JavaScript bundle and can never be mistaken for real content.
+ */
+export function setDemoSeedData(seed: DemoSeedData): void {
+  demoSeed = seed;
+  notifyStoreChange();
+}
+
+function demoData(): DemoSeedData | null {
+  return APP_CONFIG.IS_DEMO ? demoSeed : null;
+}
 import { isWithin50KmRadius, calculateHaversineDistanceKm } from '../utils/calculations';
 import { APP_CONFIG } from '../config/appConfig';
 
@@ -298,7 +315,7 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return INITIAL_CURRENT_USER;
+    return demoData()?.INITIAL_CURRENT_USER ?? BLANK_LIVE_USER;
   },
 
   hasLiveProfile(): boolean {
@@ -342,7 +359,7 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_USERS;
+    return isLive ? [] : (demoData()?.INITIAL_USERS ?? []);
   },
 
   getUserById(userId: string): UserProfile | undefined {
@@ -482,7 +499,7 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_CUSTOM_GROUPS;
+    return isLive ? [] : (demoData()?.INITIAL_CUSTOM_GROUPS ?? []);
   },
 
   createCustomGroup(name: string, description?: string, initialMemberIds: string[] = []): CustomUserGroup {
@@ -546,7 +563,7 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_POSTS;
+    return isLive ? [] : (demoData()?.INITIAL_POSTS ?? []);
   },
 
   createPost(newPostData: Omit<Post, 'id' | 'createdAt' | 'likes' | 'commentsCount'>): Post {
@@ -635,7 +652,7 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_COMMENTS;
+    return isLive ? [] : (demoData()?.INITIAL_COMMENTS ?? []);
   },
 
   getCommentsForPost(postId: string): PostComment[] {
@@ -715,7 +732,7 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_JOBS;
+    return isLive ? [] : (demoData()?.INITIAL_JOBS ?? []);
   },
 
   createJob(jobData: Omit<JobListing, 'id' | 'createdAt' | 'applicationsCount'>): JobListing {
@@ -772,7 +789,7 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_COURSES;
+    return isLive ? [] : (demoData()?.INITIAL_COURSES ?? []);
   },
 
   createCourse(courseData: Omit<CourseListing, 'id' | 'createdAt'>): CourseListing {
@@ -820,7 +837,7 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_MARKETPLACE;
+    return isLive ? [] : (demoData()?.INITIAL_MARKETPLACE ?? []);
   },
 
   createMarketplaceItem(itemData: Omit<MarketplaceItem, 'id' | 'createdAt'>): MarketplaceItem {
@@ -894,7 +911,7 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_STOLEN_ALERTS;
+    return isLive ? [] : (demoData()?.INITIAL_STOLEN_ALERTS ?? []);
   },
 
   createStolenAlert(data: Omit<StolenGearAlert, 'id' | 'status' | 'sightingsCount'>): StolenGearAlert {
@@ -951,7 +968,7 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : INITIAL_CONVERSATIONS;
+    return isLive ? [] : (demoData()?.INITIAL_CONVERSATIONS ?? []);
   },
 
   getMessages(conversationId: string): ChatMessage[] {
@@ -966,7 +983,7 @@ export const storageService = {
     } catch (e) {
       console.error(e);
     }
-    return isLive ? [] : (INITIAL_MESSAGES[conversationId] || []);
+    return isLive ? [] : (demoData()?.INITIAL_MESSAGES[conversationId] || []);
   },
 
   sendMessage(
@@ -985,7 +1002,7 @@ export const storageService = {
         const raw = localStorage.getItem(msgsKey);
         if (raw) return JSON.parse(raw);
       } catch {}
-      return isLive ? {} : { ...INITIAL_MESSAGES };
+      return isLive ? {} : { ...(demoData()?.INITIAL_MESSAGES ?? {}) };
     })();
 
     const list = allMsgsMap[conversationId] || [];
@@ -1194,16 +1211,18 @@ export const storageService = {
   },
 
   resetToDefaultSeed(): void {
-    localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(INITIAL_CURRENT_USER));
-    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(INITIAL_USERS));
-    localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(INITIAL_POSTS));
-    localStorage.setItem(STORAGE_KEYS.COMMENTS, JSON.stringify(INITIAL_COMMENTS));
-    localStorage.setItem(STORAGE_KEYS.MARKETPLACE, JSON.stringify(INITIAL_MARKETPLACE));
-    localStorage.setItem(STORAGE_KEYS.STOLEN_ALERTS, JSON.stringify(INITIAL_STOLEN_ALERTS));
-    localStorage.setItem(STORAGE_KEYS.CONVERSATIONS, JSON.stringify(INITIAL_CONVERSATIONS));
-    localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(INITIAL_MESSAGES));
-    localStorage.setItem(STORAGE_KEYS.JOBS, JSON.stringify(INITIAL_JOBS));
-    localStorage.setItem(STORAGE_KEYS.CUSTOM_GROUPS, JSON.stringify(INITIAL_CUSTOM_GROUPS));
+    const seed = demoData();
+    if (!seed) return; // live builds have no seed data to reset to
+    localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(seed.INITIAL_CURRENT_USER));
+    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(seed.INITIAL_USERS));
+    localStorage.setItem(STORAGE_KEYS.POSTS, JSON.stringify(seed.INITIAL_POSTS));
+    localStorage.setItem(STORAGE_KEYS.COMMENTS, JSON.stringify(seed.INITIAL_COMMENTS));
+    localStorage.setItem(STORAGE_KEYS.MARKETPLACE, JSON.stringify(seed.INITIAL_MARKETPLACE));
+    localStorage.setItem(STORAGE_KEYS.STOLEN_ALERTS, JSON.stringify(seed.INITIAL_STOLEN_ALERTS));
+    localStorage.setItem(STORAGE_KEYS.CONVERSATIONS, JSON.stringify(seed.INITIAL_CONVERSATIONS));
+    localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(seed.INITIAL_MESSAGES));
+    localStorage.setItem(STORAGE_KEYS.JOBS, JSON.stringify(seed.INITIAL_JOBS));
+    localStorage.setItem(STORAGE_KEYS.CUSTOM_GROUPS, JSON.stringify(seed.INITIAL_CUSTOM_GROUPS));
     localStorage.setItem('crafted_last_sync_timestamp', 'Just now (Fresh Seed)');
     notifyStoreChange();
   },
@@ -1264,14 +1283,14 @@ export const storageService = {
     const key = isLive ? STORAGE_KEYS.LIVE_LOGBOOK : STORAGE_KEYS.SOLAS_LOGBOOK;
     try {
       const raw = localStorage.getItem(key);
-      const entries: SolasLogEntry[] = raw ? JSON.parse(raw) : (isLive ? [] : INITIAL_SOLAS_LOG_ENTRIES);
+      const entries: SolasLogEntry[] = raw ? JSON.parse(raw) : (!isLive && APP_CONFIG.IS_DEMO ? INITIAL_SOLAS_LOG_ENTRIES : []);
       if (userId) {
         return entries.filter((e) => e.userId === userId);
       }
       return entries;
     } catch (e) {
       console.error(e);
-      return isLive ? [] : INITIAL_SOLAS_LOG_ENTRIES;
+      return !isLive && APP_CONFIG.IS_DEMO ? INITIAL_SOLAS_LOG_ENTRIES : [];
     }
   },
 
