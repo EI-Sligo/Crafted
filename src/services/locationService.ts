@@ -2,6 +2,7 @@ import { GeoLocation } from '../types';
 import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/locations';
 import { findClosestIrishLocation, LatLon } from '../utils/calculations';
 import { storageService } from './storage';
+import { nearestTownLocation, townLevelLocation } from '../utils/locationHeal';
 import { Capacitor } from '@capacitor/core';
 
 export interface LocationDetectionResult {
@@ -10,6 +11,8 @@ export interface LocationDetectionResult {
   source: 'gps_high' | 'gps_low' | 'ip_network' | 'cached' | 'fallback';
   methodDescription: string;
   accuracyMeters?: number;
+  /** Town-level location safe to persist on the profile (never precise GPS). */
+  townLocation: GeoLocation;
 }
 
 /**
@@ -71,6 +74,11 @@ export async function reverseGeocodeGlobal(coords: LatLon): Promise<GeoLocation>
     coords.latitude <= 55.5 &&
     coords.longitude >= -10.7 &&
     coords.longitude <= -5.4;
+
+  if (isIrelandRegion) {
+    const town = nearestTownLocation(coords);
+    return { ...town, latitude: coords.latitude, longitude: coords.longitude };
+  }
 
   // Primary: Fast client-side reverse geocoding
   try {
@@ -255,10 +263,11 @@ export async function autoDetectLocation(options?: {
         source: position.coords.accuracy < 100 ? 'gps_high' : 'gps_low',
         methodDescription: `Hardware GPS (${detectedLoc.town}, ${detectedLoc.country || detectedLoc.county})`,
         accuracyMeters: Math.round(position.coords.accuracy),
+        townLocation: townLevelLocation(detectedLoc),
       };
 
       storageService.saveLocationPrefs({
-        location: detectedLoc,
+        location: result.townLocation,
         isAuto: true,
         source: result.source,
       });
@@ -285,14 +294,13 @@ export async function autoDetectLocation(options?: {
         location: detectedLoc,
         isAuto: true,
         source: 'ip_network',
-        methodDescription: `Network Geolocation (${detectedLoc.town}, ${detectedLoc.country})`,
+        methodDescription: `Network Geolocation — approximate (${detectedLoc.town}, ${detectedLoc.country})`,
+        townLocation: townLevelLocation(detectedLoc),
       };
 
-      storageService.saveLocationPrefs({
-        location: detectedLoc,
-        isAuto: true,
-        source: result.source,
-      });
+      // Deliberately NOT saved to prefs/profile: IP geolocation often
+      // resolves to the ISP hub (e.g. Dublin) and must not overwrite a
+      // real GPS fix or the user's profile town.
 
       return result;
     }
@@ -308,6 +316,7 @@ export async function autoDetectLocation(options?: {
       isAuto: true,
       source: 'cached',
       methodDescription: 'Cached Auto-Location',
+      townLocation: townLevelLocation(cached.location),
     };
   }
 
@@ -318,6 +327,7 @@ export async function autoDetectLocation(options?: {
     isAuto: false,
     source: 'fallback',
     methodDescription: 'Default Trade Hub (Manual setting recommended)',
+    townLocation: townLevelLocation(defaultLoc),
   };
 }
 
@@ -358,7 +368,7 @@ function queryBrowserGeolocation(timeoutMs: number): Promise<GeolocationPosition
         }
       },
       (err) => {
-        // If low accuracy fails or times out, try high accuracy if allowed
+        // If high accuracy fails or times out, try low accuracy
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             if (!resolved) {
@@ -372,10 +382,10 @@ function queryBrowserGeolocation(timeoutMs: number): Promise<GeolocationPosition
               reject(err2 || err);
             }
           },
-          { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 120000 }
+          { enableHighAccuracy: false, timeout: timeoutMs, maximumAge: 300000 }
         );
       },
-      { enableHighAccuracy: false, timeout: timeoutMs, maximumAge: 300000 }
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 120000 }
     );
 
     // Hard safety timeout
