@@ -188,7 +188,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
   // Identify the other participant in this thread
   const otherUserId = selectedConv?.participantIds.find((id) => id !== currentUser.id) || 'usr_2';
   const otherUserName = selectedConv?.participantNames[otherUserId] || 'Trade Professional';
-  const otherUserAvatar = selectedConv?.participantAvatars[otherUserId] || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80';
+  const otherUserAvatar = selectedConv?.participantAvatars?.[otherUserId] || ''; // initials placeholder, never a stock photo
   const otherUserTrade = selectedConv?.participantTrades[otherUserId] || 'Trade Pro';
 
   const handleSendMessage = (textToSend?: string) => {

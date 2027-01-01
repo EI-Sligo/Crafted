@@ -58,15 +58,15 @@ export function deriveTradeStatus(profile: Partial<UserProfile>): TradeStatus {
 
   if (profile.trade === 'General Operative') return 'labourer_general_operative';
 
-  const credentialIds = (profile.credentialRecords ?? []).map((r) => r.credentialId);
+  const credentialIds = (profile.credentialRecords ?? []).filter((r: any) => r && typeof r === 'object').map((r) => r.credentialId);
   if (profile.solasId || credentialIds.some((id) => FORMAL_CREDENTIAL_IDS.has(id))) {
     return 'qualified_tradesperson';
   }
 
   const customCerts = [
-    ...(profile.certifications ?? []),
+    ...(profile.certifications ?? []).filter((c: any) => typeof c === 'string'),
     ...(profile.credentialRecords ?? [])
-      .filter((r) => r.credentialId === 'custom')
+      .filter((r: any) => r && typeof r === 'object' && r.credentialId === 'custom')
       .map((r) => r.label ?? ''),
   ].filter((cert) => {
     const lower = cert.trim().toLowerCase();

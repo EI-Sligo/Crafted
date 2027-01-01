@@ -170,7 +170,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const matchTitle = job.title.toLowerCase().includes(q);
-      const matchCompany = job.employerCompany.toLowerCase().includes(q);
+      const matchCompany = (job.employerCompany || '').toLowerCase().includes(q);
       const matchTown = job.location.town.toLowerCase().includes(q);
       const matchTrade = job.trade.toLowerCase().includes(q);
       if (!matchTitle && !matchCompany && !matchTown && !matchTrade) return false;
@@ -474,7 +474,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                           }
                           className="text-xs font-bold text-amber-500 hover:underline text-left cursor-pointer"
                         >
-                          {job.employerCompany}
+                          {job.employerCompany || job.employerName}
                         </button>
                         <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                           by {job.employerName}

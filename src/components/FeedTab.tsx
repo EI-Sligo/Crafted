@@ -1262,7 +1262,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                           </div>
 
                           <div className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'} truncate`}>
-                            @{person.handle} • <span className="font-semibold text-amber-500">{person.trade}</span>
+                            {person.handle?.startsWith('@') ? person.handle : `@${person.handle || ''}`} • <span className="font-semibold text-amber-500">{person.trade}</span>
                             {(person.secondaryTrades ?? []).length > 0 && <span> + {(person.secondaryTrades ?? []).join(', ')}</span>}
                           </div>
                           {person.headline && (

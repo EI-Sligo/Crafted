@@ -192,11 +192,16 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
     }, 3000);
   };
 
-  const filteredAlerts = alerts.filter((alert) => {
+  const safeAlerts = (Array.isArray(alerts) ? alerts : []).filter(
+    (a: any) => a && typeof a === 'object'
+  ) as StolenGearAlert[];
+  const filteredAlerts = safeAlerts.filter((alert) => {
     if (radiusFilterKm === 'all') return true;
+    const loc = alert.theftLocation;
+    if (!loc || typeof loc.latitude !== 'number' || typeof loc.longitude !== 'number') return true;
     const dist = calculateHaversineDistanceKm(
       { latitude: currentLocation.latitude, longitude: currentLocation.longitude },
-      { latitude: alert.theftLocation.latitude, longitude: alert.theftLocation.longitude }
+      { latitude: loc.latitude, longitude: loc.longitude }
     );
     return dist <= radiusFilterKm;
   });
@@ -510,7 +515,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
           {/* List of Active Stolen Alerts */}
           <div className="space-y-3">
             <h3 className="text-xs font-black text-slate-400 uppercase tracking-wider flex items-center justify-between">
-              <span>Active Broadcasts ({alerts.length})</span>
+              <span>Active Broadcasts ({safeAlerts.length})</span>
               <span className="text-[10px] text-amber-400 font-normal">
                 Relative to your location: {currentLocation.town}
               </span>
@@ -518,8 +523,8 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
 
             {filteredAlerts.length === 0 ? (
               <EmptyState
-                title={alerts.length === 0 ? 'No stolen-gear alerts near you' : 'No alerts inside this radius'}
-                description={alerts.length === 0
+                title={safeAlerts.length === 0 ? 'No stolen-gear alerts near you' : 'No alerts inside this radius'}
+                description={safeAlerts.length === 0
                   ? 'Good news — nothing reported around ' + currentLocation.town + ' right now. If your tools or van are hit, broadcast here and every member in range sees it. Invite your crew now so the radar is already watching when it matters.'
                   : 'Widen the radius to see regional broadcasts, or invite local trades so alerts near you get spotted faster.'}
                 actionLabel="Report stolen gear"
@@ -530,9 +535,10 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                 inviteContext="Join Crafted's stolen-gear radar — if tools are nicked near us, we all get the alert."
               />
             ) : filteredAlerts.map((alert) => {
+              const theftLoc = alert.theftLocation || currentLocation;
               const distanceKm = calculateHaversineDistanceKm(
                 { latitude: currentLocation.latitude, longitude: currentLocation.longitude },
-                { latitude: alert.theftLocation.latitude, longitude: alert.theftLocation.longitude }
+                { latitude: theftLoc.latitude ?? currentLocation.latitude, longitude: theftLoc.longitude ?? currentLocation.longitude }
               );
               const isWithin50 = distanceKm <= 50.0;
 
@@ -578,7 +584,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                     <span>•</span>
                     <span className="flex items-center space-x-1">
                       <MapPin className="w-3 h-3 text-red-500" />
-                      <span>{formatLocation(pack, alert.theftLocation)}</span>
+                      <span>{formatLocation(pack, theftLoc)}</span>
                     </span>
                     <span>•</span>
                     <span className="flex items-center space-x-1">
@@ -611,7 +617,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                       <button
                         type="button"
                         aria-label={`Share alert for ${alert.itemTitle}`}
-                        onClick={() => void shareContent({ title: 'Stolen gear alert — Crafted', text: `🚨 Stolen: ${alert.itemTitle} (${alert.category}) near ${alert.theftLocation.town}, Co. ${alert.theftLocation.county}. Serial: ${alert.serialNumbers}. Spot it? Report a sighting on Crafted.`, url: inviteUrlForUser(currentUser) })}
+                        onClick={() => void shareContent({ title: 'Stolen gear alert — Crafted', text: `🚨 Stolen: ${alert.itemTitle} (${alert.category}) near ${theftLoc.town || 'you'}${theftLoc.county ? `, Co. ${theftLoc.county}` : ''}. Serial: ${alert.serialNumbers}. Spot it? Report a sighting on Crafted.`, url: inviteUrlForUser(currentUser) })}
                         className={`font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer border ${isDark ? 'border-slate-600 text-slate-200 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'}`}
                       >
                         Share alert

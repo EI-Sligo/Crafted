@@ -37,9 +37,10 @@ export function migrateLegacyCredentials(
   profile: UserProfile,
   pack: CountryPack,
 ): CredentialRecord[] {
-  if (profile.credentialRecords && profile.credentialRecords.length > 0) {
-    return profile.credentialRecords;
-  }
+  const existing = (profile.credentialRecords ?? []).filter(
+    (r: any) => r && typeof r === 'object' && typeof r.credentialId === 'string'
+  );
+  if (existing.length > 0) return existing;
   const records: CredentialRecord[] = [];
   const seen = new Set<string>();
   const add = (rec: CredentialRecord) => {

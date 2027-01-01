@@ -1328,7 +1328,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             </div>
           </div>
 
-          {/* Phase 1: Database & Deletion Finalization (Audit Simulator) */}
+          {/* Dev audit tooling: demo edition only, never for ordinary live users */}
+          {APP_CONFIG.IS_DEMO && (
           <div
             className={`rounded-2xl p-5 border shadow-sm space-y-3 ${
               isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
@@ -1387,6 +1388,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               </button>
             )}
           </div>
+          )}
         </div>
       )}
 

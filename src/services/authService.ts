@@ -171,6 +171,21 @@ export const authService = {
             if (data.user.user_metadata?.onboardingPending) markOnboardingPending(userId);
             await supabaseService.upsertProfile(profile);
           } else {
+            // Backfill fields the auth trigger may have missed (email-
+            // confirmation signups never ran the client upsert): phone,
+            // years and true location coordinates from signup metadata.
+            const meta = data.user.user_metadata || {};
+            const metaLoc = (meta.location as GeoLocation) || undefined;
+            let dirty = false;
+            if (!profile.phone && meta.phone) { profile.phone = meta.phone; dirty = true; }
+            if (!profile.yearsExperience && Number(meta.yearsExperience) > 0) {
+              profile.yearsExperience = Number(meta.yearsExperience); dirty = true;
+            }
+            if (metaLoc?.town && (profile.location?.town !== metaLoc.town ||
+                (profile.location?.latitude === 53.3498 && metaLoc.latitude !== 53.3498))) {
+              profile.location = metaLoc; dirty = true;
+            }
+            if (dirty) await supabaseService.upsertProfile(profile);
             // Sanitize any stale demo IDs from existing profiles
             if (Array.isArray(profile.followingUserIds)) {
               const DEMO_IDS = new Set(['usr_me', 'usr_1', 'usr_2', 'usr_3', 'usr_4', 'usr_sisk', 'usr_makita', 'usr_chloe']);
@@ -325,6 +340,10 @@ export const authService = {
             phone: data.phone || '',
             town: data.location?.town || 'Dublin City',
             county: data.location?.county || 'Dublin',
+            // The auth trigger reads these top-level keys; without them it
+            // stored Dublin coordinates next to a non-Dublin town.
+            latitude: data.location?.latitude,
+            longitude: data.location?.longitude,
             location: data.location,
             isApprentice,
             tradeStatus: newUser.tradeStatus,

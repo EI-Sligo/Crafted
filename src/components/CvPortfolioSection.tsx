@@ -71,7 +71,7 @@ export const CvPortfolioSection: React.FC<CvPortfolioSectionProps> = ({
             </h3>
             <div className={`flex items-center gap-2 text-xs flex-wrap ${muted}`}>
               <span className="text-amber-500 font-bold">{p.trade}</span>
-              {(p.secondaryTrades ?? []).map((t) => (
+              {(p.secondaryTrades ?? []).filter((t: any) => typeof t === 'string').map((t) => (
                 <span key={t} className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${isDark ? 'border-slate-700 text-slate-300' : 'border-slate-300 text-slate-600'}`}>
                   {t}
                 </span>
@@ -171,7 +171,7 @@ export const CvPortfolioSection: React.FC<CvPortfolioSectionProps> = ({
           </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {(p.credentialRecords ?? []).map((rec, i) => {
+            {(p.credentialRecords ?? []).filter((r: any) => r && typeof r === 'object').map((rec, i) => {
               const status = credentialExpiryStatus(rec);
               return (
                 <div key={`${rec.credentialId}-${i}`} className={`flex items-start gap-2.5 p-3 rounded-xl border ${isDark ? 'bg-slate-800/50 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
@@ -206,7 +206,7 @@ export const CvPortfolioSection: React.FC<CvPortfolioSectionProps> = ({
             <p className={`text-xs ${muted}`}>Optional — add a customer, employer or colleague reference from Edit CV. Testimonials are shown as self-declared.</p>
           ) : (
             <div className="space-y-3">
-              {(p.testimonials ?? []).map((item) => (
+              {(p.testimonials ?? []).filter((t: any) => t && typeof t === 'object').map((item) => (
                 <blockquote key={item.id} className={`border-l-2 border-amber-500/50 pl-3 text-xs leading-relaxed ${body}`}>
                   “{item.quote}”
                   <footer className={`mt-1 font-bold ${muted}`}>{item.name}{item.context ? ` · ${item.context}` : ''} · self-declared</footer>
@@ -222,12 +222,12 @@ export const CvPortfolioSection: React.FC<CvPortfolioSectionProps> = ({
         <div className={card}>
           <h4 className={heading}><Sparkles className="w-4 h-4 text-amber-500" /> Skills</h4>
           <div className="flex flex-wrap gap-1.5">
-            {(p.cvSkills ?? []).map((s) => (
+            {(p.cvSkills ?? []).filter((x: any) => typeof x === 'string').map((s) => (
               <span key={s} className={`px-2.5 py-1 rounded-lg border text-xs font-semibold ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'}`}>{s}</span>
             ))}
-            {(p.skills ?? []).map((s) => (
+            {(p.skills ?? []).filter((s: any) => s && typeof s.skill === 'string').map((s) => (
               <span key={s.skill} className={`px-2.5 py-1 rounded-lg border text-xs font-semibold ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'}`}>
-                {s.skill} <span className="text-amber-500 font-bold">· {s.endorserUserIds.length}</span>
+                {s.skill} <span className="text-amber-500 font-bold">· {(s.endorserUserIds || []).length}</span>
               </span>
             ))}
           </div>
@@ -243,7 +243,7 @@ export const CvPortfolioSection: React.FC<CvPortfolioSectionProps> = ({
           </p>
         ) : (
           <div className="space-y-4">
-            {(p.workHistory ?? []).map((item) => (
+            {(p.workHistory ?? []).filter((w: any) => w && typeof w === 'object').map((item) => (
               <div key={item.id} className="relative pl-5 border-l-2 border-amber-500/40">
                 <div className="absolute -left-[7px] top-0.5 w-3 h-3 rounded-full bg-amber-500" />
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -274,7 +274,7 @@ export const CvPortfolioSection: React.FC<CvPortfolioSectionProps> = ({
           </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {(p.portfolio ?? []).map((proj) => (
+            {(p.portfolio ?? []).filter((x: any) => x && typeof x === 'object').map((proj) => (
               <div key={proj.id} className={`rounded-xl overflow-hidden border ${isDark ? 'border-slate-700' : 'border-slate-200'}`}>
                 {proj.images?.[0] && (
                   <img src={proj.images[0]} alt={proj.title} className="w-full h-36 object-cover" loading="lazy" />
