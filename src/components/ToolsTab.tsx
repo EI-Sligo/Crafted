@@ -3,9 +3,10 @@ import { toolsService, ToolRecord, ToolKind } from '../services/toolsService';
 import { BusinessDocuments } from './BusinessDocuments';
 import { BillingHistory } from './BillingHistory';
 import { useTheme } from '../context/ThemeContext';
-import { Calculator, BookOpen, Wrench, ClipboardList, Users, Clock, Car, Receipt, BadgeCheck, Package, BellRing, Star, HardHat, FileText, CreditCard, Search, ChevronRight, ChevronLeft } from 'lucide-react';
+import { Calculator, BookOpen, Wrench, ClipboardList, PlusCircle, Users, Clock, Car, Receipt, BadgeCheck, Package, BellRing, Star, HardHat, FileText, CreditCard, Search, ChevronRight, ChevronLeft } from 'lucide-react';
 import { priceJob, estimateMaterial, toCsv, FREE_RECORD_LIMIT } from '../utils/tradesTools';
 import { PriceBook } from './PriceBook';
+import { normalizeSnagItems, snagProgress, variationInvoiceLine, type SnagItem } from '../utils/variations';
 import { EXPENSE_CATEGORIES, filterExpenses, expenseSummary, expenseCsvRows, accountantHtml } from '../utils/expenses';
 import { takePhoto, isNativeApp } from '../services/native';
 
@@ -29,28 +30,29 @@ const SECTIONS = [
   ['documents', 'Quotes, Invoices & POs'], ['billing', 'Billing history'],
   ['calc', 'Money & Pricing'], ['pricebook', 'My Prices & Services'],
   ['timesheet', 'Timesheets'], ['mileage', 'Mileage'], ['expense', 'Expenses'],
-  ['tool', 'Tool register'], ['snag', 'Snag lists'], ['cert', 'Certs & tickets'],
+  ['tool', 'Tool register'], ['snag', 'Snag lists'], ['variation', 'Job Variations / Extras'], ['cert', 'Certs & tickets'],
   ['rams', 'RAMS'], ['stock', 'Van stock'],
   ['customer', 'Customers'], ['reminder', 'Reminders'], ['review_request', 'Reviews'],
 ] as const;
 
 const SECTION_ICONS: Record<string, any> = {
   documents: FileText, billing: CreditCard, calc: Calculator, pricebook: BookOpen, timesheet: Clock, mileage: Car, expense: Receipt,
-  tool: Wrench, snag: ClipboardList, cert: BadgeCheck, rams: HardHat,
+  tool: Wrench, snag: ClipboardList, variation: PlusCircle, cert: BadgeCheck, rams: HardHat,
   stock: Package, customer: Users, reminder: BellRing, review_request: Star,
 };
 
 const GROUPS: [string, string[]][] = [
   ['Documents', ['documents', 'billing']],
   ['Money', ['calc', 'pricebook', 'timesheet', 'mileage', 'expense']],
-  ['Site', ['tool', 'snag', 'cert', 'rams', 'stock']],
+  ['Site', ['tool', 'snag', 'variation', 'cert', 'rams', 'stock']],
   ['Business', ['customer', 'reminder', 'review_request']],
 ];
 const sectionLabel = (id: string) => SECTIONS.find(([s]) => s === id)?.[1] || id;
 
 const KIND_FIELDS: Record<string, [string, string, string?][]> = {
   tool: [['brand', 'Brand'], ['model', 'Model'], ['serial', 'Serial number'], ['marks', 'Distinguishing marks']],
-  snag: [['client', 'Client'], ['job', 'Job / address'], ['items', 'Snag items (one per line)', 'textarea']],
+  snag: [['client', 'Client'], ['job', 'Job / address']],
+  variation: [['customer', 'Customer'], ['job', 'Job / address'], ['originalQuote', 'Original quote ref'], ['description', 'What changed / extra work', 'textarea'], ['priceImpact', 'Price impact € ex VAT (+ extra, − omission)', 'number'], ['vatRate', 'VAT %', 'number']],
   customer: [['phone', 'Phone'], ['email', 'Email'], ['address', 'Address'], ['notes', 'Notes', 'textarea']],
   timesheet: [['job', 'Job / client'], ['hours', 'Hours', 'number'], ['rate', 'Rate €/hr', 'number']],
   mileage: [['from', 'From'], ['to', 'To'], ['km', 'Kilometres', 'number'], ['ratePerKm', 'Rate €/km', 'number']],
@@ -64,14 +66,15 @@ const KIND_FIELDS: Record<string, [string, string, string?][]> = {
 const TITLES: Record<string, string> = {
   tool: 'Tool name', snag: 'Snag list title', customer: 'Customer name', timesheet: 'Timesheet',
   mileage: 'Trip', expense: 'Expense', cert: 'Certification (e.g. Safe Pass)', stock: 'Stock item',
-  reminder: 'Reminder (e.g. annual service)', review_request: 'Review request', rams: 'RAMS title',
+  variation: 'Variation title (e.g. Extra sockets in kitchen)', reminder: 'Reminder (e.g. annual service)', review_request: 'Review request', rams: 'RAMS title',
 };
 
 const PURPOSE: Record<string, string> = {
   calc: 'Price a job properly, then turn it into a quotation in one tap.',
   pricebook: 'Your saved prices per m, m², each, hour or job — pick them straight into quotes.',
   tool: 'Register serials/photos so a stolen alert (or a sale listing) is one tap.',
-  snag: 'List snags, share a link, client signs off — you get notified.',
+  snag: 'Multiple snag items per job, each with photo/status — client approves per item or whole list.',
+  variation: 'Capture extras/changes from the quote, get customer approval by link before proceeding, then add to invoice.',
   customer: 'Your client list — start quotes, reviews and reminders from a customer.',
   timesheet: 'Log hours, export for payroll/accountant, or bill them on an invoice.',
   mileage: 'Log trips for expenses; export CSV or bill mileage.',
@@ -85,7 +88,7 @@ const PURPOSE: Record<string, string> = {
   billing: 'Your Crafted subscription invoices and VAT details.',
 };
 
-const PHOTO_KINDS = ['tool', 'snag', 'expense'];
+const PHOTO_KINDS = ['tool', 'snag', 'expense', 'variation'];
 
 export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({ currentUser, currentLocation }) => {
   const [section, setSection] = useState<string | null>(null);
@@ -140,7 +143,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
   // Record form state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [listSearch, setListSearch] = useState('');
-  const [expRange, setExpRange] = useState('all'); const [expMonth, setExpMonth] = useState(''); const [customCat, setCustomCat] = useState('');
+  const [expRange, setExpRange] = useState('all'); const [expMonth, setExpMonth] = useState(''); const [customCat, setCustomCat] = useState(''); const [snagItems, setSnagItems] = useState<SnagItem[]>([{ text: '', status: 'open' }]);
   const [matLines, setMatLines] = useState<any[]>([]);
   const [docTab, setDocTab] = useState<'created'|'received'|'all'>('created');
   const [receivedDocs, setReceivedDocs] = useState<any[]>([]);
@@ -166,19 +169,21 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
     setBusy(true);
     try {
       const data: Record<string, any> = { ...fields };
+      if (section === 'snag') data.items = snagItems.filter((i) => i.text.trim());
       if (photo) data.photo = photo;
       let amt = amount ? num(amount) : null;
+      if (section === 'variation') amt = num(fields.priceImpact);
       if (section === 'timesheet') amt = num(fields.hours) * num(fields.rate);
       if (section === 'mileage') amt = num(fields.km) * (num(fields.ratePerKm) || 0.45);
-      const share = section === 'snag' || section === 'review_request';
+      const share = section === 'snag' || section === 'review_request' || section === 'variation';
       if (editingId) {
         await toolsService.update(editingId, { title: title.trim(), data, due_date: due || null, amount: amt });
         setEditingId(null);
       } else {
         await toolsService.create(section as ToolKind, title.trim(), data,
-          { due_date: due || null, amount: amt, share_enabled: share });
+          { due_date: due || null, amount: amt, share_enabled: share, status: section === 'variation' ? 'pending' : 'active' });
       }
-      setTitle(''); setFields({}); setDue(''); setAmount(''); setPhoto('');
+      setTitle(''); setFields({}); setDue(''); setAmount(''); setPhoto(''); setSnagItems([{ text: '', status: 'open' }]);
       setMsg('Saved.'); await load();
     } catch (e: any) { setMsg(e.message || 'Save failed.'); }
     setBusy(false);
@@ -423,6 +428,24 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                 <Field l="Due date"><input className={input} type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>}
               {section === 'expense' && <N l="Amount €" v={amount} set={setAmount} />}
             </div>
+            {section === 'snag' && <div className="space-y-2">
+              <span className={label}>Snag items (each with status + photo)</span>
+              {snagItems.map((it, i) => <div key={i} className="flex flex-wrap gap-2 items-center">
+                <input className={`${input} flex-1 min-w-[160px]`} placeholder={`Snag item ${i + 1}`} value={it.text}
+                  onChange={(e) => setSnagItems(snagItems.map((x, j) => j === i ? { ...x, text: e.target.value } : x))} />
+                <select className={`${input} w-auto`} value={it.status} aria-label="Item status"
+                  onChange={(e) => setSnagItems(snagItems.map((x, j) => j === i ? { ...x, status: e.target.value as SnagItem['status'] } : x))}>
+                  <option value="open">Open</option><option value="done">Done</option><option value="approved">Approved</option></select>
+                <label className={`${btn2} cursor-pointer`}>📷 Photo<input className="sr-only" type="file" accept="image/*" capture="environment"
+                  onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return;
+                    try { const url = await toolsService.uploadPhoto(f);
+                      setSnagItems((prev) => prev.map((x, j) => j === i ? { ...x, photo: url } : x)); }
+                    catch (err: any) { setMsg(err.message || 'Photo upload failed.'); } }} /></label>
+                {it.photo && <img src={it.photo} alt="" className="w-12 h-12 object-cover rounded-lg" />}
+                <button type="button" className={btn2} onClick={() => setSnagItems(snagItems.filter((_, j) => j !== i))}>Remove</button>
+              </div>)}
+              <button type="button" className={btn2} onClick={() => setSnagItems([...snagItems, { text: '', status: 'open' }])}>+ Add snag item</button>
+            </div>}
             {PHOTO_KINDS.includes(section ?? '') && (
               <Field l={section === 'expense' ? 'Receipt photo' : 'Photo'}>
                 <span className="flex flex-wrap gap-2">
@@ -506,15 +529,19 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                   <span className="text-xs text-slate-400 shrink-0">{rec.status}{rec.due_date ? ` · ${rec.due_date}` : ''}</span>
                 </div>
                 {rec.data.photo && <img src={rec.data.photo} alt="" className="w-full max-h-48 object-cover rounded-xl" />}
+                {rec.kind === 'snag' && (() => { const items = normalizeSnagItems(rec.data.items); const pr = snagProgress(items); return (
+                  <div className="text-sm space-y-1"><p className="font-bold">{pr.approved}/{pr.total} approved · {pr.done}/{pr.total} done</p>
+                  {items.map((it, i) => <p key={i}>{it.status === 'approved' ? '✅' : it.status === 'done' ? '✔' : '•'} {it.text}
+                    {it.photo && <img src={it.photo} alt="" className="w-16 h-16 object-cover rounded-lg mt-1" />}</p>)}</div>); })()}
                 <div className="text-sm text-slate-300 space-y-0.5 break-words">
-                  {Object.entries(rec.data).filter(([k]) => k !== 'photo').map(([k, v]) =>
+                  {Object.entries(rec.data).filter(([k]) => k !== 'photo' && k !== 'items').map(([k, v]) =>
                     <p key={k}><span className="text-slate-500">{k}:</span> {String(v)}</p>)}
                   {rec.amount != null && <p className="font-bold text-amber-400">{eur(rec.amount)}</p>}
                   {rec.kind === 'stock' && num(rec.data.qty) <= num(rec.data.minQty) &&
                     <p className="text-red-400 font-bold">⚠ Low — reorder</p>}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {(rec.kind === 'snag' || rec.kind === 'review_request') &&
+                  {(rec.kind === 'snag' || rec.kind === 'review_request' || rec.kind === 'variation') &&
                     <button className={btn2} onClick={() => share(rec)}>🔗 Share link{rec.view_count ? ` (${rec.view_count} views)` : ''}</button>}
                   {rec.kind === 'tool' && rec.status !== 'stolen' &&
                     <button className="rounded-xl bg-red-600 text-white font-bold px-3 py-2 min-h-[44px] text-sm"
@@ -547,6 +574,15 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                         setMsg(`Draft invoice ${n} created — open Documents to add the client and send.`);
                       } catch (e: any) { setMsg(e.message || 'Could not create invoice.'); }
                     }}>➡ Bill on invoice</button>}
+                  {rec.kind === 'variation' && rec.status === 'approved' &&
+                    <button className={btn} onClick={async () => {
+                      try { const n = await toolsService.createDocument('invoice', [variationInvoiceLine(rec)],
+                        { user: currentUser, clientName: rec.data.customer || '', reference: `Approved variation ${rec.data.originalQuote || ''}` });
+                        setMsg(`Draft invoice ${n} created with the approved variation — open Documents to send.`); openSection('documents'); }
+                      catch (e: any) { setMsg(e.message || 'Could not create invoice.'); }
+                    }}>➡ Add to invoice</button>}
+                  {rec.kind === 'variation' && rec.status === 'pending' &&
+                    <span className="text-sm text-amber-400 font-bold">⏳ Awaiting customer approval — share the link before proceeding.</span>}
                   {rec.kind === 'customer' && <>
                     <button className={btn2} onClick={async () => {
                       try {
@@ -570,7 +606,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                     setEditingId(rec.id); setTitle(rec.title);
                     setFields(Object.fromEntries(Object.entries(rec.data).filter(([k]) => k !== 'photo').map(([k, v]) => [k, String(v ?? '')])));
                     setDue(rec.due_date || ''); setAmount(rec.amount != null ? String(rec.amount) : '');
-                    setPhoto(rec.data.photo || ''); window.scrollTo({ top: 0, behavior: 'smooth' });
+                    setPhoto(rec.data.photo || ''); if (rec.kind === 'snag') setSnagItems(normalizeSnagItems(rec.data.items).length ? normalizeSnagItems(rec.data.items) : [{ text: '', status: 'open' }]); window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}>✏ Edit</button>
                   <button className={btn2} onClick={async () => {
                     if (!confirm('Delete this record?')) return;
