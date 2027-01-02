@@ -37,10 +37,12 @@ create table if not exists public.tool_reviews(
 );
 alter table public.tool_reviews enable row level security;
 drop policy if exists tool_reviews_owner_read on public.tool_reviews;
-create policy tool_reviews_owner_read on public.tool_reviews for select to authenticated
-  using(owner_id=auth.uid());
-revoke all on public.tool_reviews from anon;
-grant select on public.tool_reviews to authenticated;
+drop policy if exists tool_reviews_public_read on public.tool_reviews;
+-- Reviews are public reputation shown on profiles; writes only via
+-- submit_tool_review() (security definer, token-checked).
+create policy tool_reviews_public_read on public.tool_reviews for select
+  to anon, authenticated using (true);
+grant select on public.tool_reviews to anon, authenticated;
 
 -- Public read of a shared snag list / review request (token only, no owner id).
 create or replace function public.get_shared_tool(p_token uuid)

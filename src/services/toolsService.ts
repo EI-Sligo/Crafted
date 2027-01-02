@@ -58,8 +58,16 @@ export const toolsService = {
     try { await supabase.rpc('check_my_tool_reminders'); } catch { /* non-fatal */ }
   },
   async reviews(): Promise<any[]> {
+    const { data: u } = await supabase.auth.getUser();
+    if (!u.user) return [];
+    return this.reviewsFor(u.user.id);
+  },
+  /** Reviews are public reputation: readable for any profile owner. */
+  async reviewsFor(ownerId: string): Promise<any[]> {
+    if (!ownerId) return [];
     const { data, error } = await supabase.from('tool_reviews')
-      .select('id,record_id,rating,reviewer_name,body,created_at')
+      .select('id,record_id,owner_id,rating,reviewer_name,body,created_at')
+      .eq('owner_id', ownerId)
       .order('created_at', { ascending: false }).limit(100);
     if (error) return [];
     return data || [];

@@ -24,6 +24,7 @@ import { useCountryPack } from '../context/CountryContext';
 import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatusLabel } from '../config/countries';
 import { tradeStatusOf } from '../utils/tradeStatus';
 import { CvPortfolioSection } from './CvPortfolioSection';
+import { ProfileReviews } from './ProfileReviews';
 import { contactPreferencesOf } from '../utils/cv';
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 
@@ -305,6 +306,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           )}
           {/* CV & Portfolio (public view respects contact preferences) */}
           <CvPortfolioSection profile={profileUser} isOwner={isMe} />
+          <ProfileReviews userId={profileUser.id} isOwner={isMe} />
 
           {/* Action Buttons: Follow & Direct Message */}
           {!isMe && (
