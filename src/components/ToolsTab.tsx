@@ -48,6 +48,26 @@ const TITLES: Record<string, string> = {
   mileage: 'Trip', expense: 'Expense', cert: 'Certification (e.g. Safe Pass)', stock: 'Stock item',
   reminder: 'Reminder (e.g. annual service)', review_request: 'Review request', rams: 'RAMS title',
 };
+
+const PURPOSE: Record<string, string> = {
+  calc: 'Price a job properly, then turn it into a quotation in one tap.',
+  materials: 'Work out quantities, then add them as lines on a quotation.',
+  convert: 'Quick site conversions and electrical estimates.',
+  tool: 'Register serials/photos so a stolen alert (or a sale listing) is one tap.',
+  snag: 'List snags, share a link, client signs off — you get notified.',
+  customer: 'Your client list — start quotes, reviews and reminders from a customer.',
+  timesheet: 'Log hours, export for payroll/accountant, or bill them on an invoice.',
+  mileage: 'Log trips for expenses; export CSV or bill mileage.',
+  expense: 'Snap receipts, track spend, pass costs onto an invoice.',
+  cert: 'Safe Pass / ticket expiry reminders before they lapse.',
+  stock: 'Van stock levels with a reorder list that becomes a purchase order.',
+  reminder: 'Repeat-job and service reminders so work comes back to you.',
+  review_request: 'After an invoice is paid, send a review link and build your reputation.',
+  rams: 'Printable risk assessment / method statement template per job.',
+  documents: 'Quotations, invoices and POs with shareable print links.',
+  billing: 'Your Crafted subscription invoices and VAT details.',
+};
+
 const PHOTO_KINDS = ['tool', 'snag', 'expense'];
 
 export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({ currentUser, currentLocation }) => {
@@ -78,7 +98,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
   const [other, setOther] = useState('0'); const [margin, setMargin] = useState('10'); const [vat, setVat] = useState('13.5');
   const priced = priceJob({ dayRate: num(dayRate), days: num(days), labourHours: num(hours), hourlyRate: num(hourly), materials: num(mats), materialsMarkupPct: num(markup), otherCosts: num(other), marginPct: num(margin), vatRate: num(vat) });
 
-  const [matKind, setMatKind] = useState('plasterboard'); const [matA, setMatA] = useState(''); const [matB, setMatB] = useState('2'); const [waste, setWaste] = useState('10');
+  const [matPrice, setMatPrice] = useState(''); const [matKind, setMatKind] = useState('plasterboard'); const [matA, setMatA] = useState(''); const [matB, setMatB] = useState('2'); const [waste, setWaste] = useState('10');
   const mat = estimateMaterial(matKind, num(matA), num(matB), num(waste));
 
   const [convV, setConvV] = useState('1'); const [convFrom, setConvFrom] = useState('ft'); const [convTo, setConvTo] = useState('m');
@@ -148,6 +168,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
       </div>
       {section === 'documents' && <BusinessDocuments currentUser={currentUser} isDark={isDark} />}
       {section === 'billing' && <BillingHistory isDark={isDark} />}
+      {PURPOSE[section] && <p className="text-sm text-slate-300">💡 {PURPOSE[section]}</p>}
       {msg && <div className="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-sm break-words">{msg}</div>}
 
       {section === 'calc' && (
@@ -164,7 +185,19 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
             <p>Labour {eur(priced.labour)} · Materials {eur(priced.materials)} · Margin {eur(priced.margin)}</p>
             <p>Ex VAT <b>{eur(priced.exVat)}</b> · VAT {eur(priced.vat)}</p>
             <p className="text-lg font-black text-amber-400">Total {eur(priced.total)}</p>
-            <p className="text-slate-400">Estimate only. Use Quotations in Profile to send it properly.</p>
+            <p className="text-slate-400">Estimate only.</p>
+            <button className={btn} onClick={async () => {
+              try {
+                const n = await toolsService.createDocument('quotation', [
+                  { description: `Labour (${days} day(s)${num(hours) ? ` + ${hours}h` : ''})`, qty: 1, unit: 'job', unitPrice: priced.labour, vatRate: num(vat) },
+                  ...(priced.materials ? [{ description: 'Materials (incl. markup)', qty: 1, unit: 'job', unitPrice: priced.materials, vatRate: num(vat) }] : []),
+                  ...(num(other) ? [{ description: 'Other costs', qty: 1, unit: 'job', unitPrice: num(other), vatRate: num(vat) }] : []),
+                  ...(priced.margin ? [{ description: 'Margin', qty: 1, unit: 'job', unitPrice: priced.margin, vatRate: num(vat) }] : []),
+                ], { user: currentUser, reference: 'From pricing calculator' });
+                setMsg(`Draft quotation ${n} created — open Quotes / Invoices / POs to add the client and send.`);
+                setSection('documents');
+              } catch (e: any) { setMsg(e.message || 'Could not create quotation.'); }
+            }}>➡ Create quotation from this price</button>
           </div>
         </div>
       )}
@@ -188,6 +221,16 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
           </div>
           <p className="text-lg font-black text-amber-400">Order approx. {mat.qty} {mat.unit}</p>
           <p className="text-sm text-slate-400">{mat.note}</p>
+          <N l="Unit price € (optional)" v={matPrice} set={setMatPrice} />
+          <button className={btn} onClick={async () => {
+            try {
+              const n = await toolsService.createDocument('quotation',
+                [{ description: `${matKind} — approx. ${mat.qty} ${mat.unit}`, qty: mat.qty, unit: mat.unit, unitPrice: num(matPrice), vatRate: 23 }],
+                { user: currentUser, reference: 'From materials estimator' });
+              setMsg(`Draft quotation ${n} created with this materials line — add client/labour in Documents.`);
+              setSection('documents');
+            } catch (e: any) { setMsg(e.message || 'Could not create quotation.'); }
+          }}>➡ Add to a quotation</button>
         </div>
       )}
 
@@ -262,7 +305,16 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                   `- ${r.title} (have ${r.data.qty || 0}, min ${r.data.minQty || 0})${r.data.supplier ? ' — ' + r.data.supplier : ''}`).join('\n');
                 try { await navigator.share({ title: 'Reorder list', text }); }
                 catch { await navigator.clipboard?.writeText(text); setMsg('Reorder list copied — send it to your supplier.'); }
-              }}>📋 Share reorder list ({lowStock.length} low)</button>
+              }}>📋 Share reorder list ({lowStock.length} low)</button>}
+            {section === 'stock' && lowStock.length > 0 && (
+              <button className={btn} onClick={async () => {
+                try {
+                  const n = await toolsService.createDocument('purchase_order',
+                    lowStock.map((r) => ({ description: r.title, qty: Math.max(1, num(r.data.minQty) - num(r.data.qty) + 1), unit: 'item', unitPrice: 0, vatRate: 23 })),
+                    { user: currentUser, clientName: lowStock[0]?.data.supplier || '', reference: 'Van stock reorder' });
+                  setMsg(`Draft purchase order ${n} created — open Documents to add prices/supplier and send.`); setSection('documents');
+                } catch (e: any) { setMsg(e.message || 'Could not create PO.'); }
+              }}>➡ Create purchase order</button>
             )}
             {section === 'review_request' && <p className="text-sm text-slate-400">
               Create after an invoice is paid, share the link — client leaves a star review, you get notified.</p>}
@@ -308,6 +360,35 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                     <button className={btn2} onClick={async () => { await toolsService.update(rec.id, { data: { ...rec.data, qty: String(num(rec.data.qty) + 1) } }); await load(); }}>+1</button>
                     <button className={btn2} onClick={async () => { await toolsService.update(rec.id, { data: { ...rec.data, qty: String(Math.max(0, num(rec.data.qty) - 1)) } }); await load(); }}>−1</button>
                   </>}
+                  {(rec.kind === 'timesheet' || rec.kind === 'expense' || rec.kind === 'mileage') &&
+                    <button className={btn2} onClick={async () => {
+                      try {
+                        const n = await toolsService.createDocument('invoice',
+                          [{ description: `${rec.title}${rec.data.job ? ' — ' + rec.data.job : ''}`, qty: 1, unit: 'job', unitPrice: Number(rec.amount) || 0, vatRate: 13.5 }],
+                          { user: currentUser, reference: `From ${rec.kind}` });
+                        await toolsService.update(rec.id, { status: 'invoiced' }); await load();
+                        setMsg(`Draft invoice ${n} created — open Documents to add the client and send.`);
+                      } catch (e: any) { setMsg(e.message || 'Could not create invoice.'); }
+                    }}>➡ Bill on invoice</button>}
+                  {rec.kind === 'customer' && <>
+                    <button className={btn2} onClick={async () => {
+                      try {
+                        const n = await toolsService.createDocument('quotation',
+                          [{ description: 'Work as discussed', qty: 1, unit: 'job', unitPrice: 0, vatRate: 13.5 }],
+                          { user: currentUser, clientName: rec.title, reference: 'For customer' });
+                        setMsg(`Draft quotation ${n} for ${rec.title} — open Documents to price and send.`); setSection('documents');
+                      } catch (e: any) { setMsg(e.message || 'Failed.'); }
+                    }}>➡ New quotation</button>
+                    <button className={btn2} onClick={() => { setSection('review_request'); setTitle(`Review — ${rec.title}`); setFields({ client: rec.title }); }}>⭐ Request review</button>
+                    <button className={btn2} onClick={() => { setSection('reminder'); setTitle(`Follow up ${rec.title}`); setFields({ customer: rec.title }); }}>🔁 Set reminder</button>
+                  </>}
+                  {rec.kind === 'tool' &&
+                    <button className={btn2} onClick={async () => {
+                      const price = num(prompt('Asking price € for the classified draft:') || '');
+                      if (!price) return;
+                      try { await toolsService.sellTool(rec, price, currentLocation); setMsg('Draft classified created — open Classifieds to publish it.'); }
+                      catch (e: any) { setMsg(e.message || 'Could not create listing.'); }
+                    }}>🏷 Sell in Classifieds</button>}
                   <button className={btn2} onClick={async () => {
                     if (!confirm('Delete this record?')) return;
                     await toolsService.remove(rec.id); await load();

@@ -81,6 +81,37 @@ export const toolsService = {
     try { await supabase.rpc('broadcast_stolen_alert', { p_alert_id: alert.id }); } catch { /* alert still live */ }
     await this.update(rec.id, { status: 'stolen' });
   },
+  /** Create a draft quotation/invoice/PO from a tool workflow. */
+  async createDocument(docType: 'quotation'|'invoice'|'purchase_order',
+    lines: { description: string; qty: number; unit: string; unitPrice: number; vatRate: number }[],
+    opts: { clientName?: string; reference?: string; user?: any } = {}): Promise<string> {
+    const owner_id = await uid();
+    const { data, error } = await supabase.from('business_documents').insert({
+      owner_id, doc_type: docType, status: 'draft',
+      issue_date: new Date().toISOString().slice(0, 10),
+      due_date: new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10),
+      business_name: opts.user?.companyName || opts.user?.name || '',
+      business_email: opts.user?.email || '', business_phone: opts.user?.phone || '',
+      client_name: opts.clientName || '', reference: opts.reference || 'From Business Tools',
+      line_items: lines, reverse_charge: false, rct_rate: 0,
+      terms: docType === 'quotation' ? 'Quotation valid for 30 days.' : 'Payment due within 14 days of invoice date.',
+    }).select('doc_number').single();
+    if (error) throw new Error(error.message);
+    return data.doc_number;
+  },
+  /** Draft classified from a registered tool (pay/publish in Classifieds). */
+  async sellTool(rec: ToolRecord, price: number, location: any): Promise<void> {
+    const seller_id = await uid();
+    const { error } = await supabase.from('marketplace_items').insert({
+      seller_id, title: rec.title, category: 'Tools', price_euros: price,
+      description: [rec.data.brand, rec.data.model, rec.data.marks].filter(Boolean).join(' · ') || rec.title,
+      images: rec.data.photo ? [rec.data.photo] : [],
+      town: location?.town || 'Sligo Town', county: location?.county || 'Sligo',
+      latitude: location?.latitude ?? 54.2766, longitude: location?.longitude ?? -8.4761,
+      tier: 'standard', status: 'draft',
+    });
+    if (error) throw new Error(error.message);
+  },
   shareUrl(rec: ToolRecord): string {
     return `${window.location.origin}/?tool=${rec.share_token}`;
   },
