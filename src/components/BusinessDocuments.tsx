@@ -1,0 +1,183 @@
+import React,{useEffect,useMemo,useState} from 'react';
+import {supabase,isSupabaseConfigured} from '../services/supabaseClient';
+import {computeTotals,DOC_LABEL,effectiveStatus,IE_VAT_RATES,type DocType,type DocLine} from '../utils/businessDocuments';
+
+type Doc=any;
+const eur=(n:number)=>'€'+(Number(n)||0).toFixed(2);
+const inp='w-full px-3 py-2.5 rounded-xl border text-sm bg-slate-800 border-slate-700 text-white min-h-[44px]';
+const lbl='block text-[11px] font-bold uppercase tracking-wide opacity-70 mb-1';
+const btn='min-h-[44px] px-3 py-2 rounded-xl text-xs font-black cursor-pointer';
+const emptyLine=():DocLine=>({description:'',qty:1,unit:'item',unitPrice:0,vatRate:23});
+
+export function DocumentPrintView({doc,publicMode}:{doc:Doc;publicMode?:boolean}){
+ const lines:DocLine[]=Array.isArray(doc.line_items)?doc.line_items:[];
+ const t=computeTotals(lines,{reverseCharge:doc.reverse_charge,rctRate:Number(doc.rct_rate)||0});
+ return <div className="bg-white text-slate-900 rounded-2xl p-5 sm:p-8 shadow print:shadow-none print:rounded-none" id="biz-doc-print">
+  <style>{`@media print{body *{visibility:hidden}#biz-doc-print,#biz-doc-print *{visibility:visible}#biz-doc-print{position:absolute;inset:0;width:100%}.no-print{display:none!important}}`}</style>
+  <div className="flex flex-wrap justify-between gap-3 border-b-4 border-amber-500 pb-4">
+   <div><div className="text-2xl font-black">{doc.business_name||'Your business'}</div>
+   <div className="text-xs whitespace-pre-line">{[doc.business_address,doc.business_email,doc.business_phone,doc.business_vat_number?`VAT: ${doc.business_vat_number}`:''].filter(Boolean).join('\n')}</div></div>
+   <div className="text-right"><div className="text-2xl font-black uppercase">{DOC_LABEL[doc.doc_type as DocType]||doc.doc_type}</div>
+   <div className="text-sm font-bold">{doc.doc_number}</div>
+   <div className="text-xs">Issued: {doc.issue_date}{doc.due_date?` · Due: ${doc.due_date}`:''}</div>
+   <div className="text-xs font-bold uppercase">{effectiveStatus(doc)}</div>
+   {doc.reference&&<div className="text-xs">Ref: {doc.reference}</div>}</div>
+  </div>
+  <div className="my-4 text-sm"><div className="text-[11px] font-black uppercase opacity-60">{doc.doc_type==='purchase_order'?'Supplier':'Bill to / Client'}</div>
+  <div className="font-black">{doc.client_name||'—'}</div>
+  <div className="text-xs whitespace-pre-line">{[doc.client_address,doc.client_email,doc.client_phone,doc.client_vat_number?`VAT: ${doc.client_vat_number}`:''].filter(Boolean).join('\n')}</div></div>
+  <div className="overflow-x-auto"><table className="w-full text-sm">
+   <thead><tr className="border-b text-left text-[11px] uppercase"><th className="py-2">Description</th><th>Qty</th><th>Unit</th><th className="text-right">Unit price</th><th className="text-right">VAT</th><th className="text-right">Net</th></tr></thead>
+   <tbody>{lines.map((l,i)=><tr key={i} className="border-b"><td className="py-2 pr-2">{l.description}</td><td>{l.qty}</td><td>{l.unit}</td><td className="text-right">{eur(l.unitPrice)}</td><td className="text-right">{doc.reverse_charge?0:l.vatRate}%</td><td className="text-right font-bold">{eur(l.qty*l.unitPrice)}</td></tr>)}</tbody>
+  </table></div>
+  <div className="ml-auto w-full sm:w-72 mt-4 text-sm space-y-1">
+   <div className="flex justify-between"><span>Subtotal (ex VAT)</span><b>{eur(t.subtotal)}</b></div>
+   {Object.entries(t.vatByRate).map(([r,v])=><div key={r} className="flex justify-between"><span>VAT {r}%</span><b>{eur(v as number)}</b></div>)}
+   <div className="flex justify-between border-t pt-2 text-base"><span>Total</span><b>{eur(t.total)}</b></div>
+   {t.rctDeduction>0&&<><div className="flex justify-between"><span>RCT deduction {doc.rct_rate}%</span><b>-{eur(t.rctDeduction)}</b></div>
+   <div className="flex justify-between border-t pt-2 text-base"><span>Amount due</span><b>{eur(t.amountDue)}</b></div></>}
+  </div>
+  {doc.reverse_charge&&<p className="text-xs font-bold mt-4">VAT reverse charge applies — VAT to be accounted for by the recipient (construction services, Section 16(3) VATCA 2010).</p>}
+  {doc.rct_note&&<p className="text-xs mt-2 whitespace-pre-line">{doc.rct_note}</p>}
+  {doc.notes&&<div className="mt-4 text-sm"><b>Notes</b><p className="whitespace-pre-line">{doc.notes}</p></div>}
+  {doc.terms&&<div className="mt-3 text-xs"><b>Terms</b><p className="whitespace-pre-line">{doc.terms}</p></div>}
+  <p className="text-[10px] opacity-50 mt-6">Created with Crafted{publicMode?' · This link was shared by the business above':''}</p>
+ </div>;
+}
+
+export const PublicDocumentPage:React.FC<{token:string}>=({token})=>{
+ const [doc,setDoc]=useState<Doc|null>(null);const [err,setErr]=useState('');
+ useEffect(()=>{(async()=>{const {data,error}=await supabase.rpc('get_public_document',{p_token:token});
+  if(error||!data)setErr('This document link is not available. Ask the business to re-send it.');else setDoc(data);})();},[token]);
+ return <div className="min-h-screen bg-slate-100 p-3 sm:p-6"><div className="max-w-3xl mx-auto space-y-3">
+  <div className="no-print flex gap-2"><button className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>window.print()}>🖨 Print / Save PDF</button></div>
+  {err&&<p className="bg-white rounded-xl p-4 font-bold">{err}</p>}
+  {!doc&&!err&&<p className="p-4">Loading document…</p>}
+  {doc&&<DocumentPrintView doc={doc} publicMode/>}
+ </div></div>;
+};
+
+export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({currentUser,isDark})=>{
+ const [docs,setDocs]=useState<Doc[]>([]);const [edit,setEdit]=useState<Doc|null>(null);const [view,setView]=useState<Doc|null>(null);
+ const [q,setQ]=useState('');const [filter,setFilter]=useState('all');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
+ const load=async()=>{if(!isSupabaseConfigured())return;const {data,error}=await supabase.from('business_documents').select('*').order('created_at',{ascending:false});
+  if(error)setMsg(error.message);else setDocs(data||[]);};
+ useEffect(()=>{void load();},[]);
+ const filtered=useMemo(()=>docs.filter(d=>(filter==='all'||d.doc_type===filter||effectiveStatus(d)===filter)&&
+  (`${d.doc_number} ${d.client_name} ${d.business_name}`.toLowerCase().includes(q.toLowerCase()))),[docs,q,filter]);
+ const startNew=(type:DocType)=>setEdit({doc_type:type,status:'draft',issue_date:new Date().toISOString().slice(0,10),
+  due_date:new Date(Date.now()+14*864e5).toISOString().slice(0,10),
+  business_name:currentUser.companyName||currentUser.name||'',business_email:currentUser.supplierContactEmail||currentUser.email||'',
+  business_phone:currentUser.supplierContactPhone||currentUser.phone||'',business_address:[currentUser.location?.town,currentUser.location?.county].filter(Boolean).join(', '),
+  client_name:'',client_email:'',client_address:'',line_items:[emptyLine()],reverse_charge:false,rct_rate:0,
+  terms:type==='quotation'?'Quotation valid for 30 days.':'Payment due within 14 days of invoice date.'});
+ const save=async()=>{setBusy(true);setMsg('');
+  const payload={...edit,owner_id:currentUser.id};delete payload.view_count;delete payload.last_viewed_at;delete payload.created_at;delete payload.updated_at;
+  if(!payload.id)delete payload.id; if(!payload.doc_number)delete payload.doc_number; if(!payload.share_token)delete payload.share_token;
+  const res=payload.id?await supabase.from('business_documents').update(payload).eq('id',payload.id).select().single()
+                      :await supabase.from('business_documents').insert(payload).select().single();
+  setBusy(false);if(res.error){setMsg(res.error.message);return;}setEdit(null);setMsg(`Saved ${res.data.doc_number}`);await load();};
+ const setStatus=async(d:Doc,status:string)=>{const {error}=await supabase.from('business_documents').update({status}).eq('id',d.id);
+  if(error)setMsg(error.message);else{setMsg(`${d.doc_number} marked ${status}`);await load();}};
+ const share=async(d:Doc)=>{let doc=d;
+  if(d.status==='draft'){await setStatus(d,'sent');doc={...d,status:'sent'};}
+  const url=`${window.location.origin}${window.location.pathname}?doc=${doc.share_token}`;
+  try{if(navigator.share)await navigator.share({title:`${DOC_LABEL[doc.doc_type as DocType]} ${doc.doc_number}`,url});
+   else{await navigator.clipboard.writeText(url);setMsg('Share link copied — anyone with the link can view/print, no login needed.');}}
+  catch{/* user cancelled */}};
+ const convert=async(d:Doc)=>{const {id,doc_number,share_token,view_count,last_viewed_at,created_at,updated_at,...rest}=d;
+  const {data,error}=await supabase.from('business_documents').insert({...rest,doc_type:'invoice',status:'draft',
+   issue_date:new Date().toISOString().slice(0,10),due_date:new Date(Date.now()+14*864e5).toISOString().slice(0,10),
+   reference:`From ${d.doc_number}`}).select().single();
+  if(error)setMsg(error.message);else{setMsg(`Created invoice ${data.doc_number} from ${d.doc_number}`);await load();}};
+ const remove=async(d:Doc)=>{if(!confirm(`Delete ${d.doc_number}?`))return;
+  const {error}=await supabase.from('business_documents').delete().eq('id',d.id);
+  if(error)setMsg(error.message);else await load();};
+ const lines:DocLine[]=edit?.line_items||[];
+ const totals=edit?computeTotals(lines,{reverseCharge:edit.reverse_charge,rctRate:Number(edit.rct_rate)||0}):null;
+ const card=`rounded-2xl p-4 border ${isDark?'bg-slate-900 border-slate-800':'bg-white border-slate-200'}`;
+ return <div className={`${card} space-y-3`}>
+  <div><div className="font-black">🧾 Quotations, Invoices & Purchase Orders</div>
+  <p className="text-xs opacity-70">Create, print/PDF and share a link your client can open without logging in. Private to you — admin cannot see these.</p></div>
+  <div className="flex flex-wrap gap-2">
+   {(['quotation','invoice','purchase_order'] as DocType[]).map(t=>
+    <button key={t} className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>startNew(t)}>+ {DOC_LABEL[t]}</button>)}
+  </div>
+  <div className="flex gap-2"><input className={inp} placeholder="Search number or client…" value={q} onChange={e=>setQ(e.target.value)}/>
+   <select className={inp} value={filter} onChange={e=>setFilter(e.target.value)}>
+    <option value="all">All</option><option value="quotation">Quotations</option><option value="invoice">Invoices</option>
+    <option value="purchase_order">Purchase Orders</option><option value="draft">Draft</option><option value="sent">Sent</option>
+    <option value="accepted">Accepted</option><option value="paid">Paid</option><option value="overdue">Overdue</option></select></div>
+  {msg&&<p className="text-xs font-bold text-amber-500">{msg}</p>}
+  {filtered.length===0&&<p className="text-xs opacity-60">No documents yet.</p>}
+  {filtered.map(d=>{const t=computeTotals(d.line_items||[],{reverseCharge:d.reverse_charge,rctRate:Number(d.rct_rate)||0});
+   return <div key={d.id} className={`rounded-xl p-3 border ${isDark?'border-slate-700':'border-slate-200'}`}>
+    <div className="flex flex-wrap justify-between gap-2"><div>
+     <b>{DOC_LABEL[d.doc_type as DocType]} {d.doc_number}</b> <span className="text-[11px] font-black uppercase text-amber-500">{effectiveStatus(d)}</span>
+     <div className="text-xs opacity-70">{d.client_name||'No client'} · {d.issue_date}{d.due_date?` · due ${d.due_date}`:''} · 👁 {d.view_count||0} views</div></div>
+     <b>{eur(t.amountDue)}</b></div>
+    <div className="flex flex-wrap gap-1.5 mt-2">
+     <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setView(d)}>View / Print</button>
+     <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setEdit({...d})}>Edit</button>
+     <button className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>void share(d)}>Share link</button>
+     {d.client_email&&<a className={`${btn} bg-slate-700 text-white inline-flex items-center`} href={`mailto:${d.client_email}?subject=${encodeURIComponent(`${DOC_LABEL[d.doc_type as DocType]} ${d.doc_number}`)}&body=${encodeURIComponent(`Hi,\n\nPlease find your ${DOC_LABEL[d.doc_type as DocType].toLowerCase()} here: ${window.location.origin}${window.location.pathname}?doc=${d.share_token}\n\nThanks,\n${d.business_name||''}`)}`}>Email</a>}
+     {d.doc_type!=='invoice'&&<button className={`${btn} bg-slate-700 text-white`} onClick={()=>void convert(d)}>Convert to invoice</button>}
+     {d.doc_type==='quotation'&&d.status!=='accepted'&&<button className={`${btn} bg-emerald-600 text-white`} onClick={()=>void setStatus(d,'accepted')}>Accepted</button>}
+     {d.doc_type==='invoice'&&d.status!=='paid'&&<button className={`${btn} bg-emerald-600 text-white`} onClick={()=>void setStatus(d,'paid')}>Mark paid</button>}
+     <button className={`${btn} bg-red-900 text-white`} onClick={()=>void remove(d)}>Delete</button>
+    </div></div>;})}
+  {view&&<div className="fixed inset-0 z-[200] overflow-y-auto bg-slate-950/90 p-3">
+   <div className="max-w-3xl mx-auto space-y-2">
+    <div className="no-print flex gap-2"><button className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>window.print()}>🖨 Print / Save PDF</button>
+    <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setView(null)}>Close ✕</button></div>
+    <DocumentPrintView doc={view}/></div></div>}
+  {edit&&<div className="fixed inset-0 z-[200] overflow-y-auto bg-slate-950 p-3">
+   <div className="max-w-3xl mx-auto space-y-3 pb-10">
+    <div className="flex justify-between items-center"><b className="text-white">{edit.id?'Edit':'New'} {DOC_LABEL[edit.doc_type as DocType]} {edit.doc_number||''}</b>
+     <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setEdit(null)}>Close ✕</button></div>
+    <div className="grid sm:grid-cols-2 gap-3">
+     {([['business_name','Your business name'],['business_email','Business email'],['business_phone','Business phone'],['business_vat_number','Your VAT number'],
+        ['client_name','Client / supplier name'],['client_email','Client email'],['client_phone','Client phone'],['client_vat_number','Client VAT number'],
+        ['reference','Reference / PO number']] as const).map(([k,l])=>
+      <div key={k}><label className={lbl}>{l}</label><input className={inp} value={edit[k]||''} onChange={e=>setEdit({...edit,[k]:e.target.value})}/></div>)}
+     <div><label className={lbl}>Status</label><select className={inp} value={edit.status} onChange={e=>setEdit({...edit,status:e.target.value})}>
+      {['draft','sent','accepted','paid','cancelled'].map(s=><option key={s} value={s}>{s}</option>)}</select></div>
+     <div><label className={lbl}>Issue date</label><input type="date" className={inp} value={edit.issue_date||''} onChange={e=>setEdit({...edit,issue_date:e.target.value})}/></div>
+     <div><label className={lbl}>Due / valid until</label><input type="date" className={inp} value={edit.due_date||''} onChange={e=>setEdit({...edit,due_date:e.target.value})}/></div>
+    </div>
+    <div className="grid sm:grid-cols-2 gap-3">
+     <div><label className={lbl}>Business address</label><textarea className={inp} value={edit.business_address||''} onChange={e=>setEdit({...edit,business_address:e.target.value})}/></div>
+     <div><label className={lbl}>Client address</label><textarea className={inp} value={edit.client_address||''} onChange={e=>setEdit({...edit,client_address:e.target.value})}/></div>
+    </div>
+    <b className="text-white text-sm">Line items (prices ex VAT)</b>
+    {lines.map((l,i)=><div key={i} className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
+     <div className="col-span-2"><label className={lbl}>Description</label><input className={inp} value={l.description}
+      onChange={e=>{const a=[...lines];a[i]={...l,description:e.target.value};setEdit({...edit,line_items:a});}}/></div>
+     <div><label className={lbl}>Qty</label><input type="number" step="any" className={inp} value={l.qty}
+      onChange={e=>{const a=[...lines];a[i]={...l,qty:Number(e.target.value)};setEdit({...edit,line_items:a});}}/></div>
+     <div><label className={lbl}>Unit</label><input className={inp} value={l.unit}
+      onChange={e=>{const a=[...lines];a[i]={...l,unit:e.target.value};setEdit({...edit,line_items:a});}}/></div>
+     <div><label className={lbl}>Unit € ex VAT</label><input type="number" step="any" className={inp} value={l.unitPrice}
+      onChange={e=>{const a=[...lines];a[i]={...l,unitPrice:Number(e.target.value)};setEdit({...edit,line_items:a});}}/></div>
+     <div><label className={lbl}>VAT %</label><select className={inp} value={l.vatRate}
+      onChange={e=>{const a=[...lines];a[i]={...l,vatRate:Number(e.target.value)};setEdit({...edit,line_items:a});}}>
+      {IE_VAT_RATES.map(r=><option key={r} value={r}>{r}%</option>)}</select></div>
+     <button className={`${btn} bg-red-900 text-white`} onClick={()=>setEdit({...edit,line_items:lines.filter((_,j)=>j!==i)})}>Remove</button>
+    </div>)}
+    <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setEdit({...edit,line_items:[...lines,emptyLine()]})}>+ Add line</button>
+    <label className="flex gap-2 items-center text-sm text-white"><input type="checkbox" checked={!!edit.reverse_charge}
+     onChange={e=>setEdit({...edit,reverse_charge:e.target.checked})}/> VAT reverse charge (construction subcontractor — recipient accounts for VAT)</label>
+    <div className="grid sm:grid-cols-2 gap-3">
+     <div><label className={lbl}>RCT deduction % (0 if none)</label><select className={inp} value={edit.rct_rate||0}
+      onChange={e=>setEdit({...edit,rct_rate:Number(e.target.value)})}>{[0,20,35].map(r=><option key={r} value={r}>{r}%</option>)}</select></div>
+     <div><label className={lbl}>CIS/RCT note</label><input className={inp} value={edit.rct_note||''} placeholder="e.g. RCT applies, principal contractor to deduct"
+      onChange={e=>setEdit({...edit,rct_note:e.target.value})}/></div>
+    </div>
+    <div><label className={lbl}>Notes</label><textarea className={inp} value={edit.notes||''} onChange={e=>setEdit({...edit,notes:e.target.value})}/></div>
+    <div><label className={lbl}>Terms</label><textarea className={inp} value={edit.terms||''} onChange={e=>setEdit({...edit,terms:e.target.value})}/></div>
+    {totals&&<div className="text-white text-sm">Subtotal {eur(totals.subtotal)} · VAT {eur(totals.vat)} · <b>Total {eur(totals.total)}</b>
+     {totals.rctDeduction>0&&<> · RCT -{eur(totals.rctDeduction)} · <b>Due {eur(totals.amountDue)}</b></>}</div>}
+    <button disabled={busy} className={`${btn} bg-amber-500 text-slate-950 w-full`} onClick={()=>void save()}>{busy?'Saving…':'Save document'}</button>
+   </div></div>}
+ </div>;
+};
