@@ -3,7 +3,7 @@
 // app come from here (admin Prices & offerings), never from hard-coded
 // component text. Static tier lists are only an offline fallback and
 // mirror the seeded copy exactly.
-export interface Offering { productId: string; name: string; priceEuros: number; tagline: string; description: string; durationText: string; benefits: string[]; annualMonthsFree: number; annualEnabled: boolean; annualPriceEuros: number; }
+export interface Offering { productId: string; name: string; priceEuros: number; tagline: string; description: string; durationText: string; benefits: string[]; annualMonthsFree: number; annualEnabled: boolean; annualPriceEuros: number; sortOrder: number; }
 let inflight: Promise<Map<string, Offering>> | null = null;
 
 export async function fetchOfferings(): Promise<Map<string, Offering>> {
@@ -22,7 +22,7 @@ export async function fetchOfferings(): Promise<Map<string, Offering>> {
               priceEuros: row.amount_cents / 100, tagline: row.tagline || '', description: row.description || '',
               durationText: row.duration_text || '', benefits: Array.isArray(row.benefits) ? row.benefits : [],
               annualMonthsFree: row.annual_months_free ?? 2, annualEnabled: row.annual_enabled !== false,
-              annualPriceEuros: (row.annual_amount_cents ?? row.amount_cents * 10) / 100 });
+              annualPriceEuros: (row.annual_amount_cents ?? row.amount_cents * 10) / 100, sortOrder: Number(row.sort_order) || 0 });
           }
         }
         return map;

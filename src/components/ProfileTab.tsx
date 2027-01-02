@@ -66,6 +66,7 @@ import { PROVIDER_PLANS, hasActiveProviderPlan, isPublicProviderCategory, provid
 import { fetchOfferings, fetchPricingEuros, priceEuros, type Offering } from '../services/pricingService';
 import { fetchFoundingOffer, foundingBannerText, type FoundingOffer } from '../utils/offers';
 import { PlanCard } from './PlanCard';
+import { groupPlans } from '../utils/planOrdering';
 import { BillingHistory } from './BillingHistory';
 
 interface ProfileTabProps {
@@ -404,15 +405,25 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             ))}
             <span className="text-[11px] opacity-70">Annual = pay for 10 months. Credits still arrive monthly.</span>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {PLAN_PRODUCT_IDS.map((productId) => {
-              const offering = offerings.get(productId);
-              const current = isCurrentPlanId(productId);
-              const monthlyPrice = planMonthly(productId);
-              const annualAvailable = offering ? offering.annualEnabled : true;
-              const showAnnual = billingInterval === 'year' && annualAvailable;
-              const displayPrice = showAnnual ? (offering?.annualPriceEuros ?? monthlyPrice * 10) : monthlyPrice;
-              return (
+          {groupPlans(PLAN_PRODUCT_IDS, (productId) => ({
+            productId,
+            price: billingInterval === 'year' && (offerings.get(productId)?.annualEnabled ?? true)
+              ? (offerings.get(productId)?.annualPriceEuros ?? planMonthly(productId) * 10)
+              : planMonthly(productId),
+            sortOrder: offerings.get(productId)?.sortOrder,
+            name: planName(productId),
+          })).map((group) => (
+            <section key={group.id} aria-label={`${group.label} plans`} className="space-y-2">
+              <h3 className={`text-xs font-black uppercase tracking-wider ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{group.label}</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {group.items.map((productId) => {
+                  const offering = offerings.get(productId);
+                  const current = isCurrentPlanId(productId);
+                  const monthlyPrice = planMonthly(productId);
+                  const annualAvailable = offering ? offering.annualEnabled : true;
+                  const showAnnual = billingInterval === 'year' && annualAvailable;
+                  const displayPrice = showAnnual ? (offering?.annualPriceEuros ?? monthlyPrice * 10) : monthlyPrice;
+                  return (
                 <PlanCard key={productId} isDark={isDark}
                   name={planName(productId)}
                   tagline={offering?.tagline || ''}
@@ -425,9 +436,11 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   actionDisabled={current || productId === 'homeowner_free'}
                   onAction={() => onTriggerStripeCheckout({ title: `${planName(productId)} Subscription (${showAnnual ? 'Annual' : 'Monthly'})`, priceEuros: displayPrice, type: 'subscription', productId, billingInterval: showAnnual ? 'year' : 'month' })}
                 />
-              );
-            })}
-          </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </div>
   );
   const billingPage = (

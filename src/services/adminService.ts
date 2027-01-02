@@ -67,6 +67,7 @@ export interface AdminPricingItem {
   tracked_benefits?: TrackedBenefit[];
   annual_months_free?: number;
   annual_enabled?: boolean;
+  sort_order?: number;
 }
 export interface TrackedBenefit { product_id?: string; benefit_type: string; quantity: number; period: string; sort_order?: number; }
 
@@ -253,6 +254,7 @@ export const adminService = {
     tracked_benefits?: TrackedBenefit[];
     annual_months_free?: number;
     annual_enabled?: boolean;
+    sort_order?: number;
   }): Promise<unknown> {
     return adminRequest('/api/admin/pricing', { method: 'PUT', body: item });
   },

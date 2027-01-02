@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { PlanCard } from './PlanCard';
+import { groupPlans, sortPlans, planTypeGroupLabel } from '../utils/planOrdering';
 import { AutoGrowTextarea } from './AutoGrowTextarea';
 import { supabase } from '../services/supabaseClient';
 import { SessionExpiredError } from '../services/sessionToken';
@@ -503,6 +504,23 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, gate, contentType]);
 
+  // Swap sort_order with the neighbouring plan in the same type group.
+  // Price stays the primary order; sort_order breaks equal-price ties.
+  const movePlanSort = (row: PriceRow, dir: -1 | 1) => {
+    const subs = sortPlans((priceRows || []).filter((r) => priceCategory(r.product_id) === 'Subscriptions'),
+      (r) => ({ productId: r.product_id, price: r.amount_cents, sortOrder: r.sort_order, name: r.label }));
+    const i = subs.findIndex((r) => r.product_id === row.product_id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= subs.length) return;
+    const other = subs[j];
+    if (planTypeGroupLabel(other.product_id) !== planTypeGroupLabel(row.product_id)) return;
+    const a = row.sort_order ?? 0; const b = other.sort_order ?? 0;
+    setPriceRows((rows) => (rows || []).map((r) =>
+      r.product_id === row.product_id ? { ...r, sort_order: a === b ? b + dir : b }
+      : r.product_id === other.product_id ? { ...r, sort_order: a } : r));
+    setNotice(`Display order updated for ${row.label} — Save each plan to publish. Plans stay grouped by type, cheapest first; display order breaks price ties.`);
+  };
+
   const savePrice = async (row: PriceRow) => {
     const euros = Number(row.amountEuros);
     if (!row.label.trim()) {
@@ -528,6 +546,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
         tracked_benefits: row.tracked_benefits || [],
         annual_months_free: row.annual_months_free ?? 2,
         annual_enabled: row.annual_enabled !== false,
+        sort_order: row.sort_order ?? 0,
       });
       setSavedWas((prev) => ({ ...prev, [row.product_id]: row.amount_cents }));
       setNotice(`Saved ${row.label.trim()} at ${formatMoneyCents(Math.round(euros * 100), row.currency || 'EUR')} (was ${formatMoneyCents(row.amount_cents, row.currency || 'EUR')}).`);
@@ -962,12 +981,16 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             <input value={priceQuery} onChange={(e) => setPriceQuery(e.target.value)} placeholder="Search prices…" aria-label="Search prices" className={`${input} flex-1 min-w-[min(180px,100%)]`} />
             <button type="button" className={btn} aria-expanded={showPricePreview} onClick={() => setShowPricePreview(!showPricePreview)}>{showPricePreview ? 'Hide user preview' : '👁 Preview as user sees it'}</button>
           </div>
-          <p className={`text-[11px] ${muted}`}>How it works: edit name/tagline/description/benefits, Save, and users see the new wording immediately — the preview below is the exact card from the app, updating as you type. Benefit lines (one per line) should match the tracked benefits/packages actually granted. Inactive = cannot be bought. Annual = monthly × (12 − months free). Offers/discounts live in System and never stack with promo codes.</p>
+          <p className={`text-[11px] ${muted}`}>How it works: edit name/tagline/description/benefits, Save, and users see the new wording immediately — the preview below is the exact card from the app, updating as you type. Benefit lines (one per line) should match the tracked benefits/packages actually granted. Inactive = cannot be bought. Annual = monthly × (12 − months free). Offers/discounts live in System and never stack with promo codes. Subscription plans are grouped by type — Homeowner, Tradesperson, Employer, Supplier / Manufacturer, Training Provider — cheapest first in each group, here and on the user Subscriptions page.</p>
           {showPricePreview && (
             <div className={card}><h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-1">Preview as user sees it — Subscriptions page</h3>
               <p className={`text-[11px] mb-3 ${muted}`}>The exact plan cards from Profile → Subscriptions, using your unsaved edits. Save to publish.</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {(priceRows || []).filter(r => priceCategory(r.product_id) === 'Subscriptions').map(r => (
+              {groupPlans((priceRows || []).filter(r => priceCategory(r.product_id) === 'Subscriptions'),
+                (r) => ({ productId: r.product_id, price: Number(r.amountEuros) || 0, sortOrder: r.sort_order, name: r.label })).map((group) => (
+                <div key={group.id} className="mb-4">
+                  <h4 className={`text-xs font-black uppercase tracking-wider mb-2 ${muted}`}>{group.label}</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {group.items.map(r => (
                   <PlanCard key={r.product_id} isDark={isDark}
                     name={r.label}
                     tagline={r.tagline || ''}
@@ -980,7 +1003,10 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     actionLabel={r.product_id === 'homeowner_free' ? '✓ Current plan — free, no upgrade required' : `Upgrade via Stripe (€${(Number(r.amountEuros) || 0).toFixed(2)}/mo)`}
                     actionDisabled
                   />))}
-              </div></div>
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
           {pricesLoading && priceRows === null ? (
             loadingBox('Loading prices…')
@@ -989,7 +1015,10 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
           ) : (
             <div className="space-y-3">
               {['Subscriptions','Ads','Jobs','Classifieds','Other'].map((group) => {
-                const rows = (priceRows || []).filter((r) => priceCategory(r.product_id) === group && (!priceQuery.trim() || `${r.label} ${r.product_id}`.toLowerCase().includes(priceQuery.trim().toLowerCase())));
+                const filtered = (priceRows || []).filter((r) => priceCategory(r.product_id) === group && (!priceQuery.trim() || `${r.label} ${r.product_id}`.toLowerCase().includes(priceQuery.trim().toLowerCase())));
+                const rows = group === 'Subscriptions'
+                  ? sortPlans(filtered, (r) => ({ productId: r.product_id, price: r.amount_cents, sortOrder: r.sort_order, name: r.label }))
+                  : [...filtered].sort((a, b) => a.amount_cents - b.amount_cents || a.label.localeCompare(b.label));
                 if (rows.length === 0) return null;
                 const open = priceQuery.trim() ? true : openPriceGroups[group] === true;
                 return (
@@ -997,8 +1026,12 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     <button type="button" aria-expanded={open} onClick={() => setOpenPriceGroups((prev) => ({ ...prev, [group]: !open }))} className={btn + ' w-full justify-between'}>
                       <span>{group} ({rows.length})</span><span>{open ? '▾' : '▸'}</span>
                     </button>
-                    {open && rows.map((row) => (
-                <div key={row.product_id} className={card}>
+                    {open && rows.map((row, rowIndex) => (
+                <React.Fragment key={row.product_id}>
+                {group === 'Subscriptions' && (rowIndex === 0 || planTypeGroupLabel(rows[rowIndex - 1].product_id) !== planTypeGroupLabel(row.product_id)) && (
+                  <h3 className={`text-xs font-black uppercase tracking-wider pt-2 ${muted}`}>{planTypeGroupLabel(row.product_id)}</h3>
+                )}
+                <div className={card}>
                   <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
                     <span className="font-mono text-xs font-bold text-amber-500">{row.label}</span>
                     <span className={`text-[11px] ${muted}`}>
@@ -1080,6 +1113,15 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                             onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, annual_enabled: e.target.checked } : r)))} />
                           Annual billing offered
                         </label>
+                        <label className="block">
+                          <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Display order (price ties)</span>
+                          <span className="flex items-center gap-1">
+                            <button type="button" aria-label={`Move ${row.label} up`} className={btn} onClick={() => movePlanSort(row, -1)}>↑</button>
+                            <input type="number" min={0} max={10000} value={row.sort_order ?? 0} aria-label={`Display order for ${row.label}`} className={`${input} w-20`}
+                              onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, sort_order: Math.min(10000, Math.max(0, Number(e.target.value) || 0)) } : r)))} />
+                            <button type="button" aria-label={`Move ${row.label} down`} className={btn} onClick={() => movePlanSort(row, 1)}>↓</button>
+                          </span>
+                        </label>
                         <span className={`text-[11px] ${muted}`}>Annual price shown to users: €{((Number(row.amountEuros) || 0) * (12 - (row.annual_months_free ?? 2))).toFixed(2)}/year. Credits still granted monthly.</span>
                       </div>
                     )}
@@ -1110,6 +1152,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     </div>
                   </div>
                 </div>
+                </React.Fragment>
                     ))}
                   </div>
                 );

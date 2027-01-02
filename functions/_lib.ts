@@ -24,7 +24,7 @@ export const PRICE_CATALOGUE: Record<string, CatalogueProduct> = {
 };
 // Row shape of public.pricing (admin-editable prices). The catalogue above is
 // the fallback seed when the pricing table is missing/empty.
-export interface PricingRow { product_id: string; label: string; amount_cents: number; currency: string; interval: string | null; active: boolean; vat_inclusive: boolean; updated_at: string | null; tagline?: string; description?: string; duration_text?: string; benefits?: string[]; annual_months_free?: number; annual_enabled?: boolean; }
+export interface PricingRow { product_id: string; label: string; amount_cents: number; currency: string; interval: string | null; active: boolean; vat_inclusive: boolean; updated_at: string | null; tagline?: string; description?: string; duration_text?: string; benefits?: string[]; annual_months_free?: number; annual_enabled?: boolean; sort_order?: number; }
 /** Annual price = monthly x (12 - months free). Default 2 months free = 10x. */
 export function annualAmountCents(monthlyCents: number, monthsFree = 2): number { const free = Math.min(11, Math.max(0, Math.trunc(monthsFree) || 0)); return Math.round(monthlyCents) * (12 - free); }
 /** Canonical offering copy — the single source users see. Mirrors the
@@ -51,16 +51,22 @@ export const OFFERING_DEFAULTS: Record<string, { label: string; tagline: string;
  "stolen_tier_2": {"label": "Stolen Gear — Regional Alert", "tagline": "Wider alert across your region.", "description": "A wider red alert shown to users within 150km.", "duration_text": "Regional (150km)", "benefits": ["Your alert is shown to users within 150km.", "Shown with a red alert banner in the app."]},
  "stolen_tier_3": {"label": "Stolen Gear — National Alert", "tagline": "Alert across Ireland.", "description": "A national red alert shown to users across Ireland.", "duration_text": "National", "benefits": ["Your alert is shown to users nationwide.", "Shown with a red alert banner in the app."]},
 };
+// Default display order within each plan type group (price-ascending seed);
+// admin sort_order only breaks ties between equal-priced plans.
+export const PLAN_SORT_ORDER_DEFAULTS: Record<string, number> = {
+  homeowner_free: 10, apprentice_sponsor: 20, master_contractor: 30,
+  bus_tier_2: 40, bus_tier_3: 50, provider_public: 60, provider_private: 70,
+};
 export function cataloguePricingRows(): PricingRow[] {
   return Object.entries(PRICE_CATALOGUE).map(([product_id, p]) => ({
     product_id, label: OFFERING_DEFAULTS[product_id]?.label || p.name, amount_cents: p.amountCents, currency: 'eur',
     interval: p.mode === 'subscription' ? 'month' : 'one_time',
     active: true, vat_inclusive: true, updated_at: null,
     tagline: OFFERING_DEFAULTS[product_id]?.tagline || '', description: OFFERING_DEFAULTS[product_id]?.description || '', duration_text: OFFERING_DEFAULTS[product_id]?.duration_text || '',
-    benefits: OFFERING_DEFAULTS[product_id]?.benefits || [], annual_months_free: product_id === 'homeowner_free' ? 0 : 2, annual_enabled: p.mode === 'subscription' && product_id !== 'homeowner_free',
+    benefits: OFFERING_DEFAULTS[product_id]?.benefits || [], annual_months_free: product_id === 'homeowner_free' ? 0 : 2, annual_enabled: p.mode === 'subscription' && product_id !== 'homeowner_free', sort_order: PLAN_SORT_ORDER_DEFAULTS[product_id] ?? 0,
   }));
 }
-export function validatePricingInput(body: any): { ok: true; product_id: string; label: string; amount_cents: number; active: boolean; tagline: string; description: string; duration_text: string; benefits: string[]; annual_months_free: number; annual_enabled: boolean } | { ok: false; error: string } {
+export function validatePricingInput(body: any): { ok: true; product_id: string; label: string; amount_cents: number; active: boolean; tagline: string; description: string; duration_text: string; benefits: string[]; annual_months_free: number; annual_enabled: boolean; sort_order: number } | { ok: false; error: string } {
   const product_id = typeof body?.product_id === 'string' ? body.product_id : '';
   if (!PRICE_CATALOGUE[product_id]) return { ok: false, error: 'Unknown product_id' };
   const label = typeof body?.label === 'string' ? body.label.trim() : '';
@@ -79,7 +85,9 @@ export function validatePricingInput(body: any): { ok: true; product_id: string;
   if (!Number.isFinite(annual_months_free) || annual_months_free < 0 || annual_months_free > 11) return { ok: false, error: 'annual_months_free must be 0-11' };
   const annual_enabled = body?.annual_enabled === undefined ? true : body.annual_enabled;
   if (typeof annual_enabled !== 'boolean') return { ok: false, error: 'annual_enabled must be a boolean' };
-  return { ok: true, product_id, label, amount_cents, active, tagline, description, duration_text, benefits, annual_months_free, annual_enabled };
+  const sort_order = body?.sort_order === undefined ? (PLAN_SORT_ORDER_DEFAULTS[product_id] ?? 0) : Math.trunc(Number(body.sort_order));
+  if (!Number.isFinite(sort_order) || sort_order < 0 || sort_order > 10000) return { ok: false, error: 'sort_order must be 0-10000' };
+  return { ok: true, product_id, label, amount_cents, active, tagline, description, duration_text, benefits, annual_months_free, annual_enabled, sort_order };
 }
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 15 * 1024 * 1024;
