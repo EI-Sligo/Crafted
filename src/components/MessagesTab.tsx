@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Send,
+  Loader2,
   MessageSquare,
   ArrowLeft,
   ShoppingBag,
@@ -619,7 +620,7 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
             <div className="flex-1 overflow-y-auto divide-y divide-slate-700/20 pr-1 space-y-1">
               {isLoadingCandidates ? (
                 <div className="p-6 text-center text-xs text-amber-500 font-medium">
-                  <span className="animate-spin mr-1.5">⚡</span> Searching tradespeople...
+                  <Loader2 className="w-4 h-4 animate-spin mr-1.5"/> Searching tradespeople...
                 </div>
               ) : candidatePeople.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-400 space-y-3">

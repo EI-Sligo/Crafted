@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Heart,
+  Loader2,
   MessageSquare,
   Trash2,
   X,
@@ -493,7 +494,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
         <>
           {(pullDistance > 10 || isRefreshing) && (
             <div className="flex items-center justify-center py-2 text-xs text-amber-500 font-bold transition-all">
-              <div className="animate-spin mr-1.5">⚡</div>
+              <Loader2 className="w-4 h-4 animate-spin mr-1.5"/>
               <span>{isRefreshing ? 'Syncing latest site posts from database...' : pullDistance > 60 ? 'Release to refresh feed' : 'Pull down to refresh'}</span>
             </div>
           )}
@@ -1091,7 +1092,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                 className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shrink-0 flex items-center space-x-1 transition cursor-pointer disabled:opacity-50"
               >
                 {isLoadingPeople ? (
-                  <span className="animate-spin text-sm">⚡</span>
+                  <Loader2 className="w-4 h-4 animate-spin"/>
                 ) : (
                   <>
                     <Search className="w-3.5 h-3.5" />
@@ -1233,7 +1234,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
           {/* People Cards Grid */}
           {isLoadingPeople ? (
             <div className={`p-8 text-center rounded-2xl border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-              <div className="animate-spin text-2xl text-amber-500 mb-2">⚡</div>
+              <Loader2 className="w-8 h-8 animate-spin text-amber-500 mb-2"/>
               <p className={`text-xs font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 Searching tradespeople {pack.copy.acrossCountry}...
               </p>

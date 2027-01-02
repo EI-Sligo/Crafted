@@ -166,3 +166,8 @@ pre, code { overflow-x: auto; max-width: 100%; }
   /* Admin min-width fields shrink on narrow phones */
   input, select, textarea { max-width: 100%; }
 }
+
+
+/* Tab/profile icon consistency: Lucide icons inherit currentColor + size from
+   their button, so active/inactive states match across every tab. */
+nav[aria-label="Main"] svg { flex-shrink: 0; }
