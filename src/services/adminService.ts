@@ -120,7 +120,7 @@ export interface AdminProvider {
   town?: string | null;
   county?: string | null;
   provider_plan?: string | null;
-  provider_status?: string | null; supplier_type?: string|null; supplier_status?: string|null; company_name?: string|null; website?: string|null;
+  provider_status?: string | null; provider_expires_at?: string | null; provider_billing_method?: string | null; provider_org_name?: string | null; provider_email_domain?: string | null; provider_verification_details?: string | null; training_provider_category?: string | null; supplier_type?: string|null; supplier_status?: string|null; company_name?: string|null; website?: string|null;
   created_at?: string | null;
   [key: string]: unknown;
 }
