@@ -258,7 +258,7 @@ async function ensureCoupon(env: Env, id: string, params: Record<string,string|n
   try { return await stripeApi(env, `coupons/${id}`, undefined, 'GET'); }
   catch (e: any) { if (!/No such coupon/i.test(e?.message || '')) throw e; return stripeApi(env, 'coupons', { id, ...params }); }
 }
-const ADMIN_USER_COLS = 'id,name,email,trade,town,county,trade_status,premium_tier,business_tier,is_admin,is_suspended,provider_plan,provider_status,provider_expires_at,is_founding,supplier_type,supplier_status,company_name,website,created_at';
+const ADMIN_USER_COLS = 'id,name,email,trade,town,county,trade_status,premium_tier,business_tier,is_admin,is_suspended,provider_plan,provider_status,provider_expires_at,training_provider_category,provider_org_name,provider_email_domain,provider_verification_details,provider_billing_method,is_founding,supplier_type,supplier_status,company_name,website,created_at';
 const ADMIN_USER_COLS_FALLBACK = 'id,name,email,trade,town,county,trade_status,premium_tier,business_tier,created_at';
 function normalizeUser(r: any): any {
   return {
@@ -267,7 +267,7 @@ function normalizeUser(r: any): any {
     premium_tier: r.premium_tier ?? null, business_tier: r.business_tier ?? null,
     is_admin: r.is_admin === true, is_suspended: r.is_suspended === true,
     provider_plan: r.provider_plan ?? null, provider_status: r.provider_status ?? null,
-    provider_expires_at: r.provider_expires_at ?? null, is_founding: r.is_founding === true, supplier_type: r.supplier_type ?? null, supplier_status: r.supplier_status ?? null, company_name: r.company_name ?? null, website: r.website ?? null, created_at: r.created_at ?? null,
+    provider_expires_at: r.provider_expires_at ?? null, training_provider_category: r.training_provider_category ?? null, provider_org_name: r.provider_org_name ?? null, provider_email_domain: r.provider_email_domain ?? null, provider_verification_details: r.provider_verification_details ?? null, provider_billing_method: r.provider_billing_method ?? null, is_founding: r.is_founding === true, supplier_type: r.supplier_type ?? null, supplier_status: r.supplier_status ?? null, company_name: r.company_name ?? null, website: r.website ?? null, created_at: r.created_at ?? null,
   };
 }
 async function adminUserRows(env: Env, query: string): Promise<any[]> {
@@ -478,8 +478,14 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
       case 'revoke_verification':
         await mustPatch({ provider_status: 'pending_verification', is_verified: false });
         break;
+      case 'invoice_paid_provider': {
+        const months = Math.min(24, Math.max(1, Math.trunc(Number(body.months) || 12)));
+        const plan = target.provider_status === 'verified' ? 'provider_public' : 'provider_private';
+        await mustPatch({ provider_plan: plan, provider_billing_method: 'invoice', provider_expires_at: new Date(Date.now() + months * 30 * 86400000).toISOString() });
+        break;
+      }
       case 'reject_provider': {
-        await softPatch({ provider_status: 'none', provider_plan: 'none', provider_expires_at: null }, 'provider_status');
+        await softPatch({ provider_status: 'rejected', provider_plan: 'none', provider_expires_at: null }, 'provider_status');
         if (String(target.business_tier || '').startsWith('provider_')) await softPatch({ business_tier: 'standard' }, 'business_tier');
         break;
       }
@@ -887,6 +893,20 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       if (flags?.is_suspended && !flags.is_admin) return json({ error: 'Account suspended', code: 'suspended' }, 403);
     }
 
+    if (path === 'provider/verification' && req.method === 'POST') {
+      const body = await readJson(req);
+      const orgType = ['government_nonprofit','etb','technological_university','private_provider'].includes(body.orgType) ? body.orgType : null;
+      const orgName = typeof body.orgName === 'string' ? body.orgName.trim().slice(0,200) : '';
+      const domain = typeof body.emailDomain === 'string' ? body.emailDomain.trim().toLowerCase().replace(/^@/, '').slice(0,200) : '';
+      const details = typeof body.details === 'string' ? body.details.trim().slice(0,2000) : '';
+      if (!orgType || !orgName || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) return json({ error: 'Organisation type, organisation name and a valid official email domain are required' }, 400);
+      const me = await sbRows(env, `profiles?id=eq.${user.id}&select=provider_status,email`);
+      if (me?.[0]?.provider_status === 'verified') return json({ success: true, status: 'verified', message: 'Already verified — reduced rate unlocked.' });
+      const rows = await sbRows(env, `profiles?id=eq.${user.id}`, { method: 'PATCH', body: JSON.stringify({ account_type: 'training_provider', training_provider_category: orgType, provider_org_name: orgName, provider_email_domain: domain, provider_verification_details: details, provider_submitted_at: new Date().toISOString(), provider_status: 'pending_verification' }) });
+      if (!rows) return json({ error: 'Could not submit verification. Has supabase/provider-verification.sql been run?' }, 500);
+      await audit(env, user.id, 'provider.verification_submit', { org_type: orgType, org_name: orgName, email_domain: domain });
+      return json({ success: true, status: 'pending_verification', message: 'Verification submitted. You can draft courses now; publishing unlocks after admin approval and an active provider plan.' });
+    }
     if (path === 'supplier/claim' && req.method === 'POST') {
       const rows = await sbRows(env, `profiles?id=eq.${user.id}&select=supplier_type,supplier_status`);
       if (!rows?.length || !rows[0].supplier_type) return json({ error: 'Supplier profile required' }, 400);
@@ -937,6 +957,10 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       const productId = typeof body.productId === 'string' ? body.productId : '';
       const product = PRICE_CATALOGUE[productId];
       if (!product) return json({ error: 'Unknown productId' }, 400);
+      if (productId === 'provider_public') {
+        const me = await sbRows(env, `profiles?id=eq.${user.id}&select=provider_status`);
+        if (me?.[0]?.provider_status !== 'verified') return json({ error: 'Reduced provider rate is locked until admin verification is approved. Submit verification first — no payment is taken before approval.', code: 'provider_verification_required' }, 403);
+      }
       const itemId = typeof body.itemId === 'string' ? body.itemId.slice(0, 200) : '';
       // Admin-editable pricing wins: amount/label/active come from the
       // pricing table (service role) when a row exists. No row / table not

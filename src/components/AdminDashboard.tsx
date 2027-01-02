@@ -528,7 +528,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
     }
   };
 
-  const runProviderAction = async (provider: AdminProvider, action: 'verify_provider' | 'reject_provider' | 'revoke_verification' | 'verify_supplier' | 'reject_supplier' | 'revoke_supplier_verification') => {
+  const runProviderAction = async (provider: AdminProvider, action: 'verify_provider' | 'invoice_paid_provider' | 'reject_provider' | 'revoke_verification' | 'verify_supplier' | 'reject_supplier' | 'revoke_supplier_verification') => {
     setBusy(`provider:${provider.id}:${action}`);
     setProvidersError(null);
     try {
@@ -1199,7 +1199,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     {[provider.trade, provider.town, provider.county].filter(Boolean).join(' · ') || 'No profile details'}
                   </div>
                   <div className={`text-[11px] mt-1 ${muted}`}>
-                    {provider.supplier_type ? <>Supplier: {provider.company_name || provider.name} · {humanize(provider.supplier_type)} · Status: {humanize(provider.supplier_status) || 'Pending'}{provider.website ? <> · {provider.website}</> : null} · </> : <>Plan: {planLabel(provider.provider_plan === 'none' ? null : provider.provider_plan)} · Status: {humanize(provider.provider_status) || 'Pending'} · </>}Applied{' '}
+                    {provider.supplier_type ? <>Supplier: {provider.company_name || provider.name} · {humanize(provider.supplier_type)} · Status: {humanize(provider.supplier_status) || 'Pending'}{provider.website ? <> · {provider.website}</> : null} · </> : <>Plan: {planLabel(provider.provider_plan === 'none' ? null : provider.provider_plan)} · Status: {humanize(provider.provider_status) || 'Pending'} · </>}{provider.provider_org_name ? <>Org: {provider.provider_org_name} · {humanize(provider.training_provider_category)} · Domain: {provider.provider_email_domain || '—'}{provider.provider_verification_details ? <> · {provider.provider_verification_details}</> : null} · Billing: {humanize(provider.provider_billing_method) || 'None'} · </> : null}Applied{' '}
                     {formatDate(provider.created_at)}
                   </div>
                   <div className="flex flex-wrap gap-2 mt-3">
@@ -1208,10 +1208,11 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)} onClick={() => void runProviderAction(provider, 'reject_supplier')} className={dangerBtn}>Reject supplier</button>
                     </>) : provider.supplier_type && provider.supplier_status === 'verified' ? (
                       <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)} onClick={() => void runProviderAction(provider, 'revoke_supplier_verification')} className={btn}>Revoke supplier verification</button>
-                    ) : provider.provider_status === 'verified' ? (
+                    ) : provider.provider_status === 'verified' ? (<>
                       <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
                         onClick={() => openConfirm({ title: 'Revoke verification?', body: `${provider.name || provider.email || provider.id} will lose the verified badge and return to verification pending. Their provider plan stays active.`, confirmLabel: 'Revoke verification', action: () => runProviderAction(provider, 'revoke_verification') })}
                         className={btn}>Revoke verification</button>
+                      <button type="button" onClick={() => void runProviderAction(provider, 'invoice_paid_provider')} className={primaryBtn}>Mark invoice/PO paid (12 months)</button></>
                     ) : (
                       <>
                     <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}

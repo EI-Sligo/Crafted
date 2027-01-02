@@ -86,7 +86,8 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   // Course listing/editing requires an active training-provider
   // subscription (no provider type is free). Demo edition is ungated.
   // Existing/seeded courses stay visible to everyone regardless.
-  const canListCourses = APP_CONFIG.IS_DEMO || hasActiveProviderPlan(currentUser);
+  const canPublishCourses = APP_CONFIG.IS_DEMO || (hasActiveProviderPlan(currentUser) && currentUser.providerStatus === 'verified');
+  const canListCourses = true; // anyone signed in may draft; publishing is gated server-side
   const [showPaywall, setShowPaywall] = useState(false);
   const startProviderCheckout = (planId: keyof typeof PROVIDER_PLANS) => {
     const plan = PROVIDER_PLANS[planId];
@@ -146,7 +147,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   useEffect(() => { fetchCourses(); }, []);
 
   const openCreate = () => {
-    if (!canListCourses) { setShowPaywall(true); return; }
+    
     setEditingCourse(null);
     setFormError('');
     setFormTitle('');

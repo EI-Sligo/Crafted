@@ -184,6 +184,11 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     setUser(updated);
     storageService.updateCurrentUser(updated);
     void (async()=>{ await supabaseService.upsertProfile(updated).catch(()=>{}); if(accountType==='supplier'){ const {getFreshAccessToken}=await import('../services/sessionToken'); const tok=await getFreshAccessToken().catch(()=>null); if(tok) await fetch('/api/supplier/claim',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${tok}`},body:'{}'}).catch(()=>{}); } })();
+    if (isProvider && isPublicProviderCategory(trainingProviderCategory) && user.providerStatus !== 'verified') {
+      void (async()=>{ const {getFreshAccessToken}=await import('../services/sessionToken'); const tok=await getFreshAccessToken().catch(()=>null); if(tok) await fetch('/api/provider/verification',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${tok}`},body:JSON.stringify({orgType:trainingProviderCategory,orgName:user.companyName||user.name,emailDomain:(user.email||'').split('@')[1]||'',details:'Submitted from profile'})}).catch(()=>{}); })();
+      alert('Verification submitted — no payment now. Draft courses while you wait; publishing and the €19.99 reduced rate unlock after admin approval.');
+      return;
+    }
     if (isProvider) {
       const planId = providerPlanForCategory(trainingProviderCategory);
       const plan = PROVIDER_PLANS[planId];
@@ -1357,7 +1362,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   const active: string[] = [];
                   if (user.businessTier === 'employer_pro') active.push(`Employer Pro (${formatMoney(pack, priceEuros(pricing, 'bus_tier_2', 29.99))}/mo)`);
                   if (user.businessTier === 'manufacturer_showcase') active.push(`Manufacturer Showcase (${formatMoney(pack, priceEuros(pricing, 'bus_tier_3', 49.99))}/mo)`);
-                  if (user.premiumTier === 'apprentice_sponsor') active.push(`Apprentice Sponsor (${formatMoney(pack, priceEuros(pricing, 'apprentice_sponsor', 9.99))}/mo)`);
+                  if (user.premiumTier === 'apprentice_sponsor') active.push(`Supporter (${formatMoney(pack, priceEuros(pricing, 'apprentice_sponsor', 9.99))}/mo)`);
                   if (user.premiumTier === 'master_contractor') active.push(`Master Contractor (${formatMoney(pack, priceEuros(pricing, 'master_contractor', 19.99))}/mo)`);
                   return active.length ? active.join(' · ') : 'Free';
                 })()}
@@ -1388,7 +1393,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {[
                 { productId: 'bus_tier_2', name: 'Employer Pro', price: 29.99, blurb: 'Featured hiring badge, priority job listings, apprentice candidate dispatch.' },
-                { productId: 'apprentice_sponsor', name: 'Apprentice Sponsor', price: 9.99, blurb: 'Direct apprentice applicant reviews, Employer Pro badge, featured job slots.' },
+                { productId: 'apprentice_sponsor', name: 'Supporter', price: 9.99, blurb: '1 free classified boost/month, search priority and profile view count — all tracked.' },
                 { productId: 'bus_tier_3', name: 'Manufacturer Showcase', price: 49.99, blurb: 'Manufacturer badge, pinned product showcase, direct lead generation.' },
                 { productId: 'master_contractor', name: 'Master Contractor', price: 19.99, blurb: 'Priority placement on Classifieds & Feed, subcontractor dispatch, team accounts.' },
                 { productId: 'provider_public', name: PROVIDER_PLANS.provider_public.name, price: PROVIDER_PLANS.provider_public.priceEuros, blurb: PROVIDER_PLANS.provider_public.blurb },
