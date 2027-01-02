@@ -369,7 +369,8 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                   `- ${r.title} (have ${r.data.qty || 0}, min ${r.data.minQty || 0})${r.data.supplier ? ' — ' + r.data.supplier : ''}`).join('\n');
                 try { await navigator.share({ title: 'Reorder list', text }); }
                 catch { await navigator.clipboard?.writeText(text); setMsg('Reorder list copied — send it to your supplier.'); }
-              }}>📋 Share reorder list ({lowStock.length} low)</button>}
+              }}>📋 Share reorder list ({lowStock.length} low)</button>
+            )}
             {section === 'stock' && lowStock.length > 0 && (
               <button className={btn} onClick={async () => {
                 try {
