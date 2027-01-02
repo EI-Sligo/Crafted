@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase,isSupabaseConfigured} from '../services/supabaseClient';
-import {computeTotals,normalizeLines,DOC_LABEL,effectiveStatus,IE_VAT_RATES,type DocType,type DocLine} from '../utils/businessDocuments';
+import {computeTotals,normalizeLines,normalizeDiscount,DOC_LABEL,effectiveStatus,IE_VAT_RATES,type DocType,type DocLine} from '../utils/businessDocuments';
 import {lineFromPriceItem,searchPriceItems,type PriceItem} from '../utils/priceBook';
 import {toolsService} from '../services/toolsService';
 import {recordToPriceItem} from './PriceBook';
@@ -11,10 +11,12 @@ const inp='c-input w-full px-3 py-2.5 text-sm min-h-[44px]';
 const lbl='block text-[11px] font-bold uppercase tracking-wide opacity-70 mb-1';
 const btn='min-h-[44px] px-3 py-2 rounded-xl text-xs font-black cursor-pointer';
 const emptyLine=():DocLine=>({description:'',qty:1,unit:'item',unitPrice:0,vatRate:23});
+const totalsFor=(d:Doc)=>computeTotals(d.line_items||[],{reverseCharge:d.reverse_charge,rctRate:Number(d.rct_rate)||0,discountType:d.discount_type,discountValue:Number(d.discount_value)||0});
+const discountLabel=(d:Doc)=>d.discount_type==='percent'?`Discount (${Number(d.discount_value)||0}%)`:'Discount';
 
 export function DocumentPrintView({doc,publicMode}:{doc:Doc;publicMode?:boolean}){
  const lines:DocLine[]=normalizeLines(doc.line_items);
- const t=computeTotals(lines,{reverseCharge:doc.reverse_charge,rctRate:Number(doc.rct_rate)||0});
+ const t=totalsFor(doc);
  return <div className="bg-white text-slate-900 rounded-2xl p-5 sm:p-8 shadow print:shadow-none print:rounded-none" id="biz-doc-print">
   <style>{`@media print{body *{visibility:hidden}#biz-doc-print,#biz-doc-print *{visibility:visible}#biz-doc-print{position:absolute;inset:0;width:100%}.no-print{display:none!important}}`}</style>
   <div className="flex flex-wrap justify-between gap-3 border-b-4 border-amber-500 pb-4">
@@ -35,6 +37,8 @@ export function DocumentPrintView({doc,publicMode}:{doc:Doc;publicMode?:boolean}
   </table></div>
   <div className="ml-auto w-full sm:w-72 mt-4 text-sm space-y-1">
    <div className="flex justify-between"><span>Subtotal (ex VAT)</span><b>{eur(t.subtotal)}</b></div>
+   {t.discount>0&&<><div className="flex justify-between"><span>{discountLabel(doc)}</span><b>-{eur(t.discount)}</b></div>
+   <div className="flex justify-between"><span>Subtotal after discount</span><b>{eur(t.discountedSubtotal)}</b></div></>}
    {Object.entries(t.vatByRate).map(([r,v])=><div key={r} className="flex justify-between"><span>VAT {r}%</span><b>{eur(v as number)}</b></div>)}
    <div className="flex justify-between border-t pt-2 text-base"><span>Total</span><b>{eur(t.total)}</b></div>
    {t.rctDeduction>0&&<><div className="flex justify-between"><span>RCT deduction {doc.rct_rate}%</span><b>-{eur(t.rctDeduction)}</b></div>
@@ -54,11 +58,11 @@ export const PublicDocumentPage:React.FC<{token:string}>=({token})=>{
   if(error||!data)setErr('This document link is not available. Ask the business to re-send it.');else setDoc(data);})();},[token]);
  const accept=async()=>{const {data,error}=await supabase.rpc('accept_public_document',{p_token:token});
   if(error||!data?.ok){setNote(data?.error||'Could not accept — ask the business to re-send.');return;}
-  setDoc({...doc,status:'accepted'});setNote('Quotation accepted — the business has been notified. 🎉');};
+  setDoc({...doc,status:'accepted'});setNote('Quotation accepted — the business has been notified.');};
  return <div className="min-h-screen bg-slate-100 p-3 sm:p-6"><div className="max-w-3xl mx-auto space-y-3">
-  <div className="no-print flex flex-wrap gap-2 items-center"><button className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>window.print()}>🖨 Print / Save PDF</button>
+  <div className="no-print flex flex-wrap gap-2 items-center"><button className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>window.print()}>Print / Save PDF</button>
   {doc?.doc_type==='quotation'&&doc?.status==='sent'&&<button className={`${btn} bg-emerald-600 text-white`} onClick={()=>void accept()}>✓ Accept quotation</button>}
-  <span className="text-xs font-bold text-slate-500">🔒 Read-only — shared by {doc?.business_name||'the business'}; amounts cannot be changed from this link.</span></div>
+  <span className="text-xs font-bold text-slate-500">Read-only — shared by {doc?.business_name||'the business'}; amounts cannot be changed from this link.</span></div>
   {note&&<p className="no-print bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl p-3 text-sm font-bold">{note}</p>}
   {err&&<p className="bg-white rounded-xl p-4 font-bold">{err}</p>}
   {!doc&&!err&&<p className="p-4">Loading document…</p>}
@@ -79,10 +83,11 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
   due_date:new Date(Date.now()+14*864e5).toISOString().slice(0,10),
   business_name:currentUser.companyName||currentUser.name||'',business_email:currentUser.supplierContactEmail||currentUser.email||'',
   business_phone:currentUser.supplierContactPhone||currentUser.phone||'',business_address:[currentUser.location?.town,currentUser.location?.county].filter(Boolean).join(', '),
-  client_name:'',client_email:'',client_address:'',line_items:[emptyLine()],reverse_charge:false,rct_rate:0,
+  client_name:'',client_email:'',client_address:'',line_items:[emptyLine()],reverse_charge:false,rct_rate:0,discount_type:'none',discount_value:0,
   terms:type==='quotation'?'Quotation valid for 30 days.':'Payment due within 14 days of invoice date.'});
  const save=async()=>{setBusy(true);setMsg('');
-  const payload={...edit,line_items:normalizeLines(edit.line_items),owner_id:currentUser.id};delete payload.view_count;delete payload.last_viewed_at;delete payload.created_at;delete payload.updated_at;
+  const disc=normalizeDiscount(edit.discount_type,edit.discount_value);
+  const payload={...edit,line_items:normalizeLines(edit.line_items),discount_type:disc.discountType,discount_value:disc.discountValue,owner_id:currentUser.id};delete payload.view_count;delete payload.last_viewed_at;delete payload.created_at;delete payload.updated_at;
   if(!payload.id)delete payload.id; if(!payload.doc_number)delete payload.doc_number; if(!payload.share_token)delete payload.share_token;
   const res=payload.id?await supabase.from('business_documents').update(payload).eq('id',payload.id).select().single()
                       :await supabase.from('business_documents').insert(payload).select().single();
@@ -109,10 +114,10 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
   const {error}=await supabase.from('business_documents').delete().eq('id',d.id);
   if(error)setMsg(error.message);else await load();};
  const lines:DocLine[]=normalizeLines(edit?.line_items);
- const totals=edit?computeTotals(lines,{reverseCharge:edit.reverse_charge,rctRate:Number(edit.rct_rate)||0}):null;
+ const totals=edit?totalsFor({...edit,line_items:lines}):null;
  const card=`rounded-2xl p-4 border ${isDark?'bg-slate-900 border-slate-800':'bg-white border-slate-200'}`;
  return <div className={`${card} space-y-3`}>
-  <div><div className="font-black">🧾 Quotations, Invoices & Purchase Orders</div>
+  <div><div className="font-black">Quotations, Invoices & Purchase Orders</div>
   <p className="text-xs opacity-70">Create, print/PDF and share a link your client can open without logging in. Private to you — admin cannot see these.</p></div>
   <div className="flex flex-wrap gap-2">
    {(['quotation','invoice','purchase_order'] as DocType[]).map(t=>
@@ -125,11 +130,11 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
     <option value="accepted">Accepted</option><option value="paid">Paid</option><option value="overdue">Overdue</option></select></div>
   {msg&&<p className="text-xs font-bold text-amber-500">{msg}</p>}
   {filtered.length===0&&<p className="text-xs opacity-60">No documents yet.</p>}
-  {filtered.map(d=>{const t=computeTotals(d.line_items||[],{reverseCharge:d.reverse_charge,rctRate:Number(d.rct_rate)||0});
+  {filtered.map(d=>{const t=totalsFor(d);
    return <div key={d.id} className={`rounded-xl p-3 border ${isDark?'border-slate-700':'border-slate-200'}`}>
     <div className="flex flex-wrap justify-between gap-2"><div>
      <b>{DOC_LABEL[d.doc_type as DocType]} {d.doc_number}</b> <span className="text-[11px] font-black uppercase text-amber-500">{effectiveStatus(d)}</span>
-     <div className="text-xs opacity-70">{d.client_name||'No client'} · {d.issue_date}{d.due_date?` · due ${d.due_date}`:''} · 👁 {d.view_count||0} views</div></div>
+     <div className="text-xs opacity-70">{d.client_name||'No client'} · {d.issue_date}{d.due_date?` · due ${d.due_date}`:''} · {d.view_count||0} views</div></div>
      <b>{eur(t.amountDue)}</b></div>
     <div className="flex flex-wrap gap-1.5 mt-2">
      <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setView(d)}>View / Print</button>
@@ -145,7 +150,7 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
     </div></div>;})}
   {view&&<div className="fixed inset-0 z-[200] overflow-y-auto bg-slate-950/90 p-3">
    <div className="max-w-3xl mx-auto space-y-2">
-    <div className="no-print flex gap-2"><button className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>window.print()}>🖨 Print / Save PDF</button>
+    <div className="no-print flex gap-2"><button className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>window.print()}>Print / Save PDF</button>
     <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setView(null)}>Close ✕</button></div>
     <DocumentPrintView doc={view}/></div></div>}
   {edit&&<div className="fixed inset-0 z-[200] overflow-y-auto p-3" style={{background:'var(--c-bg)',color:'var(--c-text)'}}>
@@ -200,6 +205,15 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
     </div>
     <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setEdit({...edit,line_items:[...lines,emptyLine()]})}>+ Add one-off line manually</button>
     <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={saveToBook} onChange={e=>setSaveToBook(e.target.checked)}/> Save manual lines to my Price Book for next time</label>
+    <div className="grid sm:grid-cols-2 gap-3">
+     <div><label className={lbl}>Discount</label><select className={inp} value={edit.discount_type||'none'}
+      onChange={e=>setEdit({...edit,discount_type:e.target.value,discount_value:e.target.value==='none'?0:(edit.discount_value||0)})}>
+      <option value="none">No discount</option><option value="percent">Percentage (%)</option><option value="fixed">Fixed amount (€)</option></select></div>
+     {edit.discount_type&&edit.discount_type!=='none'&&<div><label className={lbl}>{edit.discount_type==='percent'?'Discount %':'Discount € (ex VAT)'}</label>
+      <input type="number" step="any" min="0" max={edit.discount_type==='percent'?100:undefined} className={inp} value={edit.discount_value??0}
+      onChange={e=>setEdit({...edit,discount_value:Number(e.target.value)})}/></div>}
+    </div>
+    <p className="text-xs opacity-70 -mt-1">Discount comes off the subtotal before VAT is worked out.</p>
     <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={!!edit.reverse_charge}
      onChange={e=>setEdit({...edit,reverse_charge:e.target.checked})}/> VAT reverse charge (construction subcontractor — recipient accounts for VAT)</label>
     <div className="grid sm:grid-cols-2 gap-3">
@@ -208,9 +222,11 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
      <div><label className={lbl}>CIS/RCT note</label><input className={inp} value={edit.rct_note||''} placeholder="e.g. RCT applies, principal contractor to deduct"
       onChange={e=>setEdit({...edit,rct_note:e.target.value})}/></div>
     </div>
+    <details className="text-sm"><summary className="cursor-pointer font-bold min-h-[44px] flex items-center">What is RCT?</summary>
+     <p className="text-xs opacity-80 mt-1">RCT is Relevant Contracts Tax. It only applies when you are subcontracting to a principal contractor (for example on a construction site) — they must deduct 0%, 20% or 35% from what they pay you and send it to Revenue, and you claim it back as a credit against your tax. It is not a discount. For normal work for householders or your own customers, leave it at 0%.</p></details>
     <div><label className={lbl}>Notes</label><textarea className={inp} value={edit.notes||''} onChange={e=>setEdit({...edit,notes:e.target.value})}/></div>
     <div><label className={lbl}>Terms</label><textarea className={inp} value={edit.terms||''} onChange={e=>setEdit({...edit,terms:e.target.value})}/></div>
-    {totals&&<div className="text-sm">Subtotal {eur(totals.subtotal)} · VAT {eur(totals.vat)} · <b>Total {eur(totals.total)}</b>
+    {totals&&<div className="text-sm">Subtotal {eur(totals.subtotal)}{totals.discount>0&&<> · {discountLabel(edit)} -{eur(totals.discount)} · After discount {eur(totals.discountedSubtotal)}</>} · VAT {eur(totals.vat)} · <b>Total {eur(totals.total)}</b>
      {totals.rctDeduction>0&&<> · RCT -{eur(totals.rctDeduction)} · <b>Due {eur(totals.amountDue)}</b></>}</div>}
     <button disabled={busy} className={`${btn} bg-amber-500 text-slate-950 w-full`} onClick={()=>void save()}>{busy?'Saving…':'Save document'}</button>
    </div></div>}

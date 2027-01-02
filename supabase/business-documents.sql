@@ -14,6 +14,8 @@ create table if not exists public.business_documents(
  currency text not null default 'EUR',
  reverse_charge boolean not null default false,
  rct_rate numeric not null default 0 check(rct_rate>=0 and rct_rate<=100),
+ discount_type text not null default 'none' check(discount_type in('none','percent','fixed')),
+ discount_value numeric not null default 0 check(discount_value>=0 and (discount_type<>'percent' or discount_value<=100)),
  rct_note text, notes text, terms text, reference text,
  share_token uuid not null default gen_random_uuid(),
  share_enabled boolean not null default true,

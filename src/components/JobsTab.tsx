@@ -423,7 +423,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                 isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
               }`}
             >
-              <option value="all">📍 {pack.copy.nationalRadius}</option>
+              <option value="all">{pack.copy.nationalRadius}</option>
               <option value={25}>Within 25 km of {currentLocation.town}</option>
               <option value={50}>Within {formatDistance(pack, 50)} of {currentLocation.town}</option>
               <option value={100}>Within 100 km of {currentLocation.town}</option>

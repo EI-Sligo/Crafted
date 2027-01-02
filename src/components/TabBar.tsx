@@ -1,5 +1,5 @@
 import React from 'react';
-import { Newspaper, ShoppingBag, Briefcase, BookOpen, MessageSquare, User, Wrench } from 'lucide-react';
+import { Newspaper, ShoppingBag, Briefcase, BookOpen, MessageSquare, User } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useCountryPack } from '../context/CountryContext';
 import { credentialById, formatDistance } from '../config/countries';
@@ -34,9 +34,8 @@ export const TabBar: React.FC<TabBarProps> = ({
   return (
     <nav
       aria-label="Main"
-      className={`shrink-0 select-none pb-safe transition-colors border-t ${
-        isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-lg'
-      }`}
+      className="shrink-0 select-none pb-safe transition-colors border-t shadow-lg"
+      style={{background:'var(--c-surface)',borderColor:'var(--c-border)'}}
     >
       <div className="max-w-md mx-auto grid grid-cols-6 min-h-16">
         {tabs.map((tab) => {
@@ -60,7 +59,7 @@ export const TabBar: React.FC<TabBarProps> = ({
               }`}
             >
               <div className="relative">
-                <Icon aria-hidden className={`w-5 h-5 transition-transform ${isActive ? 'scale-110' : ''}`} />
+                <Icon aria-hidden strokeWidth={isActive?2.25:2} className={`w-5 h-5 transition-transform ${isActive ? 'scale-110' : ''}`} />
                 {tab.badge && tab.badge > 0 ? (
                   <span className="absolute -top-1.5 -right-2 bg-red-600 text-white text-[11px] font-bold w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-slate-900 animate-pulse">
                     {tab.badge}

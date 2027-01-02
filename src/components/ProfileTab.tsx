@@ -32,6 +32,9 @@ import {
   Play,
   Zap,
   ThumbsUp,
+  Wrench,
+  Eye,
+  Factory,
 } from 'lucide-react';
 import { UserProfile, PortfolioProject, WorkHistoryItem, GeoLocation, CustomUserGroup } from '../types';
 import { initialsFor } from '../utils/initials';
@@ -379,7 +382,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             </label>
             <input type="file" id="avatar-camera" accept="image/*" capture="environment"
               onChange={handleAvatarChange} className="sr-only absolute w-px h-px opacity-0" />
-            <label htmlFor="avatar-camera" className="text-[11px] font-bold text-amber-500 cursor-pointer block mt-1">📷 Take photo</label>
+            <label htmlFor="avatar-camera" className="text-[11px] font-bold text-amber-500 cursor-pointer block mt-1"><Camera className="w-3.5 h-3.5 inline -mt-0.5 mr-1"/>Take photo</label>
             <input
               type="file"
               id="avatar-upload"
@@ -572,7 +575,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 : 'text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200'
             }`}
           >
-            <span className="truncate">🛠 Business Tools</span>
+            <Wrench className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Business Tools</span>
           </button>
 
           <button
@@ -1388,14 +1392,14 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               <button type="button" onClick={async () => { try { const url = await stripeService.createPortalSession(); window.location.href = url; } catch (e:any) { alert(e?.message || 'Could not open billing portal.'); } }} className="mt-3 bg-slate-700 hover:bg-slate-600 text-white font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer">Manage subscription / billing portal</button>
             </div>
 
-            {profileViews && <p className="text-xs font-bold mb-2">👁 Your profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
+            {profileViews && <p className="text-xs font-bold mb-2">Your profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
             <div className={`rounded-xl p-4 border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
-              <div className="text-sm font-black">🧾 Quotations, invoices, POs & billing</div>
+              <div className="text-sm font-black">Quotations, invoices, POs & billing</div>
               <p className="text-xs mt-1">Moved to the <strong>Business Tools</strong> tab above — documents, billing history, calculators, tool register, timesheets and more, all in one hub.</p>
             </div>
             {/* Supplier section */}
             <div className={`rounded-xl p-4 border mb-3 ${isDark ? 'bg-amber-500/10 border-amber-500/40' : 'bg-amber-50 border-amber-300'}`}>
-              <div className="text-sm font-black">🏭 Suppliers, manufacturers & wholesalers</div>
+              <div className="text-sm font-black">Suppliers, manufacturers & wholesalers</div>
               <p className="text-xs mt-1">Free supplier profile to start, with <strong>1 free Standard feed ad credit</strong> on signup. List classifieds, run feed ads, appear in the Suppliers directory, and get a verified badge after admin approval. Upgrade to <strong>Manufacturer Showcase {formatMoney(pack, priceEuros(pricing, 'bus_tier_3', 49.99))}/mo</strong> for monthly ad credits and search priority — founding discount applies automatically at checkout while places last.</p>
               {user.supplierType ? <p className="text-xs font-bold mt-2">Your account: {user.companyName || user.name} · {user.supplierType} · {user.supplierStatus === 'verified' ? '✓ verified supplier' : 'verification pending'}</p>
               : <p className="text-xs mt-2">Not a supplier yet? Register a supplier account, or ask admin to convert this account (Admin → Users → Supplier type).</p>}
@@ -1406,7 +1410,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               {(['month', 'year'] as const).map((iv) => (
                 <button key={iv} type="button" aria-pressed={billingInterval === iv} onClick={() => setBillingInterval(iv)}
                   className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-black border cursor-pointer ${billingInterval === iv ? 'bg-amber-500 text-slate-950 border-amber-500' : isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>
-                  {iv === 'month' ? 'Monthly' : 'Annual — 2 months free 🎉'}
+                  {iv === 'month' ? 'Monthly' : 'Annual — 2 months free'}
                 </button>
               ))}
               <span className="text-[11px] opacity-70">Annual = pay for 10 months. Credits still arrive monthly.</span>
@@ -1441,7 +1445,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                     <p className={`text-[11px] mt-2 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{offerings.get(plan.productId)?.tagline || plan.blurb}</p>
                     {((offerings.get(plan.productId)?.benefits?.length ?? 0) > 0 || benefitPackages.some((pkg) => pkg.applies_to?.includes(plan.productId))) && (
                       <ul className={`text-[11px] mt-2 space-y-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
-                        {benefitPackages.filter((pkg) => pkg.applies_to?.includes(plan.productId)).map((pkg) => <li key={pkg.slug}>🎁 {pkg.description || pkg.name}</li>)}
+                        {benefitPackages.filter((pkg) => pkg.applies_to?.includes(plan.productId)).map((pkg) => <li key={pkg.slug}>{pkg.description || pkg.name}</li>)}
                       </ul>
                     )}
                   </div>
@@ -1673,7 +1677,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
               >
                 <input type="file" id="portfolio-camera" accept="image/*" capture="environment"
                   onChange={handleProjectImageUpload} className="sr-only absolute w-px h-px opacity-0" />
-                <label htmlFor="portfolio-camera" className="cursor-pointer text-xs text-amber-500 font-semibold hover:underline block mb-1">📷 Take photo</label>
+                <label htmlFor="portfolio-camera" className="cursor-pointer text-xs text-amber-500 font-semibold hover:underline block mb-1"><Camera className="w-3.5 h-3.5 inline -mt-0.5 mr-1"/>Take photo</label>
                 <input
                   type="file"
                   id="portfolio-photo-upload"

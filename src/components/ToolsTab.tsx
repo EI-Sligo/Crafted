@@ -290,7 +290,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
             <BusinessDocuments currentUser={currentUser} isDark={isDark} />}
           {(docTab === 'received' || docTab === 'all') && (
             <div className={card}>
-              <h3 className="font-black">📥 Received documents</h3>
+              <h3 className="font-black">Received documents</h3>
               <p className="text-sm text-slate-400">Quotes/invoices sent to your email. Read-only — accept a quote or tell the sender you've paid.</p>
               {receivedDocs.length === 0 && <p className="text-sm text-slate-400">None received yet.</p>}
               {receivedDocs.map((d) => (
@@ -305,12 +305,12 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                       <button className={btn} onClick={async () => {
                         const ok = await toolsService.recipientDocAction(d.id, 'accept');
                         setMsg(ok ? 'Quotation accepted — sender notified.' : 'Could not accept.'); await load();
-                      }}>✅ Accept quotation</button>}
+                      }}>Accept quotation</button>}
                     {d.doc_type === 'invoice' && d.status !== 'paid' &&
                       <button className={btn} onClick={async () => {
                         const ok = await toolsService.recipientDocAction(d.id, 'paid_claim');
                         setMsg(ok ? 'Sender notified you have paid.' : 'Could not notify sender.');
-                      }}>💶 I've paid</button>}
+                      }}>I've paid</button>}
                   </div>
                 </div>
               ))}
@@ -347,7 +347,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                 setMsg(`Draft quotation ${n} created — open Quotes / Invoices / POs to add the client and send.`);
                 openSection('documents');
               } catch (e: any) { setMsg(e.message || 'Could not create quotation.'); }
-            }}>➡ Create quotation from this price</button>
+            }}>Create quotation from this price</button>
           </div>
         </div>
       )}
@@ -391,7 +391,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
               setMsg(`Draft quotation ${n} created with this materials line — add client/labour in Documents.`);
               openSection('documents');
             } catch (e: any) { setMsg(e.message || 'Could not create quotation.'); }
-          }}>➡ Add to a quotation</button>
+          }}>Add to a quotation</button>
         </div>
       )}
 
@@ -430,7 +430,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                 <select className={`${input} w-auto`} value={it.status} aria-label="Item status"
                   onChange={(e) => setSnagItems(snagItems.map((x, j) => j === i ? { ...x, status: e.target.value as SnagItem['status'] } : x))}>
                   <option value="open">Open</option><option value="done">Done</option><option value="approved">Approved</option></select>
-                <label className={`${btn2} cursor-pointer`}>📷 Photo<input className="sr-only" type="file" accept="image/*" capture="environment"
+                <label className={`${btn2} cursor-pointer`}>Photo<input className="sr-only" type="file" accept="image/*" capture="environment"
                   onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return;
                     try { const url = await toolsService.uploadPhoto(f);
                       setSnagItems((prev) => prev.map((x, j) => j === i ? { ...x, photo: url } : x)); }
@@ -443,7 +443,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
             {PHOTO_KINDS.includes(section ?? '') && (
               <Field l={section === 'expense' ? 'Receipt photo' : 'Photo'}>
                 <span className="flex flex-wrap gap-2">
-                  <label className={`${btn2} inline-flex items-center cursor-pointer`}>📷 Take photo
+                  <label className={`${btn2} inline-flex items-center cursor-pointer`}>Take photo
                     <input className="sr-only" type="file" accept="image/*" capture="environment" onChange={async (e) => {
                       const f = e.target.files?.[0]; if (!f) return;
                       try { setPhoto(await toolsService.uploadPhoto(f)); setMsg('Photo uploaded.'); }
@@ -469,7 +469,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                   `- ${r.title} (have ${r.data.qty || 0}, min ${r.data.minQty || 0})${r.data.supplier ? ' — ' + r.data.supplier : ''}`).join('\n');
                 try { await navigator.share({ title: 'Reorder list', text }); }
                 catch { await navigator.clipboard?.writeText(text); setMsg('Reorder list copied — send it to your supplier.'); }
-              }}>📋 Share reorder list ({lowStock.length} low)</button>
+              }}>Share reorder list ({lowStock.length} low)</button>
             )}
             {section === 'stock' && lowStock.length > 0 && (
               <button className={btn} onClick={async () => {
@@ -479,7 +479,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                     { user: currentUser, clientName: lowStock[0]?.data.supplier || '', reference: 'Van stock reorder' });
                   setMsg(`Draft purchase order ${n} created — open Documents to add prices/supplier and send.`); openSection('documents');
                 } catch (e: any) { setMsg(e.message || 'Could not create PO.'); }
-              }}>➡ Create purchase order</button>
+              }}>Create purchase order</button>
             )}
             {section === 'review_request' && <p className="text-sm text-slate-400">
               Create after an invoice is paid, share the link — client leaves a star review, you get notified.</p>}
@@ -504,7 +504,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                   const w = window.open('', '_blank'); if (!w) { setMsg('Allow pop-ups to print the accountant file.'); return; }
                   w.document.write(accountantHtml(kindRecords, label, currentUser?.companyName || currentUser?.name || ''));
                   w.document.close(); w.focus(); w.print();
-                }}>🧾 Accountant file (PDF summary + receipt images)</button>
+                }}>Accountant file (PDF summary + receipt images)</button>
                 <button className={btn2} onClick={() => {
                   const blob = new Blob([toCsv(expenseCsvRows(kindRecords))], { type: 'text/csv' });
                   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
@@ -525,25 +525,25 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                 {rec.data.photo && <img src={rec.data.photo} alt="" className="w-full max-h-48 object-cover rounded-xl" />}
                 {rec.kind === 'snag' && (() => { const items = normalizeSnagItems(rec.data.items); const pr = snagProgress(items); return (
                   <div className="text-sm space-y-1"><p className="font-bold">{pr.approved}/{pr.total} approved · {pr.done}/{pr.total} done</p>
-                  {items.map((it, i) => <p key={i}>{it.status === 'approved' ? '✅' : it.status === 'done' ? '✔' : '•'} {it.text}
+                  {items.map((it, i) => <p key={i}>{it.status === 'approved' ? '✓' : it.status === 'done' ? '✓' : '•'} {it.text}
                     {it.photo && <img src={it.photo} alt="" className="w-16 h-16 object-cover rounded-lg mt-1" />}</p>)}</div>); })()}
                 <div className="text-sm c-muted space-y-0.5 break-words">
                   {Object.entries(rec.data).filter(([k]) => k !== 'photo' && k !== 'items').map(([k, v]) =>
                     <p key={k}><span className="text-slate-500">{k}:</span> {String(v)}</p>)}
                   {rec.amount != null && <p className="font-bold text-amber-400">{eur(rec.amount)}</p>}
                   {rec.kind === 'stock' && num(rec.data.qty) <= num(rec.data.minQty) &&
-                    <p className="text-red-400 font-bold">⚠ Low — reorder</p>}
+                    <p className="text-red-400 font-bold">Low — reorder</p>}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {(rec.kind === 'snag' || rec.kind === 'review_request' || rec.kind === 'variation') &&
-                    <button className={btn2} onClick={() => share(rec)}>🔗 Share link{rec.view_count ? ` (${rec.view_count} views)` : ''}</button>}
+                    <button className={btn2} onClick={() => share(rec)}>Share link{rec.view_count ? ` (${rec.view_count} views)` : ''}</button>}
                   {rec.kind === 'tool' && rec.status !== 'stolen' &&
                     <button className="rounded-xl bg-red-600 text-white font-bold px-3 py-2 min-h-[44px] text-sm"
                       onClick={async () => {
                         if (!confirm(`Report ${rec.title} stolen? Local alert broadcasts free to nearby members.`)) return;
                         try { await toolsService.reportToolStolen(rec, currentUser, currentLocation); setMsg('Stolen alert broadcast.'); await load(); }
                         catch (e: any) { setMsg(e.message || 'Alert failed.'); }
-                      }}>🚨 Report stolen</button>}
+                      }}>Report stolen</button>}
                   {rec.kind === 'rams' &&
                     <button className={btn2} onClick={() => {
                       const w = window.open('', '_blank'); if (!w) return;
@@ -553,7 +553,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                         <p><b>Controls:</b><br>${(rec.data.controls || '').replace(/\n/g, '<br>')}</p>
                         <p><b>PPE:</b> ${rec.data.ppe || ''}</p><p>Template only — complete for the specific site before work.</p></body>`);
                       w.document.close(); w.print();
-                    }}>🖨 Print RAMS</button>}
+                    }}>Print RAMS</button>}
                   {rec.kind === 'stock' && <>
                     <button className={btn2} onClick={async () => { await toolsService.update(rec.id, { data: { ...rec.data, qty: String(num(rec.data.qty) + 1) } }); await load(); }}>+1</button>
                     <button className={btn2} onClick={async () => { await toolsService.update(rec.id, { data: { ...rec.data, qty: String(Math.max(0, num(rec.data.qty) - 1)) } }); await load(); }}>−1</button>
@@ -567,14 +567,14 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                         await toolsService.update(rec.id, { status: 'invoiced' }); await load();
                         setMsg(`Draft invoice ${n} created — open Documents to add the client and send.`);
                       } catch (e: any) { setMsg(e.message || 'Could not create invoice.'); }
-                    }}>➡ Bill on invoice</button>}
+                    }}>Bill on invoice</button>}
                   {rec.kind === 'variation' && rec.status === 'approved' &&
                     <button className={btn} onClick={async () => {
                       try { const n = await toolsService.createDocument('invoice', [variationInvoiceLine(rec)],
                         { user: currentUser, clientName: rec.data.customer || '', reference: `Approved variation ${rec.data.originalQuote || ''}` });
                         setMsg(`Draft invoice ${n} created with the approved variation — open Documents to send.`); openSection('documents'); }
                       catch (e: any) { setMsg(e.message || 'Could not create invoice.'); }
-                    }}>➡ Add to invoice</button>}
+                    }}>Add to invoice</button>}
                   {rec.kind === 'variation' && rec.status === 'pending' &&
                     <span className="text-sm text-amber-400 font-bold">⏳ Awaiting customer approval — share the link before proceeding.</span>}
                   {rec.kind === 'customer' && <>
@@ -585,9 +585,9 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                           { user: currentUser, clientName: rec.title, reference: 'For customer' });
                         setMsg(`Draft quotation ${n} for ${rec.title} — open Documents to price and send.`); openSection('documents');
                       } catch (e: any) { setMsg(e.message || 'Failed.'); }
-                    }}>➡ New quotation</button>
+                    }}>New quotation</button>
                     <button className={btn2} onClick={() => { openSection('review_request'); setTitle(`Review — ${rec.title}`); setFields({ client: rec.title }); }}>⭐ Request review</button>
-                    <button className={btn2} onClick={() => { openSection('reminder'); setTitle(`Follow up ${rec.title}`); setFields({ customer: rec.title }); }}>🔁 Set reminder</button>
+                    <button className={btn2} onClick={() => { openSection('reminder'); setTitle(`Follow up ${rec.title}`); setFields({ customer: rec.title }); }}>Set reminder</button>
                   </>}
                   {rec.kind === 'tool' &&
                     <button className={btn2} onClick={async () => {
@@ -595,13 +595,13 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                       if (!price) return;
                       try { await toolsService.sellTool(rec, price, currentLocation); setMsg('Draft classified created — open Classifieds to publish it.'); }
                       catch (e: any) { setMsg(e.message || 'Could not create listing.'); }
-                    }}>🏷 Sell in Classifieds</button>}
+                    }}>Sell in Classifieds</button>}
                   <button className={btn2} onClick={() => {
                     setEditingId(rec.id); setTitle(rec.title);
                     setFields(Object.fromEntries(Object.entries(rec.data).filter(([k]) => k !== 'photo').map(([k, v]) => [k, String(v ?? '')])));
                     setDue(rec.due_date || ''); setAmount(rec.amount != null ? String(rec.amount) : '');
                     setPhoto(rec.data.photo || ''); if (rec.kind === 'snag') setSnagItems(normalizeSnagItems(rec.data.items).length ? normalizeSnagItems(rec.data.items) : [{ text: '', status: 'open' }]); window.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}>✏ Edit</button>
+                  }}>Edit</button>
                   <button className={btn2} onClick={async () => {
                     if (!confirm('Delete this record?')) return;
                     await toolsService.remove(rec.id); await load();

@@ -16,6 +16,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Camera,
+  Wrench,
+  Drill,
+  Truck,
+  Package,
+  HardHat,
+  Forklift,
 } from 'lucide-react';
 import { MarketplaceItem, UserProfile, GeoLocation, CLASSIFIEDS_TIERS } from '../types';
 import { APP_CONFIG } from '../config/appConfig';
@@ -41,6 +47,16 @@ interface MarketplaceTabProps {
   onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; itemId?: string; productId?: string }) => void;
 }
 
+const GENERIC_STOCK='https://images.unsplash.com/photo-1581244277943-fe4a9c777189?auto=format&fit=crop&w=600&q=80';
+const realImages=(item:{images?:string[]})=> (item.images||[]).filter(u=>u&&u!==GENERIC_STOCK);
+const CATEGORY_ICONS:Record<string,any>={Tools:Wrench,'Power Tools':Drill,'Vans & Vehicles':Truck,Materials:Package,'Safety Gear':HardHat,'Plant & Machinery':Forklift};
+export function CategoryPlaceholder({category}:{category:string}){
+ const Icon=CATEGORY_ICONS[category]||Tag;
+ return <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-100 to-amber-50 dark:from-slate-800 dark:to-slate-900 text-slate-500 dark:text-slate-400" role="img" aria-label={`${category} listing, no photo added`}>
+  <span className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-center text-amber-600 dark:text-amber-400"><Icon className="w-7 h-7" strokeWidth={1.75}/></span>
+  <span className="text-xs font-black uppercase tracking-wider">{category}</span>
+  <span className="text-[11px] font-semibold">No photo added</span></div>;
+}
 const CATEGORIES = [
   'All',
   'Tools',
@@ -232,7 +248,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
     setFormPrice(item.price);
     setFormCategory(item.category);
     setFormCondition(item.condition);
-    setFormImages(item.images || []);
+    setFormImages(realImages(item));
     setShowCreateModal(true);
   };
 
@@ -285,10 +301,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
         category: formCategory,
         condition: formCondition,
         location: currentLocation,
-        images:
-          formImages.length > 0
-            ? formImages
-            : ['https://images.unsplash.com/photo-1581244277943-fe4a9c777189?auto=format&fit=crop&w=600&q=80'],
+        images: formImages, // photo optional — category placeholder shown when empty
         tier: APP_CONFIG.IS_DEMO && formTierIndex === 2 ? 'premium' : APP_CONFIG.IS_DEMO && formTierIndex === 1 ? 'boosted' : 'standard',
         isBoosted: APP_CONFIG.IS_DEMO && isBoosted, // live: boost applied by Stripe webhook after payment
         boostExpiresAt: APP_CONFIG.IS_DEMO && isBoosted
@@ -462,12 +475,9 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   aria-label={`View details for ${item.title}`}
                   className="relative aspect-video bg-black/60 overflow-hidden block w-full text-left cursor-pointer"
                 >
-                  <img
-                    src={item.images[0] || 'https://images.unsplash.com/photo-1581244277943-fe4a9c777189?auto=format&fit=crop&w=600&q=80'}
-                    alt={item.title}
-                    className="w-full h-full object-cover hover:scale-105 transition duration-300"
-                    loading="lazy"
-                  />
+                  {realImages(item)[0]
+                    ? <img src={realImages(item)[0]} alt={item.title} className="w-full h-full object-cover hover:scale-105 transition duration-300" loading="lazy" />
+                    : <CategoryPlaceholder category={item.category} />}
 
                   {/* Boosted Gold Badge */}
                   {item.isBoosted && (
@@ -482,7 +492,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                     {item.condition}
                   </span>
 
-                  {item.images.length > 1 && (<span className="absolute top-2.5 right-2.5 bg-slate-950/85 text-white text-[10px] font-black px-2 py-0.5 rounded-full flex items-center gap-1"><Camera className="w-3 h-3" />{item.images.length}</span>)}
+                  {realImages(item).length > 1 && (<span className="absolute top-2.5 right-2.5 bg-slate-950/85 text-white text-[10px] font-black px-2 py-0.5 rounded-full flex items-center gap-1"><Camera className="w-3 h-3" />{realImages(item).length}</span>)}
                   {/* Price Tag */}
                   <div className="absolute bottom-2.5 right-2.5 bg-slate-950/90 text-amber-400 font-black text-sm px-2.5 py-1 rounded-lg border border-amber-500/40 shadow-lg">
                     {formatMoney(pack, item.price, { decimals: 0 })}
@@ -610,11 +620,9 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true" aria-label={selectedItemDetail.title}>
           <div className={`${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'} border rounded-2xl max-w-lg w-full shadow-2xl relative max-h-[90vh] overflow-y-auto`}>
             <div className="relative aspect-video bg-black/60 overflow-hidden rounded-t-2xl">
-              <img
-                src={selectedItemDetail.images?.[detailImageIndex] || selectedItemDetail.images?.[0] || 'https://images.unsplash.com/photo-1581244277943-fe4a9c777189?auto=format&fit=crop&w=600&q=80'}
-                alt={selectedItemDetail.title}
-                className="w-full h-full object-cover"
-              />
+              {realImages(selectedItemDetail)[detailImageIndex] || realImages(selectedItemDetail)[0]
+                ? <img src={realImages(selectedItemDetail)[detailImageIndex] || realImages(selectedItemDetail)[0]} alt={selectedItemDetail.title} className="w-full h-full object-cover" />
+                : <CategoryPlaceholder category={selectedItemDetail.category} />}
               <button
                 onClick={() => setSelectedItemDetail(null)}
                 aria-label="Close listing details"
@@ -622,16 +630,16 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
               >
                 <X className="w-5 h-5" />
               </button>
-              {(selectedItemDetail.images?.length || 0) > 1 && (<>
-                <button aria-label="Previous photo" onClick={() => setDetailImageIndex((i) => (i - 1 + selectedItemDetail.images.length) % selectedItemDetail.images.length)} className="absolute left-2 top-1/2 -translate-y-1/2 bg-slate-950/80 text-white p-2 rounded-full min-w-[44px] min-h-[44px]"><ChevronLeft className="w-5 h-5 mx-auto" /></button>
-                <button aria-label="Next photo" onClick={() => setDetailImageIndex((i) => (i + 1) % selectedItemDetail.images.length)} className="absolute right-2 top-1/2 -translate-y-1/2 bg-slate-950/80 text-white p-2 rounded-full min-w-[44px] min-h-[44px]"><ChevronRight className="w-5 h-5 mx-auto" /></button>
-                <span className="absolute bottom-2.5 left-2.5 bg-slate-950/85 text-white text-[11px] font-black px-2 py-0.5 rounded-full">{detailImageIndex + 1} / {selectedItemDetail.images.length}</span>
+              {realImages(selectedItemDetail).length > 1 && (<>
+                <button aria-label="Previous photo" onClick={() => setDetailImageIndex((i) => (i - 1 + realImages(selectedItemDetail).length) % realImages(selectedItemDetail).length)} className="absolute left-2 top-1/2 -translate-y-1/2 bg-slate-950/80 text-white p-2 rounded-full min-w-[44px] min-h-[44px]"><ChevronLeft className="w-5 h-5 mx-auto" /></button>
+                <button aria-label="Next photo" onClick={() => setDetailImageIndex((i) => (i + 1) % realImages(selectedItemDetail).length)} className="absolute right-2 top-1/2 -translate-y-1/2 bg-slate-950/80 text-white p-2 rounded-full min-w-[44px] min-h-[44px]"><ChevronRight className="w-5 h-5 mx-auto" /></button>
+                <span className="absolute bottom-2.5 left-2.5 bg-slate-950/85 text-white text-[11px] font-black px-2 py-0.5 rounded-full">{detailImageIndex + 1} / {realImages(selectedItemDetail).length}</span>
               </>)}
               <div className="absolute bottom-2.5 right-2.5 bg-slate-950/90 text-amber-400 font-black text-base px-3 py-1 rounded-lg border border-amber-500/40 shadow-lg">
                 {formatMoney(pack, selectedItemDetail.price, { decimals: 0 })}
               </div>
             </div>
-            {(selectedItemDetail.images?.length || 0) > 1 && (<div className="flex gap-2 px-5 pt-3 overflow-x-auto">{selectedItemDetail.images.map((src, i) => (<button key={src+i} onClick={() => setDetailImageIndex(i)} aria-label={`Photo ${i+1}`} className={`shrink-0 rounded-lg overflow-hidden border-2 ${i===detailImageIndex?'border-amber-500':'border-transparent opacity-70'}`}><img src={src} alt="" className="w-16 h-16 object-cover" /></button>))}</div>)}
+            {realImages(selectedItemDetail).length > 1 && (<div className="flex gap-2 px-5 pt-3 overflow-x-auto">{realImages(selectedItemDetail).map((src, i) => (<button key={src+i} onClick={() => setDetailImageIndex(i)} aria-label={`Photo ${i+1}`} className={`shrink-0 rounded-lg overflow-hidden border-2 ${i===detailImageIndex?'border-amber-500':'border-transparent opacity-70'}`}><img src={src} alt="" className="w-16 h-16 object-cover" /></button>))}</div>)}
             <div className="p-5 space-y-3">
               <h3 className={`text-base font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>{selectedItemDetail.title}</h3>
               {selectedItemDetail.status === 'draft' && (
@@ -790,12 +798,13 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                 />
                 <input type="file" id="marketplace-camera" accept="image/*" capture="environment"
                   onChange={handleImageUpload} className="sr-only absolute w-px h-px opacity-0" />
-                <label htmlFor="marketplace-camera" className="cursor-pointer text-xs font-semibold text-amber-500 block mb-1">📷 Take photo</label>
+                <label htmlFor="marketplace-camera" className="cursor-pointer text-xs font-semibold text-amber-600 dark:text-amber-400 flex items-center justify-center gap-1.5 mb-1 min-h-[44px]"><Camera className="w-4 h-4"/> Take photo</label>
                 <label
                   htmlFor="marketplace-photo"
                   className="cursor-pointer text-xs text-slate-500 hover:text-slate-700 dark:hover:text-white flex flex-col items-center justify-center space-y-1"
                 >
-                  <span className="font-semibold text-amber-500">+ Add photos (up to {photoLimit})</span>
+                  <span className="font-semibold text-amber-600 dark:text-amber-400">Add photos (optional, up to {photoLimit})</span>
+                  <span className="text-[11px] font-semibold">Listings with photos sell faster — but you can post without one.</span>
                   <span className="text-[10px] text-slate-400">
                     Automatically compressed client-side
                   </span>
