@@ -169,6 +169,14 @@ async function applyEntitlement(env: Env, metadata: Record<string,string>, statu
     const days = productId === 'ad_tier_2' ? 30 : 7;
     await sb(env, `posts?id=eq.${encodeURIComponent(itemId)}&user_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_boosted: productId === 'ad_tier_2', expires_at: new Date(Date.now() + days * 86400000).toISOString() }) });
   }
+  // Stolen paid tiers are draft-until-paid (DB trigger); the verified
+  // webhook activates + broadcasts. Local alerts are free and never here.
+  if (active && product.type === 'stolen' && itemId && productId.startsWith('stolen_')) {
+    const tier = productId === 'stolen_tier_3' ? 'nationwide' : 'county';
+    const sr = await sb(env, `stolen_gear_alerts?id=eq.${encodeURIComponent(itemId)}&reporter_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ status: 'ACTIVE_ALERT', tier, is_boosted: true, expires_at: new Date(Date.now() + (productId === 'stolen_tier_3' ? 14 : 5) * 86400000).toISOString() }) });
+    if (!sr.ok) throw new Error(`Stolen entitlement update failed: ${await sr.text()}`);
+    await rpc(env, 'broadcast_stolen_alert', { p_alert_id: itemId });
+  }
   if (active && product.type === 'job' && itemId && productId.startsWith('job_')) {
     const jr = await sb(env, `jobs?id=eq.${encodeURIComponent(itemId)}&employer_id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_featured: productId !== 'job_tier_1' }) });
     if (!jr.ok) throw new Error(`Job entitlement update failed: ${await jr.text()}`);
@@ -1332,6 +1340,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
           if (productId === 'job_tier_1') await sb(env, `jobs?id=eq.${encodeURIComponent(itemId)}&employer_id=eq.${user.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'active' }) });
           if (productId === 'ad_tier_1') await sb(env, `posts?id=eq.${encodeURIComponent(itemId)}&user_id=eq.${user.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', expires_at: new Date(Date.now() + 7 * 86400000).toISOString() }) });
           if (productId === 'class_tier_2') await sb(env, `marketplace_items?id=eq.${encodeURIComponent(itemId)}&seller_id=eq.${user.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'active', is_boosted: true, tier: 'featured', boost_expires_at: new Date(Date.now() + 7 * 86400000).toISOString() }) });
+          if (productId === 'stolen_tier_2') { await sb(env, `stolen_gear_alerts?id=eq.${encodeURIComponent(itemId)}&reporter_id=eq.${user.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'ACTIVE_ALERT', tier: 'county', is_boosted: true, expires_at: new Date(Date.now() + 5 * 86400000).toISOString() }) }); await rpc(env, 'broadcast_stolen_alert', { p_alert_id: itemId }); }
           await audit(env, user.id, 'credit.consume', { product_id: productId, item_id: itemId, left });
           return json({ free: true, offerNote: `1 included credit used — ${left} left this period` });
         }
