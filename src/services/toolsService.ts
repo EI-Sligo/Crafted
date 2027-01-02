@@ -22,7 +22,14 @@ export const toolsService = {
     if (kind) q = q.eq('kind', kind);
     const { data, error } = await q;
     if (error) throw new Error(error.message);
-    return (data || []) as ToolRecord[];
+    return ((data || []) as any[]).map((r) => ({
+      ...r,
+      title: String(r.title ?? ''),
+      status: String(r.status ?? 'active'),
+      data: r.data && typeof r.data === 'object' && !Array.isArray(r.data) ? r.data : {},
+      amount: r.amount == null ? null : Number(r.amount),
+      view_count: Number(r.view_count) || 0,
+    })) as ToolRecord[];
   },
   async create(kind: ToolKind, title: string, data: Record<string, any>, extra: Partial<ToolRecord> = {}): Promise<ToolRecord> {
     const owner_id = await uid();
