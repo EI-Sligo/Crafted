@@ -528,7 +528,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
     }
   };
 
-  const runProviderAction = async (provider: AdminProvider, action: 'verify_provider' | 'reject_provider' | 'revoke_verification' | 'verify_supplier' | 'reject_supplier' | 'revoke_supplier_verification') => {
+  const runProviderAction = async (provider: AdminProvider, action: 'verify_provider' | 'invoice_paid_provider' | 'reject_provider' | 'revoke_verification' | 'verify_supplier' | 'reject_supplier' | 'revoke_supplier_verification') => {
     setBusy(`provider:${provider.id}:${action}`);
     setProvidersError(null);
     try {
@@ -856,7 +856,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                   <div className="grid grid-cols-1 sm:grid-cols-[1fr_160px_auto_auto] gap-3 items-end">
                     <label className="block">
                       <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Name shown to users</span>
-                      <input
+                      <textarea rows={2} onFocus={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} onInput={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}}
                         value={row.label}
                         onChange={(e) =>
                           setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, label: e.target.value } : r)))
@@ -905,7 +905,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       <input value={row.duration_text || ''} placeholder="e.g. Per month / 7 days"
                         onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, duration_text: e.target.value } : r)))} className={input} /></label>
                     <label className="block"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Tagline</span>
-                      <input value={row.tagline || ''} placeholder="One line explaining who it's for"
+                      <textarea rows={2} onFocus={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} onInput={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} value={row.tagline || ''} placeholder="One line explaining who it's for"
                         onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, tagline: e.target.value } : r)))} className={input} /></label>
                     <div className="sm:col-span-2 space-y-2">
                       <span className={`block text-[11px] font-bold uppercase tracking-wider pt-2 ${muted}`}>Tracked benefits — actually granted &amp; counted</span>
@@ -917,12 +917,12 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                             <option value="job_basic">Free Basic job postings</option>
                             <option value="ad_standard">Free Standard feed ads</option>
                             <option value="class_boost">Free classified boosts</option>
-                            <option value="course_unlimited">Unlimited course listings</option>
+                            <option value="course_unlimited">Unlimited course listings</option><option value="course_monthly">Course listings per month</option>
                             <option value="stolen_regional">Free regional stolen alerts</option><option value="job_priority">Free Priority jobs</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Search priority (days)</option><option value="extra_photos">Extra photos (limit)</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge</option><option value="badge">Badge only</option>
                             <option value="none">None</option>
                           </select>
-                          <input type="number" min={0} max={1000} value={tb.quantity} aria-label="Quantity per period" className={`${input} w-24`}
-                            onChange={(e)=>setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,tracked_benefits:(r.tracked_benefits||[]).map((x,j)=>j===i?{...x,quantity:Number(e.target.value)||0}:x)}:r))} />
+                          {!['course_unlimited','profile_views','verified_badge','badge','none'].includes(tb.benefit_type) && <input type="number" min={0} max={1000} value={tb.quantity} aria-label="Quantity per period" className={`${input} w-24`}
+                            onChange={(e)=>setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,tracked_benefits:(r.tracked_benefits||[]).map((x,j)=>j===i?{...x,quantity:Number(e.target.value)||0}:x)}:r))} />}
                           <select value={tb.period} aria-label="Benefit period" className={`${inputBase} min-h-[44px]`}
                             onChange={(e)=>setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,tracked_benefits:(r.tracked_benefits||[]).map((x,j)=>j===i?{...x,period:e.target.value}:x)}:r))}>
                             <option value="month">per month</option><option value="year">per year</option><option value="once">once</option>
@@ -1199,7 +1199,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     {[provider.trade, provider.town, provider.county].filter(Boolean).join(' · ') || 'No profile details'}
                   </div>
                   <div className={`text-[11px] mt-1 ${muted}`}>
-                    {provider.supplier_type ? <>Supplier: {provider.company_name || provider.name} · {humanize(provider.supplier_type)} · Status: {humanize(provider.supplier_status) || 'Pending'}{provider.website ? <> · {provider.website}</> : null} · </> : <>Plan: {planLabel(provider.provider_plan === 'none' ? null : provider.provider_plan)} · Status: {humanize(provider.provider_status) || 'Pending'} · </>}Applied{' '}
+                    {provider.supplier_type ? <>Supplier: {provider.company_name || provider.name} · {humanize(provider.supplier_type)} · Status: {humanize(provider.supplier_status) || 'Pending'}{provider.website ? <> · {provider.website}</> : null} · </> : <>Plan: {planLabel(provider.provider_plan === 'none' ? null : provider.provider_plan)} · Status: {humanize(provider.provider_status) || 'Pending'} · </>}{provider.provider_org_name ? <>Org: {provider.provider_org_name} · {humanize(provider.training_provider_category)} · Domain: {provider.provider_email_domain || '—'}{provider.provider_verification_details ? <> · {provider.provider_verification_details}</> : null} · Billing: {humanize(provider.provider_billing_method) || 'None'} · </> : null}Applied{' '}
                     {formatDate(provider.created_at)}
                   </div>
                   <div className="flex flex-wrap gap-2 mt-3">
@@ -1208,10 +1208,11 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)} onClick={() => void runProviderAction(provider, 'reject_supplier')} className={dangerBtn}>Reject supplier</button>
                     </>) : provider.supplier_type && provider.supplier_status === 'verified' ? (
                       <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)} onClick={() => void runProviderAction(provider, 'revoke_supplier_verification')} className={btn}>Revoke supplier verification</button>
-                    ) : provider.provider_status === 'verified' ? (
+                    ) : provider.provider_status === 'verified' ? (<>
                       <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
                         onClick={() => openConfirm({ title: 'Revoke verification?', body: `${provider.name || provider.email || provider.id} will lose the verified badge and return to verification pending. Their provider plan stays active.`, confirmLabel: 'Revoke verification', action: () => runProviderAction(provider, 'revoke_verification') })}
                         className={btn}>Revoke verification</button>
+                      <button type="button" onClick={() => void runProviderAction(provider, 'invoice_paid_provider')} className={primaryBtn}>Mark invoice/PO paid (12 months)</button></>
                     ) : (
                       <>
                     <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
@@ -1426,16 +1427,16 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                   <div key={pkg.slug} className={`mt-4 rounded-xl border p-3 ${isDark ? 'border-slate-700' : 'border-slate-200'}`}>
                     <div className="flex items-center gap-2 flex-wrap"><strong className="text-sm">{pkg.name}</strong>
                       <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${pkg.active ? 'bg-emerald-500/15 text-emerald-500' : 'bg-slate-500/15 text-slate-400'}`}>{pkg.active ? 'ON' : 'OFF'}</span>
-                      <span className={`text-xs ${muted}`}>{pkg.quantity} × {String(pkg.credit_type).replace(/_/g,' ')} / {pkg.period}{pkg.duration_months ? ` for ${pkg.duration_months} months` : ''}</span></div>
+                      <span className={`text-xs ${muted}`}>{['course_unlimited','profile_views','verified_badge','badge','none'].includes(pkg.credit_type) ? String(pkg.credit_type).replace(/_/g,' ') : `${pkg.quantity} × ${String(pkg.credit_type).replace(/_/g,' ')} / ${pkg.period}`}{pkg.duration_months ? ` for ${pkg.duration_months} months` : ''}</span></div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
-                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Package name</span><input defaultValue={pkg.name} id={`pkg-${pkg.slug}-name`} className={input} /></label>
-                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Description shown to users</span><input defaultValue={pkg.description || ''} id={`pkg-${pkg.slug}-desc`} className={input} /></label>
+                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Package name</span><textarea rows={2} onFocus={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} onInput={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} defaultValue={pkg.name} id={`pkg-${pkg.slug}-name`} className={input} /></label>
+                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Description shown to users</span><textarea rows={2} onFocus={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} onInput={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} defaultValue={pkg.description || ''} id={`pkg-${pkg.slug}-desc`} className={input} /></label>
                       <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Benefit type</span>
-                        <select defaultValue={pkg.credit_type} id={`pkg-${pkg.slug}-type`} className={`${inputBase} w-full min-h-[48px]`}>
+                        <select defaultValue={pkg.credit_type} id={`pkg-${pkg.slug}-type`} className={`${inputBase} w-full min-h-[48px]`} onChange={(e)=>{const q=document.getElementById(`pkg-${pkg.slug}-qty-wrap`); if(q) q.style.display=['course_unlimited','profile_views','verified_badge','badge','none'].includes(e.target.value)?'none':'block';}}>
                           <option value="job_basic">Free Basic job postings</option><option value="ad_standard">Free Standard feed ads</option>
-                          <option value="class_boost">Free classified boosts</option><option value="course_unlimited">Unlimited course listings</option>
+                          <option value="class_boost">Free classified boosts</option><option value="course_unlimited">Unlimited course listings</option><option value="course_monthly">Course listings per month</option>
                           <option value="stolen_regional">Free regional stolen alerts</option><option value="job_priority">Free Priority jobs</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Search priority (days)</option><option value="extra_photos">Extra photos (limit)</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge</option><option value="badge">Badge only</option><option value="none">None</option></select></label>
-                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Quantity</span><input type="number" defaultValue={pkg.quantity} id={`pkg-${pkg.slug}-qty`} className={input} /></label>
+                      <label className="block" id={`pkg-${pkg.slug}-qty-wrap`} style={{display:['course_unlimited','profile_views','verified_badge','badge','none'].includes(pkg.credit_type)?'none':'block'}}><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Quantity</span><input type="number" defaultValue={pkg.quantity} id={`pkg-${pkg.slug}-qty`} className={input} /></label>
                       <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>How often</span>
                         <select defaultValue={pkg.period} id={`pkg-${pkg.slug}-period`} className={`${inputBase} w-full min-h-[48px]`}><option value="month">Per month</option><option value="once">Once</option></select></label>
                       <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Duration (months, 0 = while subscribed)</span><input type="number" defaultValue={pkg.duration_months} id={`pkg-${pkg.slug}-dur`} className={input} /></label>
@@ -1457,14 +1458,14 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                 <div className={`mt-4 rounded-xl border border-dashed p-3 ${isDark ? 'border-slate-700' : 'border-slate-300'}`}>
                   <h4 className="text-xs font-black">Create a benefit package</h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
-                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Package name</span><input value={newPkg.name} onChange={e=>setNewPkg({...newPkg,name:e.target.value})} placeholder="e.g. Launch job credits" className={input} /></label>
-                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Description shown to users</span><input value={newPkg.description} onChange={e=>setNewPkg({...newPkg,description:e.target.value})} placeholder="e.g. 2 extra free job postings every month" className={input} /></label>
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Package name</span><textarea rows={2} onFocus={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} onInput={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} value={newPkg.name} onChange={e=>setNewPkg({...newPkg,name:e.target.value})} placeholder="e.g. Launch job credits" className={input} /></label>
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Description shown to users</span><textarea rows={2} onFocus={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} onInput={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} value={newPkg.description} onChange={e=>setNewPkg({...newPkg,description:e.target.value})} placeholder="e.g. 2 extra free job postings every month" className={input} /></label>
                     <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Benefit type</span>
                       <select value={newPkg.credit_type} onChange={e=>setNewPkg({...newPkg,credit_type:e.target.value})} className={`${inputBase} w-full min-h-[48px]`}>
                         <option value="job_basic">Free Basic job postings</option><option value="ad_standard">Free Standard feed ads</option>
-                        <option value="class_boost">Free classified boosts</option><option value="course_unlimited">Unlimited course listings</option>
+                        <option value="class_boost">Free classified boosts</option><option value="course_unlimited">Unlimited course listings</option><option value="course_monthly">Course listings per month</option>
                         <option value="stolen_regional">Free regional stolen alerts</option><option value="job_priority">Free Priority jobs</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Search priority (days)</option><option value="extra_photos">Extra photos (limit)</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge</option><option value="badge">Badge only</option><option value="none">None</option></select></label>
-                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Quantity</span><input type="number" value={newPkg.quantity} onChange={e=>setNewPkg({...newPkg,quantity:e.target.value})} className={input} /></label>
+                    {!['course_unlimited','profile_views','verified_badge','badge','none'].includes(newPkg.credit_type) && <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Quantity</span><input type="number" value={newPkg.quantity} onChange={e=>setNewPkg({...newPkg,quantity:e.target.value})} className={input} /></label>}
                     <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>How often</span>
                       <select value={newPkg.period} onChange={e=>setNewPkg({...newPkg,period:e.target.value})} className={`${inputBase} w-full min-h-[48px]`}><option value="month">Per month</option><option value="once">Once</option></select></label>
                     <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Duration (months, 0 = while subscribed)</span><input type="number" value={newPkg.duration_months} onChange={e=>setNewPkg({...newPkg,duration_months:e.target.value})} className={input} /></label>

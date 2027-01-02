@@ -74,7 +74,7 @@ export interface AdminUser {
   is_admin: boolean;
   is_suspended: boolean;
   provider_plan: string | null;
-  provider_status: string | null; supplier_type?: string|null; supplier_status?: string|null; company_name?: string|null; website?: string|null;
+  provider_status: string | null; training_provider_category?: string|null; provider_org_name?: string|null; provider_email_domain?: string|null; provider_verification_details?: string|null; provider_billing_method?: string|null; supplier_type?: string|null; supplier_status?: string|null; company_name?: string|null; website?: string|null;
   is_founding?: boolean;
   credits?: { job_basic: number; ad_standard: number; class_boost: number };
   created_at: string | null;
@@ -89,7 +89,7 @@ export type AdminUserAction =
   | 'grant_business'
   | 'revoke_business'
   | 'revoke_provider'
-  | 'verify_provider'
+  | 'verify_provider' | 'invoice_paid_provider'
   | 'reject_provider'
   | 'revoke_verification'
   | 'verify_supplier' | 'reject_supplier' | 'revoke_supplier_verification'

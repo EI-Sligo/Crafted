@@ -15,7 +15,7 @@ export const PRICE_CATALOGUE: Record<string, CatalogueProduct> = {
   ad_tier_2: { name: 'National Contractor / Tool Blast', amountCents: 4999, mode: 'payment', type: 'job' },
   bus_tier_2: { name: 'Employer Pro Subscription', amountCents: 2999, mode: 'subscription', type: 'subscription', premiumTier: 'none', businessTier: 'employer_pro' },
   bus_tier_3: { name: 'Tool & Material Manufacturer Showcase', amountCents: 4999, mode: 'subscription', type: 'subscription', premiumTier: 'none', businessTier: 'manufacturer_showcase' },
-  apprentice_sponsor: { name: 'Apprentice Sponsor Tier Subscription', amountCents: 999, mode: 'subscription', type: 'subscription', premiumTier: 'apprentice_sponsor' },
+  apprentice_sponsor: { name: 'Supporter Subscription', amountCents: 999, mode: 'subscription', type: 'subscription', premiumTier: 'apprentice_sponsor' },
   provider_public: { name: 'Training Provider — Public / Reduced Rate Subscription', amountCents: 1999, mode: 'subscription', type: 'subscription', providerPlan: 'provider_public', businessTier: 'provider_public' },
   provider_private: { name: 'Training Provider — Private Subscription', amountCents: 4999, mode: 'subscription', type: 'subscription', providerPlan: 'provider_private', businessTier: 'provider_private' },
   master_contractor: { name: 'Master Contractor Tier Subscription', amountCents: 1999, mode: 'subscription', type: 'subscription', premiumTier: 'master_contractor', businessTier: 'employer_pro' },
@@ -26,7 +26,7 @@ export interface PricingRow { product_id: string; label: string; amount_cents: n
 /** Honest seeded offering copy (admin-editable in pricing table). */
 export const OFFERING_DEFAULTS: Record<string, { label: string; tagline: string; duration_text: string; benefits: string[] }> = {
  "apprentice_sponsor": {
-  "label": "Apprentice Sponsor",
+  "label": "Supporter",
   "tagline": "Back the next generation coming through the trade.",
   "duration_text": "Per month",
   "benefits": []
