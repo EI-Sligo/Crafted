@@ -1,5 +1,77 @@
 @import "tailwindcss";
 
+/* ============================================================
+   Crafted design system — professional, modern, WCAG-checked
+   Brand: refined amber on deep ink (dark) / warm paper (light)
+   Light: bg #f6f7f9  surface #ffffff  surface-2 #eef1f5
+          text #0f172a (15.4:1)  muted #475569 (7.5:1)
+          amber text #b45309 (5.0:1)  border #dde3ea
+   Dark:  bg #0b1120  surface #111a2e  surface-2 #1a2740
+          text #f1f5f9 (14.8:1)  muted #a8b6c8 (8.1:1)
+          amber #fbbf24 (9.6:1)   border #243350
+   Primary button: #f59e0b bg + #201304 text (7.9:1)
+   ============================================================ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --color-brand-50: #fffbeb;
+  --color-brand-100: #fef3c7;
+  --color-brand-400: #fbbf24;
+  --color-brand-500: #f59e0b;
+  --color-brand-600: #d97706;
+  --color-brand-700: #b45309;
+  --color-ink-900: #0f172a;
+  --color-ink-950: #0b1120;
+  --radius-card: 1rem;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 4px 16px rgb(15 23 42 / 0.06);
+}
+
+:root, .light {
+  --c-bg: #f6f7f9; --c-surface: #ffffff; --c-surface-2: #eef1f5;
+  --c-text: #0f172a; --c-muted: #475569; --c-border: #dde3ea;
+  --c-amber-text: #b45309; --c-amber-soft: #fef3c7;
+  color-scheme: light;
+}
+.dark {
+  --c-bg: #0b1120; --c-surface: #111a2e; --c-surface-2: #1a2740;
+  --c-text: #f1f5f9; --c-muted: #a8b6c8; --c-border: #243350;
+  --c-amber-text: #fbbf24; --c-amber-soft: rgb(245 158 11 / 0.14);
+  color-scheme: dark;
+}
+body { background: var(--c-bg); color: var(--c-text); font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+h1, h2, h3 { letter-spacing: -0.02em; }
+
+/* Shared components (use these instead of hardcoded slate surfaces) */
+.c-card { background: var(--c-surface); border: 1px solid var(--c-border);
+  border-radius: var(--radius-card); box-shadow: var(--shadow-card); color: var(--c-text); }
+.c-surface-2 { background: var(--c-surface-2); border: 1px solid var(--c-border); color: var(--c-text); }
+.c-input { background: var(--c-surface); border: 1px solid var(--c-border); color: var(--c-text);
+  border-radius: 0.75rem; }
+.c-input::placeholder { color: var(--c-muted); opacity: 0.85; }
+.c-input:focus { outline: none; border-color: var(--color-brand-500);
+  box-shadow: 0 0 0 3px rgb(245 158 11 / 0.25); }
+.c-label { display: block; font-size: 0.75rem; font-weight: 700; color: var(--c-muted); margin-bottom: 0.25rem; }
+.c-muted { color: var(--c-muted); }
+.c-btn-primary { background: var(--color-brand-500); color: #201304; font-weight: 800;
+  border-radius: 0.75rem; transition: background 0.15s ease, transform 0.05s ease; }
+.c-btn-primary:hover { background: var(--color-brand-400); }
+.c-btn-primary:active { transform: scale(0.99); }
+.c-btn-secondary { background: var(--c-surface); border: 1px solid var(--c-border);
+  color: var(--c-text); font-weight: 700; border-radius: 0.75rem; transition: background 0.15s ease; }
+.c-btn-secondary:hover { background: var(--c-surface-2); }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* Contrast safety net inside app content: legacy hardcoded muted/amber
+   text that fails WCAG AA on the opposite theme gets remapped. */
+.light main .text-slate-400 { color: #475569; }
+.light main .text-amber-400, .light main .text-amber-500,
+.light main .text-amber-600 { color: #b45309; }
+.dark main .text-slate-500, .dark main .text-slate-600 { color: #a8b6c8; }
+.dark main .text-slate-700 { color: #cbd5e1; }
+
 /* Prevent horizontal whitespace and right-side overflow on mobile */
 html, body {
   max-width: 100vw;

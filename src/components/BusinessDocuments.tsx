@@ -7,7 +7,7 @@ import {recordToPriceItem} from './PriceBook';
 
 type Doc=any;
 const eur=(n:number)=>'€'+(Number(n)||0).toFixed(2);
-const inp='w-full px-3 py-2.5 rounded-xl border text-sm bg-slate-800 border-slate-700 text-white min-h-[44px]';
+const inp='c-input w-full px-3 py-2.5 text-sm min-h-[44px]';
 const lbl='block text-[11px] font-bold uppercase tracking-wide opacity-70 mb-1';
 const btn='min-h-[44px] px-3 py-2 rounded-xl text-xs font-black cursor-pointer';
 const emptyLine=():DocLine=>({description:'',qty:1,unit:'item',unitPrice:0,vatRate:23});
@@ -148,9 +148,9 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
     <div className="no-print flex gap-2"><button className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>window.print()}>🖨 Print / Save PDF</button>
     <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setView(null)}>Close ✕</button></div>
     <DocumentPrintView doc={view}/></div></div>}
-  {edit&&<div className="fixed inset-0 z-[200] overflow-y-auto bg-slate-950 p-3">
+  {edit&&<div className="fixed inset-0 z-[200] overflow-y-auto p-3" style={{background:'var(--c-bg)',color:'var(--c-text)'}}>
    <div className="max-w-3xl mx-auto space-y-3 pb-10">
-    <div className="flex justify-between items-center"><b className="text-white">{edit.id?'Edit':'New'} {DOC_LABEL[edit.doc_type as DocType]} {edit.doc_number||''}</b>
+    <div className="flex justify-between items-center"><b>{edit.id?'Edit':'New'} {DOC_LABEL[edit.doc_type as DocType]} {edit.doc_number||''}</b>
      <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setEdit(null)}>Close ✕</button></div>
     <div className="grid sm:grid-cols-2 gap-3">
      {([['business_name','Your business name'],['business_email','Business email'],['business_phone','Business phone'],['business_vat_number','Your VAT number'],
@@ -166,7 +166,7 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
      <div><label className={lbl}>Business address</label><textarea className={inp} value={edit.business_address||''} onChange={e=>setEdit({...edit,business_address:e.target.value})}/></div>
      <div><label className={lbl}>Client address</label><textarea className={inp} value={edit.client_address||''} onChange={e=>setEdit({...edit,client_address:e.target.value})}/></div>
     </div>
-    <b className="text-white text-sm">Line items (prices ex VAT)</b>
+    <b className="text-sm">Line items (prices ex VAT)</b>
     {lines.map((l,i)=><div key={i} className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
      <div className="col-span-2"><label className={lbl}>Description</label><input className={inp} value={l.description}
       onChange={e=>{const a=[...lines];a[i]={...l,description:e.target.value};setEdit({...edit,line_items:a});}}/></div>
@@ -181,8 +181,8 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
       {IE_VAT_RATES.map(r=><option key={r} value={r}>{r}%</option>)}</select></div>
      <button className={`${btn} bg-red-900 text-white`} onClick={()=>setEdit({...edit,line_items:lines.filter((_,j)=>j!==i)})}>Remove</button>
     </div>)}
-    <div className="rounded-xl border border-amber-500/40 bg-slate-900 p-3 space-y-2">
-     <b className="text-white text-sm">Add from Price Book (My Prices &amp; Services)</b>
+    <div className="c-surface-2 rounded-xl p-3 space-y-2">
+     <b className="text-sm">Add from Price Book (My Prices &amp; Services)</b>
      {priceItems.length===0?<p className="text-xs text-slate-400">No saved prices yet — set them up in Business Tools → My Prices &amp; Services, or tick below to save a manual line.</p>
      :<div className="grid sm:grid-cols-4 gap-2">
       <div className="sm:col-span-2"><label className={lbl}>Search / select item</label>
@@ -199,8 +199,8 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
      </div>}
     </div>
     <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setEdit({...edit,line_items:[...lines,emptyLine()]})}>+ Add one-off line manually</button>
-    <label className="flex gap-2 items-center text-sm text-white"><input type="checkbox" checked={saveToBook} onChange={e=>setSaveToBook(e.target.checked)}/> Save manual lines to my Price Book for next time</label>
-    <label className="flex gap-2 items-center text-sm text-white"><input type="checkbox" checked={!!edit.reverse_charge}
+    <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={saveToBook} onChange={e=>setSaveToBook(e.target.checked)}/> Save manual lines to my Price Book for next time</label>
+    <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={!!edit.reverse_charge}
      onChange={e=>setEdit({...edit,reverse_charge:e.target.checked})}/> VAT reverse charge (construction subcontractor — recipient accounts for VAT)</label>
     <div className="grid sm:grid-cols-2 gap-3">
      <div><label className={lbl}>RCT deduction % (0 if none)</label><select className={inp} value={edit.rct_rate||0}
@@ -210,7 +210,7 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
     </div>
     <div><label className={lbl}>Notes</label><textarea className={inp} value={edit.notes||''} onChange={e=>setEdit({...edit,notes:e.target.value})}/></div>
     <div><label className={lbl}>Terms</label><textarea className={inp} value={edit.terms||''} onChange={e=>setEdit({...edit,terms:e.target.value})}/></div>
-    {totals&&<div className="text-white text-sm">Subtotal {eur(totals.subtotal)} · VAT {eur(totals.vat)} · <b>Total {eur(totals.total)}</b>
+    {totals&&<div className="text-sm">Subtotal {eur(totals.subtotal)} · VAT {eur(totals.vat)} · <b>Total {eur(totals.total)}</b>
      {totals.rctDeduction>0&&<> · RCT -{eur(totals.rctDeduction)} · <b>Due {eur(totals.amountDue)}</b></>}</div>}
     <button disabled={busy} className={`${btn} bg-amber-500 text-slate-950 w-full`} onClick={()=>void save()}>{busy?'Saving…':'Save document'}</button>
    </div></div>}

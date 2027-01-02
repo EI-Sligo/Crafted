@@ -10,11 +10,11 @@ import { normalizeSnagItems, snagProgress, variationInvoiceLine, type SnagItem }
 import { EXPENSE_CATEGORIES, filterExpenses, expenseSummary, expenseCsvRows, accountantHtml } from '../utils/expenses';
 import { takePhoto, isNativeApp } from '../services/native';
 
-const input = 'w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2.5 text-sm text-slate-100 min-h-[44px]';
-const label = 'block text-xs font-bold text-slate-400 mb-1';
-const btn = 'rounded-xl bg-amber-500 text-slate-950 font-bold px-4 py-2.5 min-h-[44px] text-sm';
-const btn2 = 'rounded-xl bg-slate-800 border border-slate-700 text-slate-100 font-bold px-3 py-2 min-h-[44px] text-sm';
-const card = 'rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-3';
+const input = 'c-input w-full px-3 py-2.5 text-sm min-h-[44px]';
+const label = 'c-label';
+const btn = 'c-btn-primary px-4 py-2.5 min-h-[44px] text-sm';
+const btn2 = 'c-btn-secondary px-3 py-2 min-h-[44px] text-sm';
+const card = 'c-card p-4 sm:p-5 space-y-3';
 const eur = (n: number) => `€${(Number(n) || 0).toFixed(2)}`;
 const num = (v: any) => parseFloat(v) || 0;
 
@@ -235,7 +235,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
           </div>
           <div className="relative">
             <Search size={18} className={`absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${isDark ? 'text-slate-500' : 'text-slate-400'}`} />
-            <input className={`${input} pl-10 ${isDark ? '' : '!bg-white !border-slate-200 !text-slate-900'}`} placeholder="Search tools — invoice, snag, Safe Pass, stock…"
+            <input className={`${input} pl-10`} placeholder="Search tools — invoice, snag, Safe Pass, stock…"
               value={hubSearch} onChange={(e) => setHubSearch(e.target.value)} aria-label="Search business tools" />
           </div>
           {!query && favourites.length > 0 && (
@@ -281,7 +281,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
           <div className="flex gap-2" role="tablist" aria-label="Documents">
             {(['created', 'received', 'all'] as const).map((t) => (
               <button key={t} role="tab" aria-selected={docTab === t} onClick={() => setDocTab(t)}
-                className={`rounded-full px-4 py-2 text-sm font-bold min-h-[44px] capitalize ${docTab === t ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-200'}`}>
+                className={`rounded-full px-4 py-2 text-sm font-bold min-h-[44px] capitalize ${docTab === t ? 'bg-amber-500 text-slate-950' : 'c-btn-secondary'}`}>
                 {t}{t === 'received' && receivedDocs.length ? ` (${receivedDocs.length})` : ''}
               </button>
             ))}
@@ -294,9 +294,9 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
               <p className="text-sm text-slate-400">Quotes/invoices sent to your email. Read-only — accept a quote or tell the sender you've paid.</p>
               {receivedDocs.length === 0 && <p className="text-sm text-slate-400">None received yet.</p>}
               {receivedDocs.map((d) => (
-                <div key={d.id} className="rounded-xl bg-slate-800 border border-slate-700 p-3 space-y-2">
+                <div key={d.id} className="c-surface-2 rounded-xl p-3 space-y-2">
                   <b>{d.doc_type.replace('_', ' ')} {d.doc_number}</b>
-                  <p className="text-sm text-slate-300">From {d.business_name || 'a business'} · {d.status} · due {d.due_date || '—'}</p>
+                  <p className="text-sm c-muted">From {d.business_name || 'a business'} · {d.status} · due {d.due_date || '—'}</p>
                   <div className="text-sm">{(d.line_items || []).map((l: any, i: number) =>
                     <p key={i}>{l.description} — {l.qty} × {eur(l.unitPrice ?? l.unit_price ?? 0)}</p>)}</div>
                   <div className="flex flex-wrap gap-2">
@@ -319,7 +319,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
         </div>
       )}
       {section === 'billing' && <BillingHistory isDark={isDark} />}
-      {msg && <div className="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-sm break-words">{msg}</div>}
+      {msg && <div className="c-surface-2 rounded-xl px-3 py-2 text-sm break-words">{msg}</div>}
 
       {section === 'calc' && (
         <div className={card}>
@@ -527,7 +527,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                   <div className="text-sm space-y-1"><p className="font-bold">{pr.approved}/{pr.total} approved · {pr.done}/{pr.total} done</p>
                   {items.map((it, i) => <p key={i}>{it.status === 'approved' ? '✅' : it.status === 'done' ? '✔' : '•'} {it.text}
                     {it.photo && <img src={it.photo} alt="" className="w-16 h-16 object-cover rounded-lg mt-1" />}</p>)}</div>); })()}
-                <div className="text-sm text-slate-300 space-y-0.5 break-words">
+                <div className="text-sm c-muted space-y-0.5 break-words">
                   {Object.entries(rec.data).filter(([k]) => k !== 'photo' && k !== 'items').map(([k, v]) =>
                     <p key={k}><span className="text-slate-500">{k}:</span> {String(v)}</p>)}
                   {rec.amount != null && <p className="font-bold text-amber-400">{eur(rec.amount)}</p>}
