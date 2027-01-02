@@ -3,6 +3,9 @@ import {
   BookOpen, Plus, MapPin, Clock, Award, Search, ExternalLink, Trash2,
   Calendar, Phone, Mail, X, Pencil, Globe, MessageCircle,
 } from 'lucide-react';
+import { SortSelect, usePersistentSort } from './SortSelect';
+import { sortItems, ts } from '../utils/sorting';
+import { calculateHaversineDistanceKm } from '../utils/calculations';
 import { COURSE_CATEGORIES, CourseFundingType, CourseListing, UserProfile, GeoLocation } from '../types';
 import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
 import { LoadMoreButton } from './LoadMoreButton';
@@ -274,7 +277,8 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
 
   const placeOptions = ['All locations', 'Online', ...Array.from(new Set(courses.filter((c) => !c.isOnline).map((c) => c.location.county).filter(Boolean))).sort()];
 
-  const filteredCourses = courses.filter((c) => {
+  const [sort,setSort]=usePersistentSort('courses');
+  const filteredCoursesRaw = courses.filter((c) => {
     if (selectedCategory !== 'All' && (LEGACY_CATEGORY_MAP[c.category] ?? c.category) !== selectedCategory) return false;
     if (selectedPricing !== 'all' && courseFunding(c) !== selectedPricing) return false;
     if (selectedPlace === 'Online' && !c.isOnline) return false;
@@ -287,6 +291,8 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
     return true;
   });
 
+  const filteredCourses = sortItems(filteredCoursesRaw, sort, {date:x=>ts(x.createdAt),price:x=>x.costAmount,endsAt:x=>ts(x.startDate)||undefined,
+    distanceKm:x=>x.isOnline?undefined:calculateHaversineDistanceKm({latitude:currentLocation.latitude,longitude:currentLocation.longitude},{latitude:x.location.latitude,longitude:x.location.longitude})});
   const fundingBadge = (course: CourseListing) => {
     const funding = courseFunding(course);
     return (
@@ -396,6 +402,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
 
       {/* Courses Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="flex justify-end"><SortSelect value={sort} onChange={setSort} isDark={isDark} options={['newest','nearest','price_asc','price_desc','ending_soon']} /></div>
         {filteredCourses.length === 0 ? (
           <div className="col-span-full">
             <EmptyState

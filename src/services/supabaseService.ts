@@ -212,9 +212,14 @@ export const supabaseMappers = {
       headline: row.headline || undefined,
       secondaryTrades: asStringArray(row.secondary_trades) as UserProfile['secondaryTrades'],
       availability: row.availability || 'not_specified',
-      contactPreferences: row.contact_preferences && typeof row.contact_preferences === 'object'
-        ? row.contact_preferences
-        : { allowMessages: true, showPhone: false, showEmail: false },
+      contactPreferences: {
+        allowMessages: row.contact_preferences?.allowMessages !== false,
+        // DB privacy columns win; default private, existing choices respected.
+        showPhone: row.show_phone_public !== undefined && row.show_phone_public !== null
+          ? Boolean(row.show_phone_public) : Boolean(row.contact_preferences?.showPhone),
+        showEmail: row.show_email_public !== undefined && row.show_email_public !== null
+          ? Boolean(row.show_email_public) : Boolean(row.contact_preferences?.showEmail),
+      },
       cvSkills: asStringArray(row.cv_skills),
       credentialRecords: asObjectArray(row.credential_records),
       apprenticeEmployer: row.apprentice_employer || undefined,
@@ -281,7 +286,11 @@ export const supabaseMappers = {
     if (profile.headline !== undefined) row.headline = profile.headline || null;
     if (profile.secondaryTrades !== undefined) row.secondary_trades = profile.secondaryTrades;
     if (profile.availability !== undefined) row.availability = profile.availability;
-    if (profile.contactPreferences !== undefined) row.contact_preferences = profile.contactPreferences;
+    if (profile.contactPreferences !== undefined) {
+      row.contact_preferences = profile.contactPreferences;
+      row.show_phone_public = Boolean(profile.contactPreferences.showPhone);
+      row.show_email_public = Boolean(profile.contactPreferences.showEmail);
+    }
     if (profile.cvSkills !== undefined) row.cv_skills = profile.cvSkills;
     if (profile.credentialRecords !== undefined) row.credential_records = profile.credentialRecords;
     if (profile.apprenticeEmployer !== undefined) row.apprentice_employer = profile.apprenticeEmployer || null;

@@ -37,6 +37,8 @@ import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
 import { LoadMoreButton } from './LoadMoreButton';
 import { supabaseService } from '../services/supabaseService';
 import { calculateHaversineDistanceKm } from '../utils/calculations';
+import { SortSelect, usePersistentSort } from './SortSelect';
+import { sortItems, ts } from '../utils/sorting';
 import { IRISH_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
 import { EmptyState } from './EmptyState';
@@ -144,7 +146,8 @@ export const JobsTab: React.FC<JobsTabProps> = ({
     }
   };
 
-  const filteredJobs = jobs.filter((job) => {
+  const [sort,setSort]=usePersistentSort('jobs');
+  const filteredJobsRaw = jobs.filter((job) => {
     // Drafts (unpaid) are owner-only; RLS enforces this server-side too.
     if (job.status === 'draft' && job.employerId !== currentUser.id) return false;
     // 1. Job Type
@@ -190,6 +193,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
     return true;
   });
 
+  const filteredJobs = sortItems(filteredJobsRaw, sort, {date:x=>ts((x as any).createdAt),distanceKm:x=>calculateHaversineDistanceKm({latitude:currentLocation.latitude,longitude:currentLocation.longitude},{latitude:x.location.latitude,longitude:x.location.longitude}),price:x=>(x as any).rateAmount||undefined,endsAt:x=>ts((x as any).expiresAt)||undefined});
   const handleApplyClick = (job: JobListing) => {
     const convId = storageService.startOrOpenConversationForJob(job);
     storageService.applyForJob(job.id);
@@ -476,6 +480,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
 
       {/* Jobs Listing Grid */}
       <div className="space-y-3.5">
+        <div className="flex justify-end"><SortSelect value={sort} onChange={setSort} isDark={isDark} options={['newest','nearest','price_desc','price_asc','ending_soon']} /></div>
         {filteredJobs.length === 0 ? (
           <EmptyState
             title={jobs.length === 0 ? 'No jobs posted yet' : 'No jobs match your filters'}
