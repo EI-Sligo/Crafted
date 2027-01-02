@@ -28,7 +28,7 @@ export const TabBar: React.FC<TabBarProps> = ({
     { id: 'jobs' as TabType, label: 'Jobs', icon: Briefcase },
     { id: 'courses' as TabType, label: 'Courses', icon: BookOpen },
     { id: 'messages' as TabType, label: 'Messages', icon: MessageSquare, badge: unreadCount },
-    { id: 'tools' as TabType, label: 'Tools', icon: Wrench },
+    { id: 'tools' as TabType, label: 'Business', icon: Wrench },
     { id: 'profile' as TabType, label: 'Profile', icon: User, dot: hasSafePass },
   ];
 

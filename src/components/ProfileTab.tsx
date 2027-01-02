@@ -49,8 +49,6 @@ import { ManageCertificationsModal } from './ManageCertificationsModal';
 import { AdCreatorModal } from './AdCreatorModal';
 import { CvPortfolioSection } from './CvPortfolioSection';
 import { AccountDeletionCard } from './AccountDeletionCard';
-import { BillingHistory } from './BillingHistory';
-import { BusinessDocuments } from './BusinessDocuments';
 import { useCountryPack } from '../context/CountryContext';
 import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatusLabel } from '../config/countries';
 import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
@@ -585,7 +583,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             }`}
           >
             <Database className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Tiers & Admin</span>
+            <span className="truncate">Plan & Account</span>
           </button>
         </div>
       </div>
@@ -1384,8 +1382,10 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             </div>
 
             {profileViews && <p className="text-xs font-bold mb-2">👁 Your profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
-            <BillingHistory isDark={isDark} />
-            <BusinessDocuments currentUser={user} isDark={isDark} />
+            <div className={`rounded-xl p-4 border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+              <div className="text-sm font-black">🧾 Quotations, invoices, POs & billing</div>
+              <p className="text-xs mt-1">Moved to the <strong>Business</strong> tab — documents, billing history, calculators, tool register, timesheets and more, all in one hub.</p>
+            </div>
             {/* Supplier section */}
             <div className={`rounded-xl p-4 border mb-3 ${isDark ? 'bg-amber-500/10 border-amber-500/40' : 'bg-amber-50 border-amber-300'}`}>
               <div className="text-sm font-black">🏭 Suppliers, manufacturers & wholesalers</div>
