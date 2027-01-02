@@ -158,8 +158,9 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
     const chosenLoc = IRISH_LOCATIONS.find((l) => l.town === formTown) || currentLocation;
     const tierData = STOLEN_GEAR_TIERS[selectedTier === 'national' ? 2 : selectedTier === 'regional' ? 1 : 0];
 
+    let created: any;
     try {
-      const created = await supabaseService.createStolenAlert({
+      created = await supabaseService.createStolenAlert({
         reporterId: currentUser.id,
         reporterName: currentUser.name,
         reporterPhone: currentUser.phone,

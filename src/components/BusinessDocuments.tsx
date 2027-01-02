@@ -46,11 +46,17 @@ export function DocumentPrintView({doc,publicMode}:{doc:Doc;publicMode?:boolean}
 }
 
 export const PublicDocumentPage:React.FC<{token:string}>=({token})=>{
- const [doc,setDoc]=useState<Doc|null>(null);const [err,setErr]=useState('');
+ const [doc,setDoc]=useState<Doc|null>(null);const [err,setErr]=useState('');const [note,setNote]=useState('');
  useEffect(()=>{(async()=>{const {data,error}=await supabase.rpc('get_public_document',{p_token:token});
   if(error||!data)setErr('This document link is not available. Ask the business to re-send it.');else setDoc(data);})();},[token]);
+ const accept=async()=>{const {data,error}=await supabase.rpc('accept_public_document',{p_token:token});
+  if(error||!data?.ok){setNote(data?.error||'Could not accept — ask the business to re-send.');return;}
+  setDoc({...doc,status:'accepted'});setNote('Quotation accepted — the business has been notified. 🎉');};
  return <div className="min-h-screen bg-slate-100 p-3 sm:p-6"><div className="max-w-3xl mx-auto space-y-3">
-  <div className="no-print flex gap-2"><button className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>window.print()}>🖨 Print / Save PDF</button></div>
+  <div className="no-print flex flex-wrap gap-2 items-center"><button className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>window.print()}>🖨 Print / Save PDF</button>
+  {doc?.doc_type==='quotation'&&doc?.status==='sent'&&<button className={`${btn} bg-emerald-600 text-white`} onClick={()=>void accept()}>✓ Accept quotation</button>}
+  <span className="text-xs font-bold text-slate-500">🔒 Read-only — shared by {doc?.business_name||'the business'}; amounts cannot be changed from this link.</span></div>
+  {note&&<p className="no-print bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl p-3 text-sm font-bold">{note}</p>}
   {err&&<p className="bg-white rounded-xl p-4 font-bold">{err}</p>}
   {!doc&&!err&&<p className="p-4">Loading document…</p>}
   {doc&&<DocumentPrintView doc={doc} publicMode/>}
@@ -85,11 +91,11 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
   try{if(navigator.share)await navigator.share({title:`${DOC_LABEL[doc.doc_type as DocType]} ${doc.doc_number}`,url});
    else{await navigator.clipboard.writeText(url);setMsg('Share link copied — anyone with the link can view/print, no login needed.');}}
   catch{/* user cancelled */}};
- const convert=async(d:Doc)=>{const {id,doc_number,share_token,view_count,last_viewed_at,created_at,updated_at,...rest}=d;
-  const {data,error}=await supabase.from('business_documents').insert({...rest,doc_type:'invoice',status:'draft',
+ const convert=async(d:Doc,asInvoice=false)=>{const {id,doc_number,share_token,view_count,last_viewed_at,created_at,updated_at,...rest}=d;
+  const {data,error}=await supabase.from('business_documents').insert({...rest,doc_type:asInvoice?'invoice':d.doc_type,status:'draft',
    issue_date:new Date().toISOString().slice(0,10),due_date:new Date(Date.now()+14*864e5).toISOString().slice(0,10),
    reference:`From ${d.doc_number}`}).select().single();
-  if(error)setMsg(error.message);else{setMsg(`Created invoice ${data.doc_number} from ${d.doc_number}`);await load();}};
+  if(error)setMsg(error.message);else{setMsg(`Created draft ${data.doc_number} from ${d.doc_number}`);await load();}};
  const remove=async(d:Doc)=>{if(!confirm(`Delete ${d.doc_number}?`))return;
   const {error}=await supabase.from('business_documents').delete().eq('id',d.id);
   if(error)setMsg(error.message);else await load();};
@@ -118,10 +124,12 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
      <b>{eur(t.amountDue)}</b></div>
     <div className="flex flex-wrap gap-1.5 mt-2">
      <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setView(d)}>View / Print</button>
-     <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setEdit({...d})}>Edit</button>
+     {d.status==='draft'
+       ?<button className={`${btn} bg-slate-700 text-white`} onClick={()=>setEdit({...d})}>Edit</button>
+       :<button className={`${btn} bg-slate-700 text-white`} title="Sent documents are locked — duplicate to revise" onClick={()=>void convert({...d,doc_type:d.doc_type})}>Duplicate to revise</button>}
      <button className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>void share(d)}>Share link</button>
      {d.client_email&&<a className={`${btn} bg-slate-700 text-white inline-flex items-center`} href={`mailto:${d.client_email}?subject=${encodeURIComponent(`${DOC_LABEL[d.doc_type as DocType]} ${d.doc_number}`)}&body=${encodeURIComponent(`Hi,\n\nPlease find your ${DOC_LABEL[d.doc_type as DocType].toLowerCase()} here: ${window.location.origin}${window.location.pathname}?doc=${d.share_token}\n\nThanks,\n${d.business_name||''}`)}`}>Email</a>}
-     {d.doc_type!=='invoice'&&<button className={`${btn} bg-slate-700 text-white`} onClick={()=>void convert(d)}>Convert to invoice</button>}
+     {d.doc_type!=='invoice'&&<button className={`${btn} bg-slate-700 text-white`} onClick={()=>void convert(d,true)}>Convert to invoice</button>}
      {d.doc_type==='quotation'&&d.status!=='accepted'&&<button className={`${btn} bg-emerald-600 text-white`} onClick={()=>void setStatus(d,'accepted')}>Accepted</button>}
      {d.doc_type==='invoice'&&d.status!=='paid'&&<button className={`${btn} bg-emerald-600 text-white`} onClick={()=>void setStatus(d,'paid')}>Mark paid</button>}
      <button className={`${btn} bg-red-900 text-white`} onClick={()=>void remove(d)}>Delete</button>

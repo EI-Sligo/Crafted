@@ -47,6 +47,7 @@ interface NavbarProps {
   onNavigateToProfile: () => void;
   onNavigateToMessages?: () => void;
   onNavigateToJobs?: () => void;
+  onNavigateTab?: (tab: 'feed' | 'marketplace' | 'jobs' | 'courses' | 'messages' | 'profile') => void;
   onLogout: () => void;
 }
 
@@ -56,7 +57,8 @@ interface NotificationItem {
   desc: string;
   time: string;
   isRead: boolean;
-  type: 'stolen' | 'cv' | 'message' | 'job';
+  type: string;
+  linkType?: string;
   badgeColor: string;
 }
 
@@ -77,6 +79,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onNavigateToProfile,
   onNavigateToMessages,
   onNavigateToJobs,
+  onNavigateTab,
   onLogout,
 }) => {
   const pack = useCountryPack();
@@ -150,12 +153,15 @@ export const Navbar: React.FC<NavbarProps> = ({
         id: n.id, title: n.title, desc: n.body,
         time: new Date(n.createdAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
         isRead: n.isRead,
-        type: n.type.startsWith('stolen') ? 'stolen' as const : 'message' as const,
-        badgeColor: n.type.startsWith('stolen') ? 'text-red-400' : 'text-sky-400',
+        type: n.type,
+        linkType: n.linkType,
+        badgeColor: n.type.startsWith('stolen') ? 'text-red-400'
+          : n.type.startsWith('document') ? 'text-emerald-400'
+          : n.type === 'message' ? 'text-sky-400' : 'text-amber-400',
       })));
     }).catch(() => {});
     load();
-    const t = window.setInterval(load, 60000);
+    const t = window.setInterval(load, 30000);
     return () => { cancelled = true; window.clearInterval(t); };
   }, [currentUser.id, showNotifMenu]);
 
@@ -167,24 +173,16 @@ export const Navbar: React.FC<NavbarProps> = ({
     void supabaseService.markNotificationsRead([item.id]);
     setShowNotifMenu(false);
 
-    // Route to destination
-    if (item.type === 'stolen') {
-      onOpenStolenAlerts();
-    } else if (item.type === 'cv') {
-      onNavigateToProfile();
-    } else if (item.type === 'job') {
-      if (onNavigateToJobs) {
-        onNavigateToJobs();
-      } else {
-        onNavigateToProfile();
-      }
-    } else if (item.type === 'message') {
-      if (onNavigateToMessages) {
-        onNavigateToMessages();
-      } else {
-        onNavigateToProfile();
-      }
-    }
+    // Route to destination by notification type / link
+    const go = (tab: 'feed' | 'marketplace' | 'jobs' | 'courses' | 'messages' | 'profile') =>
+      onNavigateTab ? onNavigateTab(tab) : onNavigateToProfile();
+    if (item.type.startsWith('stolen') || item.linkType === 'stolen') onOpenStolenAlerts();
+    else if (item.type === 'message' || item.linkType === 'conversation') go('messages');
+    else if (item.linkType === 'classified' || item.type.startsWith('classified') || item.type === 'boost_expiry') go('marketplace');
+    else if (item.linkType === 'job' || item.type.startsWith('job')) go('jobs');
+    else if (item.linkType === 'course' || item.type.startsWith('course')) go('courses');
+    else if (item.linkType === 'post' || item.type === 'comment' || item.type === 'like') go('feed');
+    else go('profile'); // documents, billing, credits, verification, follows
   };
 
   const handleMarkAllRead = () => {
@@ -610,7 +608,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <Bell className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               {unreadCount > 0 && (
                 <span className="absolute -top-1 -right-1 bg-amber-500 text-slate-950 text-[9px] font-black w-4 h-4 rounded-full flex items-center justify-center animate-pulse">
-                  {unreadCount}
+                  {unreadCount > 9 ? '9+' : unreadCount}
                 </span>
               )}
             </button>
@@ -662,7 +660,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                   <div className="space-y-2 text-xs max-h-72 overflow-y-auto pr-0.5">
                     {notifications.length === 0 && (
-                      <p className="text-[11px] text-slate-400 p-2">No notifications yet. Stolen-gear alerts near you and sightings on your alerts will appear here.</p>
+                      <p className="text-[11px] text-slate-400 p-2">No notifications yet. Messages, document updates, stolen alerts, enquiries and account updates will appear here.</p>
                     )}
                     {notifications.map((item) => (
                       <div
