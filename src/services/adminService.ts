@@ -33,7 +33,13 @@ export interface AdminOverview {
     messages: number;
     stolenAlerts: number;
     conversations: number;
+    pendingVerifications?: number; suspended?: number; payingUsers?: number;
   };
+  kpis?: { mrrCents: number; arrCents: number; revenue30Cents: number; revenueTotalCents: number;
+    activePlans: LabelCount[]; founding: { claimed: number; places: number; left: number; percent?: number; months?: number; enabled?: boolean };
+    stripeMode: string };
+  revenueByDay?: { date: string; amountCents: number }[];
+  recentActivity?: { kind: string; label: string; detail?: string; at: string | null }[];
   byTrade: LabelCount[];
   byStatus: LabelCount[];
   byCounty: LabelCount[];
@@ -302,6 +308,17 @@ export const adminService = {
     return Array.isArray(data?.entries) ? data.entries : [];
   },
 
+  bulkUsers(ids: string[], action: string, plan?: string): Promise<{ done: number; skipped: number }> {
+    return adminRequest('/api/admin/users/bulk', { method: 'POST', body: { ids, action, plan } });
+  },
+  bulkContent(type: AdminContentType, ids: string[], action: string): Promise<{ done: number; total: number }> {
+    return adminRequest('/api/admin/content/bulk', { method: 'POST', body: { type, ids, action } });
+  },
+  getHealth(): Promise<any> { return adminRequest('/api/admin/health'); },
+  async getAuditSearch(q: string): Promise<AdminAuditEntry[]> {
+    const data = await adminRequest<{ entries: AdminAuditEntry[] }>(`/api/admin/audit?q=${encodeURIComponent(q)}`);
+    return Array.isArray(data?.entries) ? data.entries : [];
+  },
   wipeTestData(): Promise<AdminWipeResult> {
     return adminRequest<AdminWipeResult>('/api/admin/wipe', {
       method: 'POST',
