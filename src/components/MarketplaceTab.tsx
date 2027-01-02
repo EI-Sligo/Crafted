@@ -13,6 +13,9 @@ import {
   ShieldCheck,
   Zap,
   Pencil,
+  ChevronLeft,
+  ChevronRight,
+  Camera,
 } from 'lucide-react';
 import { MarketplaceItem, UserProfile, GeoLocation, CLASSIFIEDS_TIERS } from '../types';
 import { APP_CONFIG } from '../config/appConfig';
@@ -72,6 +75,8 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [selectedItemDetail, setSelectedItemDetail] = useState<MarketplaceItem | null>(null);
+  const [detailImageIndex, setDetailImageIndex] = useState(0);
+  const openDetail = (item: MarketplaceItem) => { setDetailImageIndex(0); setSelectedItemDetail(item); };
   const [editingItem, setEditingItem] = useState<MarketplaceItem | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -188,25 +193,24 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
     return true;
   });
 
+  const photoLimit = (currentUser.premiumTier === 'master_contractor' || currentUser.businessTier === 'employer_pro' || currentUser.businessTier === 'manufacturer_showcase') ? 10 : 3;
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+    const selected = Array.from(e.target.files || []);
+    e.target.value = ''; // allow re-selecting / adding more in batches
+    if (!selected.length) return;
     setIsCompressing(true);
+    const failures: string[] = [];
     try {
-      const paid = currentUser.premiumTier === 'master_contractor' || currentUser.businessTier === 'employer_pro' || currentUser.businessTier === 'manufacturer_showcase';
-      const limit = paid ? 10 : 3;
-      const room = Math.max(0, limit - formImages.length);
-      if (!room) { alert(`Photo limit reached (${limit}). ${paid ? '' : 'Master/Employer/Manufacturer plans include up to 10 photos.'}`); return; }
-      const urls: string[] = [];
-      for (const f of Array.from(files).slice(0, room)) urls.push((await uploadImageFile(f)).url);
-      setFormImages([...formImages, ...urls].slice(0, limit));
-    } catch (err: any) {
-      console.error(err);
-      alert(err?.message || 'Photo upload failed. Please try again.');
-    } finally {
-      setIsCompressing(false);
-    }
+      let count = formImages.length;
+      for (const f of selected) {
+        if (count >= photoLimit) { failures.push(`Photo limit reached (${photoLimit}).`); break; }
+        try { const { url } = await uploadImageFile(f); count += 1; setFormImages((prev) => [...prev, url].slice(0, photoLimit)); }
+        catch (err: any) { failures.push(err?.message || 'A photo failed to upload.'); }
+      }
+      if (failures.length) alert(failures[0]);
+    } finally { setIsCompressing(false); }
   };
+  const moveFormImage = (i: number, dir: -1 | 1) => setFormImages((prev) => { const n=[...prev]; const j=i+dir; if (j<0||j>=n.length) return prev; [n[i],n[j]]=[n[j],n[i]]; return n; });
 
   const openCreateModal = () => {
     setEditingItem(null);
@@ -247,10 +251,10 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
           price: formPrice,
           category: formCategory,
           condition: formCondition,
-          images: formImages.length > 0 ? formImages : editingItem.images,
+          images: formImages,
         });
         setItems((prev) => prev.map((i) => (i.id === editingItem.id
-          ? { ...i, title: formTitle.trim(), description: formDesc.trim(), price: formPrice, category: formCategory, condition: formCondition, images: formImages.length > 0 ? formImages : i.images }
+          ? { ...i, title: formTitle.trim(), description: formDesc.trim(), price: formPrice, category: formCategory, condition: formCondition, images: formImages }
           : i)));
         setEditingItem(null);
         setShowCreateModal(false);
@@ -454,7 +458,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                 {/* Image Container with Badges */}
                 <button
                   type="button"
-                  onClick={() => setSelectedItemDetail(item)}
+                  onClick={() => openDetail(item)}
                   aria-label={`View details for ${item.title}`}
                   className="relative aspect-video bg-black/60 overflow-hidden block w-full text-left cursor-pointer"
                 >
@@ -478,6 +482,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                     {item.condition}
                   </span>
 
+                  {item.images.length > 1 && (<span className="absolute top-2.5 right-2.5 bg-slate-950/85 text-white text-[10px] font-black px-2 py-0.5 rounded-full flex items-center gap-1"><Camera className="w-3 h-3" />{item.images.length}</span>)}
                   {/* Price Tag */}
                   <div className="absolute bottom-2.5 right-2.5 bg-slate-950/90 text-amber-400 font-black text-sm px-2.5 py-1 rounded-lg border border-amber-500/40 shadow-lg">
                     {formatMoney(pack, item.price, { decimals: 0 })}
@@ -489,7 +494,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   <div>
                     <button
                       type="button"
-                      onClick={() => setSelectedItemDetail(item)}
+                      onClick={() => openDetail(item)}
                       className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'} text-sm line-clamp-1 mb-1 text-left cursor-pointer hover:text-amber-500`}
                     >
                       {item.title}
@@ -606,7 +611,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
           <div className={`${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'} border rounded-2xl max-w-lg w-full shadow-2xl relative max-h-[90vh] overflow-y-auto`}>
             <div className="relative aspect-video bg-black/60 overflow-hidden rounded-t-2xl">
               <img
-                src={selectedItemDetail.images?.[0] || 'https://images.unsplash.com/photo-1581244277943-fe4a9c777189?auto=format&fit=crop&w=600&q=80'}
+                src={selectedItemDetail.images?.[detailImageIndex] || selectedItemDetail.images?.[0] || 'https://images.unsplash.com/photo-1581244277943-fe4a9c777189?auto=format&fit=crop&w=600&q=80'}
                 alt={selectedItemDetail.title}
                 className="w-full h-full object-cover"
               />
@@ -617,10 +622,16 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
               >
                 <X className="w-5 h-5" />
               </button>
+              {(selectedItemDetail.images?.length || 0) > 1 && (<>
+                <button aria-label="Previous photo" onClick={() => setDetailImageIndex((i) => (i - 1 + selectedItemDetail.images.length) % selectedItemDetail.images.length)} className="absolute left-2 top-1/2 -translate-y-1/2 bg-slate-950/80 text-white p-2 rounded-full min-w-[44px] min-h-[44px]"><ChevronLeft className="w-5 h-5 mx-auto" /></button>
+                <button aria-label="Next photo" onClick={() => setDetailImageIndex((i) => (i + 1) % selectedItemDetail.images.length)} className="absolute right-2 top-1/2 -translate-y-1/2 bg-slate-950/80 text-white p-2 rounded-full min-w-[44px] min-h-[44px]"><ChevronRight className="w-5 h-5 mx-auto" /></button>
+                <span className="absolute bottom-2.5 left-2.5 bg-slate-950/85 text-white text-[11px] font-black px-2 py-0.5 rounded-full">{detailImageIndex + 1} / {selectedItemDetail.images.length}</span>
+              </>)}
               <div className="absolute bottom-2.5 right-2.5 bg-slate-950/90 text-amber-400 font-black text-base px-3 py-1 rounded-lg border border-amber-500/40 shadow-lg">
                 {formatMoney(pack, selectedItemDetail.price, { decimals: 0 })}
               </div>
             </div>
+            {(selectedItemDetail.images?.length || 0) > 1 && (<div className="flex gap-2 px-5 pt-3 overflow-x-auto">{selectedItemDetail.images.map((src, i) => (<button key={src+i} onClick={() => setDetailImageIndex(i)} aria-label={`Photo ${i+1}`} className={`shrink-0 rounded-lg overflow-hidden border-2 ${i===detailImageIndex?'border-amber-500':'border-transparent opacity-70'}`}><img src={src} alt="" className="w-16 h-16 object-cover" /></button>))}</div>)}
             <div className="p-5 space-y-3">
               <h3 className={`text-base font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>{selectedItemDetail.title}</h3>
               {selectedItemDetail.status === 'draft' && (
@@ -781,7 +792,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   htmlFor="marketplace-photo"
                   className="cursor-pointer text-xs text-slate-500 hover:text-slate-700 dark:hover:text-white flex flex-col items-center justify-center space-y-1"
                 >
-                  <span className="font-semibold text-amber-500">+ Upload Tool/Vehicle Photo</span>
+                  <span className="font-semibold text-amber-500">+ Add photos (up to {photoLimit})</span>
                   <span className="text-[10px] text-slate-400">
                     Automatically compressed client-side
                   </span>
@@ -789,12 +800,21 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                 {isCompressing && (
                   <p className="text-xs text-amber-500 mt-1">Compressing image...</p>
                 )}
+                <p className="text-[11px] text-slate-400 mt-1">{formImages.length} / {photoLimit} photos{formImages.length ? ' — first photo is the cover' : ''}</p>
                 {formImages.length > 0 && (
-                  <img
-                    src={formImages[0]}
-                    alt="Preview"
-                    className="mt-2 w-24 h-24 object-cover rounded-lg border border-slate-300 dark:border-slate-700 mx-auto"
-                  />
+                  <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+                    {formImages.map((src, i) => (
+                      <div key={src+i} className="relative shrink-0">
+                        <img src={src} alt={`Photo ${i+1}`} className="w-24 h-24 object-cover rounded-lg border border-slate-300 dark:border-slate-700" />
+                        {i===0 && <span className="absolute top-1 left-1 bg-amber-500 text-slate-950 text-[9px] font-black px-1.5 py-0.5 rounded">COVER</span>}
+                        <button type="button" aria-label={`Remove photo ${i+1}`} onClick={() => setFormImages((prev)=>prev.filter((_,j)=>j!==i))} className="absolute top-1 right-1 bg-slate-950/85 text-white rounded-full p-1 min-w-[28px] min-h-[28px]"><X className="w-3.5 h-3.5 mx-auto" /></button>
+                        <div className="flex justify-between mt-1">
+                          <button type="button" aria-label="Move photo left" disabled={i===0} onClick={()=>moveFormImage(i,-1)} className="text-slate-400 disabled:opacity-30 px-2 py-1"><ChevronLeft className="w-4 h-4" /></button>
+                          <button type="button" aria-label="Move photo right" disabled={i===formImages.length-1} onClick={()=>moveFormImage(i,1)} className="text-slate-400 disabled:opacity-30 px-2 py-1"><ChevronRight className="w-4 h-4" /></button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
 
