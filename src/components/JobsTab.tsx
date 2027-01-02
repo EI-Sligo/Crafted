@@ -590,12 +590,12 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                     </div>
                   </div>
 
-                  <div className="text-right">
+                  <div className="text-right shrink-0 max-w-[45%]">
                     <div className="text-sm sm:text-base font-black text-amber-500 font-mono">
                       {job.rateText}
                     </div>
                     {job.isFeatured && (
-                      <span className="text-[9px] bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 px-1.5 py-0.2 rounded font-black uppercase">
+                      <span className="text-[9px] bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 px-1.5 py-0.5 rounded font-black uppercase inline-block whitespace-normal text-center leading-tight">
                         FEATURED HIRING
                       </span>
                     )}

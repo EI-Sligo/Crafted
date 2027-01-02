@@ -290,7 +290,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   const fundingBadge = (course: CourseListing) => {
     const funding = courseFunding(course);
     return (
-      <span className={`text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider shrink-0 ${FUNDING_BADGE[funding]}`}>
+      <span className={`text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider max-w-full whitespace-normal text-center leading-tight ${FUNDING_BADGE[funding]}`}>
         {priceLabel(course)}
       </span>
     );
@@ -423,8 +423,8 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                 }`}
               >
                 <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center space-x-3 min-w-0">
+                  <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                    <div className="flex items-center space-x-3 min-w-0 flex-1 basis-48">
                       {course.providerAvatar ? (
                         <img src={course.providerAvatar} alt="" className="w-10 h-10 rounded-xl object-cover border border-slate-700 shrink-0" />
                       ) : (
@@ -433,7 +433,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                         </div>
                       )}
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-amber-500 truncate">{course.providerName}</div>
+                        <div className="text-xs font-bold text-amber-500 break-words">{course.providerName}</div>
                         <div className="text-[10px] text-slate-400">{course.providerType}</div>
                       </div>
                     </div>
@@ -710,7 +710,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
                   </div>
                 )}
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-amber-500 truncate">{selectedCourseDetail.providerName}</div>
+                  <div className="text-xs font-bold text-amber-500 break-words">{selectedCourseDetail.providerName}</div>
                   <div className="text-[10px] text-slate-400">{selectedCourseDetail.providerType}</div>
                 </div>
               </div>
