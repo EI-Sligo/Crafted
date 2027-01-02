@@ -652,6 +652,7 @@ export default function App() {
         onNavigateToProfile={() => setActiveTab('profile')}
         onNavigateToMessages={() => setActiveTab('messages')}
         onNavigateToJobs={() => setActiveTab('jobs')}
+        onNavigateTab={(tab) => setActiveTab(tab)}
         onLogout={() => {
           authService.logout();
           setIsAuthenticated(false);

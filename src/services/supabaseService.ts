@@ -1493,6 +1493,8 @@ export const supabaseService = {
 
   async getNotifications(): Promise<AppNotification[]> {
     if (!isSupabaseConfigured()) return [];
+    // Generate any expiry/overdue notifications due (deduped server-side).
+    try { await supabase.rpc('check_my_expiries'); } catch { /* non-fatal */ }
     const { data, error } = await supabase.from('notifications')
       .select('id,type,title,body,link_type,link_id,is_read,created_at')
       .order('created_at', { ascending: false }).limit(50);
