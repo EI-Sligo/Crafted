@@ -22,7 +22,7 @@ function T({ l, v, set, ph = '' }: any) {
 }
 
 const SECTIONS = [
-  ['calc', '💶 Pricing'], ['materials', '🧱 Materials'], ['convert', '🔢 Converters'],
+  ['calc', '💶 Money & Pricing'], ['materials', '🧱 Materials'], ['convert', '🔢 Converters'],
   ['tool', '🧰 Tool register'], ['snag', '📋 Snag lists'], ['customer', '👥 Customers'],
   ['timesheet', '🕐 Timesheets'], ['mileage', '🚐 Mileage'], ['expense', '🧾 Expenses'],
   ['cert', '🎫 Certs'], ['stock', '📦 Van stock'], ['reminder', '🔁 Reminders'],
@@ -86,6 +86,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
     try {
       setRecords(await toolsService.list());
       setReviews(await toolsService.reviews());
+      setReceivedDocs(await toolsService.receivedDocuments());
       void toolsService.checkReminders();
     } catch (e: any) { setMsg(e.message || 'Could not load tools data.'); }
   };
@@ -109,11 +110,18 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
   const [kw, setKw] = useState('2.3');
 
   // Record form state
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [listSearch, setListSearch] = useState('');
+  const [matLines, setMatLines] = useState<any[]>([]);
+  const [docTab, setDocTab] = useState<'created'|'received'|'all'>('created');
+  const [receivedDocs, setReceivedDocs] = useState<any[]>([]);
   const [title, setTitle] = useState(''); const [fields, setFields] = useState<Record<string, string>>({});
   const [due, setDue] = useState(''); const [amount, setAmount] = useState(''); const [photo, setPhoto] = useState('');
   const setF = (k: string, v: string) => setFields((f) => ({ ...f, [k]: v }));
 
-  const kindRecords = useMemo(() => records.filter((r) => r.kind === section), [records, section]);
+  const kindRecords = useMemo(() => records.filter((r) => r.kind === section)
+    .filter((r) => !listSearch || `${r.title} ${JSON.stringify(r.data)}`.toLowerCase().includes(listSearch.toLowerCase())),
+    [records, section, listSearch]);
   const lowStock = records.filter((r) => r.kind === 'stock' && num(r.data.qty) <= num(r.data.minQty));
 
   const addRecord = async () => {
@@ -129,8 +137,13 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
       if (section === 'timesheet') amt = num(fields.hours) * num(fields.rate);
       if (section === 'mileage') amt = num(fields.km) * (num(fields.ratePerKm) || 0.45);
       const share = section === 'snag' || section === 'review_request';
-      await toolsService.create(section as ToolKind, title.trim(), data,
-        { due_date: due || null, amount: amt, share_enabled: share });
+      if (editingId) {
+        await toolsService.update(editingId, { title: title.trim(), data, due_date: due || null, amount: amt });
+        setEditingId(null);
+      } else {
+        await toolsService.create(section as ToolKind, title.trim(), data,
+          { due_date: due || null, amount: amt, share_enabled: share });
+      }
       setTitle(''); setFields({}); setDue(''); setAmount(''); setPhoto('');
       setMsg('Saved.'); await load();
     } catch (e: any) { setMsg(e.message || 'Save failed.'); }
@@ -166,7 +179,48 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
           </button>
         ))}
       </div>
-      {section === 'documents' && <BusinessDocuments currentUser={currentUser} isDark={isDark} />}
+      {section === 'documents' && (
+        <div className="space-y-3">
+          <div className="flex gap-2" role="tablist" aria-label="Documents">
+            {(['created', 'received', 'all'] as const).map((t) => (
+              <button key={t} role="tab" aria-selected={docTab === t} onClick={() => setDocTab(t)}
+                className={`rounded-full px-4 py-2 text-sm font-bold min-h-[44px] capitalize ${docTab === t ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-200'}`}>
+                {t}{t === 'received' && receivedDocs.length ? ` (${receivedDocs.length})` : ''}
+              </button>
+            ))}
+          </div>
+          {(docTab === 'created' || docTab === 'all') &&
+            <BusinessDocuments currentUser={currentUser} isDark={isDark} />}
+          {(docTab === 'received' || docTab === 'all') && (
+            <div className={card}>
+              <h3 className="font-black">📥 Received documents</h3>
+              <p className="text-sm text-slate-400">Quotes/invoices sent to your email. Read-only — accept a quote or tell the sender you've paid.</p>
+              {receivedDocs.length === 0 && <p className="text-sm text-slate-400">None received yet.</p>}
+              {receivedDocs.map((d) => (
+                <div key={d.id} className="rounded-xl bg-slate-800 border border-slate-700 p-3 space-y-2">
+                  <b>{d.doc_type.replace('_', ' ')} {d.doc_number}</b>
+                  <p className="text-sm text-slate-300">From {d.business_name || 'a business'} · {d.status} · due {d.due_date || '—'}</p>
+                  <div className="text-sm">{(d.line_items || []).map((l: any, i: number) =>
+                    <p key={i}>{l.description} — {l.qty} × {eur(l.unitPrice ?? l.unit_price ?? 0)}</p>)}</div>
+                  <div className="flex flex-wrap gap-2">
+                    <a className={btn2} href={`/?doc=${d.share_token}`} target="_blank" rel="noreferrer">View / print</a>
+                    {d.doc_type === 'quotation' && d.status !== 'accepted' &&
+                      <button className={btn} onClick={async () => {
+                        const ok = await toolsService.recipientDocAction(d.id, 'accept');
+                        setMsg(ok ? 'Quotation accepted — sender notified.' : 'Could not accept.'); await load();
+                      }}>✅ Accept quotation</button>}
+                    {d.doc_type === 'invoice' && d.status !== 'paid' &&
+                      <button className={btn} onClick={async () => {
+                        const ok = await toolsService.recipientDocAction(d.id, 'paid_claim');
+                        setMsg(ok ? 'Sender notified you have paid.' : 'Could not notify sender.');
+                      }}>💶 I've paid</button>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {section === 'billing' && <BillingHistory isDark={isDark} />}
       {PURPOSE[section] && <p className="text-sm text-slate-300">💡 {PURPOSE[section]}</p>}
       {msg && <div className="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-sm break-words">{msg}</div>}
@@ -222,10 +276,20 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
           <p className="text-lg font-black text-amber-400">Order approx. {mat.qty} {mat.unit}</p>
           <p className="text-sm text-slate-400">{mat.note}</p>
           <N l="Unit price € (optional)" v={matPrice} set={setMatPrice} />
+          <button className={btn2} onClick={() => setMatLines((l) => [...l,
+            { description: `${matKind} — approx. ${mat.qty} ${mat.unit}`, qty: mat.qty, unit: mat.unit, unitPrice: num(matPrice), vatRate: 23 }])}>
+            + Add this material to estimate ({matLines.length} added)</button>
+          {matLines.map((l, i) => (
+            <div key={i} className="flex items-center justify-between gap-2 text-sm">
+              <span>{l.description} @ {eur(l.unitPrice)}</span>
+              <button className={btn2} onClick={() => setMatLines(matLines.filter((_, j) => j !== i))}>Remove</button>
+            </div>
+          ))}
           <button className={btn} onClick={async () => {
             try {
-              const n = await toolsService.createDocument('quotation',
-                [{ description: `${matKind} — approx. ${mat.qty} ${mat.unit}`, qty: mat.qty, unit: mat.unit, unitPrice: num(matPrice), vatRate: 23 }],
+              const lines = matLines.length ? matLines
+                : [{ description: `${matKind} — approx. ${mat.qty} ${mat.unit}`, qty: mat.qty, unit: mat.unit, unitPrice: num(matPrice), vatRate: 23 }];
+              const n = await toolsService.createDocument('quotation', lines,
                 { user: currentUser, reference: 'From materials estimator' });
               setMsg(`Draft quotation ${n} created with this materials line — add client/labour in Documents.`);
               setSection('documents');
@@ -296,7 +360,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
               </Field>
             )}
             {photo && <img src={photo} alt="" className="w-24 h-24 object-cover rounded-xl" />}
-            <button className={btn} disabled={busy} onClick={addRecord}>{busy ? 'Saving…' : 'Save'}</button>
+            <button className={btn} disabled={busy} onClick={addRecord}>{busy ? 'Saving…' : editingId ? 'Save changes' : 'Save'}</button>
             {['timesheet', 'mileage', 'expense'].includes(section) &&
               <button className={btn2} onClick={() => exportCsv(section)}>⬇ Export CSV for accountant</button>}
             {section === 'stock' && lowStock.length > 0 && (
@@ -320,6 +384,8 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
               Create after an invoice is paid, share the link — client leaves a star review, you get notified.</p>}
           </div>
 
+          <input className={input} placeholder={`Search ${section.replace('_',' ')} list…`}
+            value={listSearch} onChange={(e) => setListSearch(e.target.value)} aria-label="Search list" />
           <div className="space-y-3">
             {kindRecords.length === 0 && <p className="text-sm text-slate-400">Nothing saved yet.</p>}
             {kindRecords.map((rec) => (
@@ -389,6 +455,12 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                       try { await toolsService.sellTool(rec, price, currentLocation); setMsg('Draft classified created — open Classifieds to publish it.'); }
                       catch (e: any) { setMsg(e.message || 'Could not create listing.'); }
                     }}>🏷 Sell in Classifieds</button>}
+                  <button className={btn2} onClick={() => {
+                    setEditingId(rec.id); setTitle(rec.title);
+                    setFields(Object.fromEntries(Object.entries(rec.data).filter(([k]) => k !== 'photo').map(([k, v]) => [k, String(v ?? '')])));
+                    setDue(rec.due_date || ''); setAmount(rec.amount != null ? String(rec.amount) : '');
+                    setPhoto(rec.data.photo || ''); window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}>✏ Edit</button>
                   <button className={btn2} onClick={async () => {
                     if (!confirm('Delete this record?')) return;
                     await toolsService.remove(rec.id); await load();
