@@ -25,6 +25,7 @@ const JobsTab = lazy(() => import('./components/JobsTab').then((m) => ({ default
 const CoursesTab = lazy(() => import('./components/CoursesTab').then((m) => ({ default: m.CoursesTab })));
 const MessagesTab = lazy(() => import('./components/MessagesTab').then((m) => ({ default: m.MessagesTab })));
 const ProfileTab = lazy(() => import('./components/ProfileTab').then((m) => ({ default: m.ProfileTab })));
+const DirectoryTab = lazy(() => import('./components/DirectoryTab').then((m) => ({ default: m.DirectoryTab })));
 
 // Lazy-loaded authentication & secondary modals
 const LoginPage = lazy(() => import('./components/LoginPage').then((m) => ({ default: m.LoginPage })));
@@ -532,8 +533,23 @@ export default function App() {
     );
   }
 
+  const isHomeowner = currentUser.accountType === 'homeowner';
   const renderActiveTabContent = () => {
+    // Homeowners have no Feed/Courses/Business Tools unless they upgrade.
+    if (isHomeowner && ['feed', 'courses', 'tools'].includes(activeTab)) {
+      return (
+        <DirectoryTab currentUser={currentUser} currentLocation={currentLocation}
+          onOpenUserProfile={handleOpenUserProfile}
+          onMessage={(u) => handleOpenChatWithItem(storageService.startOrOpenConversationWithUser(u, { tag: 'Job enquiry', type: 'general' }))} />
+      );
+    }
     switch (activeTab) {
+      case 'find':
+        return (
+          <DirectoryTab currentUser={currentUser} currentLocation={currentLocation}
+            onOpenUserProfile={handleOpenUserProfile}
+            onMessage={(u) => handleOpenChatWithItem(storageService.startOrOpenConversationWithUser(u, { tag: 'Job enquiry', type: 'general' }))} />
+        );
       case 'feed':
         return (
           <FeedTab
@@ -611,6 +627,7 @@ export default function App() {
               authService.logout();
               setIsAuthenticated(false);
             }}
+            onNavigateFind={() => setActiveTab('find')}
           />
         );
       default:
@@ -661,6 +678,7 @@ export default function App() {
         onNavigateToMessages={() => setActiveTab('messages')}
         onNavigateToJobs={() => setActiveTab('jobs')}
         onNavigateTab={(tab) => setActiveTab(tab)}
+        onOpenConversation={handleOpenChatWithItem}
         onLogout={() => {
           authService.logout();
           setIsAuthenticated(false);
@@ -691,6 +709,7 @@ export default function App() {
           }}
           unreadCount={unreadCount}
           hasSafePass={currentUser.hasSafePass}
+          isHomeowner={isHomeowner}
         />
       </div>
 

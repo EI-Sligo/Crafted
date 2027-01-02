@@ -1,16 +1,17 @@
 import React from 'react';
-import { Newspaper, ShoppingBag, Briefcase, BookOpen, MessageSquare, User } from 'lucide-react';
+import { Newspaper, ShoppingBag, Briefcase, BookOpen, MessageSquare, User, Search } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useCountryPack } from '../context/CountryContext';
 import { credentialById, formatDistance } from '../config/countries';
 
-export type TabType = 'feed' | 'marketplace' | 'jobs' | 'courses' | 'messages' | 'tools' | 'profile';
+export type TabType = 'feed' | 'find' | 'marketplace' | 'jobs' | 'courses' | 'messages' | 'tools' | 'profile';
 
 interface TabBarProps {
   activeTab: TabType;
   onTabChange: (tab: TabType) => void;
   unreadCount: number;
   hasSafePass: boolean;
+  isHomeowner?: boolean;
 }
 
 export const TabBar: React.FC<TabBarProps> = ({
@@ -18,18 +19,24 @@ export const TabBar: React.FC<TabBarProps> = ({
   onTabChange,
   unreadCount,
   hasSafePass,
+  isHomeowner = false,
 }) => {
   const pack = useCountryPack();
   const { isDark } = useTheme();
 
-  const tabs = [
+  const allTabs = [
     { id: 'feed' as TabType, label: 'Feed', icon: Newspaper },
+    { id: 'find' as TabType, label: 'Find', icon: Search },
     { id: 'marketplace' as TabType, label: 'Classifieds', icon: ShoppingBag },
     { id: 'jobs' as TabType, label: 'Jobs', icon: Briefcase },
     { id: 'courses' as TabType, label: 'Courses', icon: BookOpen },
     { id: 'messages' as TabType, label: 'Messages', icon: MessageSquare, badge: unreadCount },
     { id: 'profile' as TabType, label: 'Profile', icon: User, dot: hasSafePass },
   ];
+  // Homeowners: find tradespeople, classifieds, job enquiries, messages, profile.
+  const tabs = isHomeowner
+    ? allTabs.filter((t) => ['find', 'marketplace', 'jobs', 'messages', 'profile'].includes(t.id))
+    : allTabs;
 
   return (
     <nav
@@ -37,7 +44,7 @@ export const TabBar: React.FC<TabBarProps> = ({
       className="shrink-0 select-none pb-safe transition-colors border-t shadow-lg"
       style={{background:'var(--c-surface)',borderColor:'var(--c-border)'}}
     >
-      <div className="max-w-md mx-auto grid grid-cols-6 min-h-16">
+      <div className="max-w-xl mx-auto grid min-h-16" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;

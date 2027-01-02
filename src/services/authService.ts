@@ -259,7 +259,7 @@ export const authService = {
       email: string;
       password?: string;
       trade: TradeType;
-      accountType: 'personal' | 'business' | 'supplier';
+      accountType: 'personal' | 'business' | 'supplier' | 'homeowner';
       supplierType?: UserProfile['supplierType']; companyName?: string; website?: string; supplierCategories?: string[]; brands?: string[]; openingHours?: string;
       businessCategory?: UserProfile['businessCategory'];
       phone: string;
@@ -295,7 +295,7 @@ export const authService = {
       isApprentice,
       apprenticePhase: isApprentice ? (data.apprenticePhase || 1) : undefined,
       avatar: '',
-      bio: `${data.name} — ${data.trade}.`,
+      bio: data.accountType === 'homeowner' ? `${data.name} — homeowner.` : `${data.name} — ${data.trade}.`,
       phone: data.phone || '',
       email: data.email,
       location: data.location,
@@ -312,7 +312,7 @@ export const authService = {
       portfolio: [],
       workHistory: [],
       certifications: [],
-      accountType: data.accountType === 'supplier' ? 'supplier' : tradeStatus === 'employer_business' ? 'business' : 'personal',
+      accountType: data.accountType === 'homeowner' ? 'homeowner' : data.accountType === 'supplier' ? 'supplier' : tradeStatus === 'employer_business' ? 'business' : 'personal',
       supplierType: data.accountType==='supplier' ? (data.supplierType||'supplier') : undefined,
       supplierStatus: data.accountType==='supplier' ? 'pending_verification' : 'none',
       companyName: data.companyName, website: data.website, supplierCategories: data.supplierCategories||[], brands: data.brands||[], openingHours: data.openingHours,
@@ -323,7 +323,7 @@ export const authService = {
       premiumTier: 'none', // paid tiers come from Stripe webhook entitlements only
       followingUserIds: [],
       followersCount: 0,
-      userType: tradeStatus === 'employer_business' ? 'employer' : isApprentice ? 'apprentice' : 'tradesperson',
+      userType: data.accountType === 'homeowner' ? 'homeowner' : tradeStatus === 'employer_business' ? 'employer' : isApprentice ? 'apprentice' : 'tradesperson',
       countryCode: data.countryCode || (data.location?.countryCode as UserProfile['countryCode']) || 'IE',
     };
 

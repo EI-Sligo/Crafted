@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Star } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { toolsService } from '../services/toolsService';
+import { supabase } from '../services/supabaseClient';
 
 interface ProfileReviewsProps {
   userId: string;
@@ -29,6 +30,9 @@ const Stars: React.FC<{ rating: number }> = ({ rating }) => (
 export const ProfileReviews: React.FC<ProfileReviewsProps> = ({ userId, isOwner = false }) => {
   const { isDark } = useTheme();
   const [reviews, setReviews] = useState<any[] | null>(null);
+  const [replyDraft, setReplyDraft] = useState<Record<string, string>>({});
+  const [note, setNote] = useState('');
+  const highlightId = (() => { try { return sessionStorage.getItem('crafted-deep-link-review') || ''; } catch { return ''; } })();
 
   useEffect(() => {
     let cancelled = false;
@@ -45,6 +49,29 @@ export const ProfileReviews: React.FC<ProfileReviewsProps> = ({ userId, isOwner 
     };
   }, [userId]);
 
+  useEffect(() => {
+    if (!reviews?.length || !highlightId) return;
+    const el = document.querySelector(`[data-review-record="${highlightId}"]`)
+      || document.getElementById('profile-reviews');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    try { sessionStorage.removeItem('crafted-deep-link-review'); } catch { /* ignore */ }
+  }, [reviews, highlightId]);
+
+  const reply = async (r: any) => {
+    const text = (replyDraft[r.id] ?? r.owner_reply ?? '').trim();
+    const { data, error } = await supabase.rpc('reply_to_review', { p_id: r.id, p_reply: text });
+    if (error || !data) { setNote(error?.message || 'Could not save reply.'); return; }
+    setReviews((rows) => (rows || []).map((x) => x.id === r.id ? { ...x, owner_reply: text } : x));
+    setNote('Reply saved — shown under the review.');
+  };
+  const report = async (r: any) => {
+    const reason = prompt('Why are you reporting this review? (sent to admin moderation)');
+    if (reason === null) return;
+    const { data, error } = await supabase.rpc('report_review', { p_id: r.id, p_reason: reason });
+    setNote(error || !data ? (error?.message || 'Report failed — sign in first.')
+      : 'Reported — admin will review it.');
+  };
+
   if (reviews === null) return null;
   if (reviews.length === 0 && !isOwner) return null;
 
@@ -60,7 +87,7 @@ export const ProfileReviews: React.FC<ProfileReviewsProps> = ({ userId, isOwner 
   const body = isDark ? 'text-slate-300' : 'text-slate-700';
 
   return (
-    <div className={card}>
+    <div className={card} id="profile-reviews">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <h3
           className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${
@@ -90,6 +117,8 @@ export const ProfileReviews: React.FC<ProfileReviewsProps> = ({ userId, isOwner 
           {reviews.map((r) => (
             <div
               key={r.id}
+              data-review-record={r.record_id}
+              data-review-id={r.id}
               className={`rounded-xl border p-3 space-y-1 ${
                 isDark ? 'bg-slate-800/40 border-slate-800' : 'bg-slate-50 border-slate-200'
               }`}
@@ -110,10 +139,34 @@ export const ProfileReviews: React.FC<ProfileReviewsProps> = ({ userId, isOwner 
                 )}
               </div>
               {r.body && <p className={`text-xs leading-relaxed ${body}`}>{r.body}</p>}
+              {r.owner_reply && (
+                <p className={`text-xs leading-relaxed ${body}`}>
+                  <b>Owner reply:</b> {r.owner_reply}
+                </p>
+              )}
+              {isOwner ? (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <input
+                    className="c-input flex-1 min-w-[180px] px-3 py-2 text-sm min-h-[44px]"
+                    placeholder="Reply to this review…"
+                    value={replyDraft[r.id] ?? r.owner_reply ?? ''}
+                    onChange={(e) => setReplyDraft((d) => ({ ...d, [r.id]: e.target.value }))}
+                    aria-label="Reply to review"
+                  />
+                  <button className="c-btn-secondary px-3 py-2 min-h-[44px] text-sm" onClick={() => void reply(r)}>
+                    {r.owner_reply ? 'Update reply' : 'Reply'}
+                  </button>
+                </div>
+              ) : (
+                <button className={`text-[11px] font-semibold underline ${muted}`} onClick={() => void report(r)}>
+                  Report review
+                </button>
+              )}
             </div>
           ))}
         </div>
       )}
+      {note && <p className={`text-xs ${muted}`}>{note}</p>}
     </div>
   );
 };

@@ -67,10 +67,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, registrati
   const [picker, setPicker] = useState<null | 'trade' | 'location'>(null);
   const [regTradeStatus, setRegTradeStatus] = useState<TradeStatus>('experienced_tradesperson');
   const [regSupplier, setRegSupplier] = useState(false);
+  const [regHomeowner, setRegHomeowner] = useState(false);
   const [regSupplierType, setRegSupplierType] = useState<'supplier'|'manufacturer'|'wholesaler'>('wholesaler');
   const [regCompany, setRegCompany] = useState(''); const [regWebsite, setRegWebsite] = useState('');
   const [regCategories, setRegCategories] = useState(''); const [regBrands, setRegBrands] = useState(''); const [regHours, setRegHours] = useState('');
-  const regAccountType: 'personal' | 'business' | 'supplier' = regSupplier ? 'supplier' : regTradeStatus === 'employer_business' ? 'business' : 'personal';
+  const regAccountType: 'personal' | 'business' | 'supplier' | 'homeowner' = regHomeowner ? 'homeowner' : regSupplier ? 'supplier' : regTradeStatus === 'employer_business' ? 'business' : 'personal';
   const [regPhase, setRegPhase] = useState(1);
   const [regBusinessCategory, setRegBusinessCategory] = useState<'contractor_employer' | 'tool_manufacturer' | 'material_supplier'>('contractor_employer');
   const [regCountry, setRegCountry] = useState<CountryCode>('IE');
@@ -124,7 +125,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, registrati
       setErrorMsg('Please enter your name and email address.');
       return;
     }
-    if (!regTrade) {
+    if (!regHomeowner && !regTrade) {
       setErrorMsg('Please select your trade.');
       return;
     }
@@ -138,7 +139,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, registrati
       name: regName.trim(),
       email: regEmail.trim(),
       password: regPassword.trim() || undefined,
-      trade: regTrade as TradeType,
+      trade: (regHomeowner ? 'General Contractor' : regTrade) as TradeType,
       accountType: regAccountType,
       businessCategory: regAccountType === 'business' ? regBusinessCategory : undefined,
       supplierType: regSupplier ? regSupplierType : undefined, companyName: regSupplier ? (regCompany.trim() || regName.trim()) : undefined,
@@ -357,6 +358,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, registrati
             </div>
           ) : (
             <form onSubmit={handleRegister} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold mb-1">I am joining as</label>
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Account type">
+                  <button type="button" role="radio" aria-checked={!regHomeowner}
+                    onClick={() => setRegHomeowner(false)}
+                    className={`rounded-xl border px-3 py-3 text-xs font-black min-h-[44px] ${!regHomeowner ? 'bg-amber-500 text-slate-950 border-amber-500' : isDark ? 'border-slate-700 text-slate-200' : 'border-slate-300 text-slate-800'}`}>
+                    Tradesperson / business
+                  </button>
+                  <button type="button" role="radio" aria-checked={regHomeowner}
+                    onClick={() => { setRegHomeowner(true); setRegSupplier(false); }}
+                    className={`rounded-xl border px-3 py-3 text-xs font-black min-h-[44px] ${regHomeowner ? 'bg-amber-500 text-slate-950 border-amber-500' : isDark ? 'border-slate-700 text-slate-200' : 'border-slate-300 text-slate-800'}`}>
+                    Homeowner / customer
+                  </button>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  {regHomeowner
+                    ? 'Find tradespeople, post job enquiries, message, and keep quotes/invoices and saved tradespeople. Upgrade anytime.'
+                    : 'Full access for every trade status — Business Tools, jobs, classifieds and courses.'}
+                </p>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">Full Name</label>
@@ -404,6 +425,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, registrati
                 </div>
               </div>
 
+              {!regHomeowner && (<>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">Trade status</label>
@@ -457,6 +479,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, registrati
                   <p className="text-[11px] text-slate-400">Free to start. Verified badge after admin approval. Upgrade anytime to Manufacturer Showcase €49.99/mo (founding discount may apply).</p>
                 </div>)}
               </div>
+              </>)}
               {regAccountType === 'business' && (
                 <div>
                   <label className="block text-xs font-semibold mb-1">Business Category</label>
@@ -474,7 +497,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, registrati
                 </div>
               )}
 
-              {regTradeStatus === 'apprentice' && (
+              {!regHomeowner && regTradeStatus === 'apprentice' && (
                 <div>
                   <label className="block text-xs font-semibold mb-1">Apprentice Phase</label>
                   <select value={regPhase} onChange={(e) => setRegPhase(Number(e.target.value))} className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'}`}>
@@ -500,7 +523,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, registrati
                   />
                 </div>
 
-                <div>
+                {!regHomeowner && (<div>
                   <label className="block text-xs font-semibold mb-1">Years on Site / Experience</label>
                   <input
                     type="number"
@@ -512,12 +535,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, registrati
                       isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
                     }`}
                   />
-                </div>
+                </div>)}
               </div>
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="block text-xs font-semibold">Location / Base of Operations</label>
+                  <label className="block text-xs font-semibold">{regHomeowner ? "Your area" : "Location / Base of Operations"}</label>
                   <button
                     type="button"
                     onClick={handleDetectRegLocation}

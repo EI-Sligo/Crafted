@@ -150,7 +150,7 @@ export const supabaseMappers = {
     const tradeStatus = isTradeStatus(row.trade_status)
       ? row.trade_status
       : deriveTradeStatus({
-          accountType: row.supplier_type ? 'supplier' : row.training_provider_category ? 'training_provider' : row.account_type === 'business' ? 'business' : 'personal',
+          accountType: row.supplier_type ? 'supplier' : row.training_provider_category ? 'training_provider' : row.account_type === 'homeowner' ? 'homeowner' : row.account_type === 'business' ? 'business' : 'personal',
           businessCategory: row.business_category || undefined,
           trade: row.trade,
           isApprentice: Boolean(row.is_apprentice),
@@ -165,7 +165,7 @@ export const supabaseMappers = {
       name: row.name || 'Tradesperson',
       handle: row.handle || '',
       trade: row.trade || 'General Contractor',
-      accountType: row.supplier_type ? 'supplier' : row.training_provider_category ? 'training_provider' : row.account_type === 'business' ? 'business' : 'personal',
+      accountType: row.supplier_type ? 'supplier' : row.training_provider_category ? 'training_provider' : row.account_type === 'homeowner' ? 'homeowner' : row.account_type === 'business' ? 'business' : 'personal',
       businessCategory: row.business_category || undefined,
       trainingProviderCategory: row.training_provider_category || undefined,
       providerPlan: row.provider_plan || 'none',
@@ -246,7 +246,7 @@ export const supabaseMappers = {
       // account_type enum has no training_provider; provider category
       // column (§18) distinguishes them. Plan/expiry/verified are
       // server-only and deliberately never sent from the client.
-      account_type: profile.accountType === 'business' || profile.accountType === 'training_provider' || profile.accountType === 'supplier' ? 'business' : 'individual',
+      account_type: profile.accountType === 'homeowner' ? 'homeowner' : profile.accountType === 'business' || profile.accountType === 'training_provider' || profile.accountType === 'supplier' ? 'business' : 'individual',
       training_provider_category: profile.accountType === 'training_provider' ? (profile.trainingProviderCategory || 'private_provider') : null,
       provider_status: profile.accountType === 'training_provider'
         ? (profile.providerStatus === 'verified' ? 'pending_verification' : profile.trainingProviderCategory && profile.trainingProviderCategory !== 'private_provider' ? 'pending_verification' : 'none')

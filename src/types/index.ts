@@ -235,8 +235,8 @@ export interface UserProfile {
   portfolio: PortfolioProject[];
   workHistory: WorkHistoryItem[];
   savedPosts?: string[];
-  accountType?: 'personal' | 'business' | 'training_provider' | 'supplier';
-  userType?: 'apprentice' | 'tradesperson' | 'employer';
+  accountType?: 'personal' | 'business' | 'training_provider' | 'supplier' | 'homeowner';
+  userType?: 'apprentice' | 'tradesperson' | 'employer' | 'homeowner';
   onboardingCompletedAt?: string;
   /** ISO country pack code; existing users default to 'IE'. */
   countryCode?: 'IE' | 'GB';

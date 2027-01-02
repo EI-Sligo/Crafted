@@ -15,10 +15,12 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Star,
   Trash2,
   Users,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import { supabase } from '../services/supabaseClient';
 import { SessionExpiredError } from '../services/sessionToken';
 import {
   AdminApiError,
@@ -36,7 +38,7 @@ import {
   type LabelCount,
 } from '../services/adminService';
 
-type TabId = 'overview' | 'prices' | 'users' | 'content' | 'verifications' | 'system' | 'audit';
+type TabId = 'overview' | 'prices' | 'users' | 'content' | 'verifications' | 'reviews' | 'system' | 'audit';
 type Gate = 'checking' | 'ok' | 'denied' | 'signed-out';
 
 const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
@@ -45,6 +47,7 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: 'users', label: 'Users', icon: <Users className="w-4 h-4" /> },
   { id: 'content', label: 'Content', icon: <FileText className="w-4 h-4" /> },
   { id: 'verifications', label: 'Verifications', icon: <BadgeCheck className="w-4 h-4" /> },
+  { id: 'reviews', label: 'Reviews', icon: <Star className="w-4 h-4" /> },
   { id: 'system', label: 'System', icon: <Settings className="w-4 h-4" /> },
   { id: 'audit', label: 'Audit log', icon: <ScrollText className="w-4 h-4" /> },
 ];
@@ -258,6 +261,18 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
   const [providers, setProviders] = useState<AdminProvider[] | null>(null);
   const [providersLoading, setProvidersLoading] = useState(false);
   const [providersError, setProvidersError] = useState<string | null>(null);
+  const [adminReviews, setAdminReviews] = useState<any[] | null>(null);
+  const loadAdminReviews = async () => {
+    const { data, error } = await supabase.rpc('admin_list_reviews');
+    if (error) { setNotice(error.message); return; }
+    setAdminReviews(data || []);
+  };
+  const moderateReview = async (id: string, action: string) => {
+    const { data, error } = await supabase.rpc('admin_moderate_review', { p_id: id, p_action: action });
+    if (error || !data) { setNotice(error?.message || 'Moderation failed.'); return; }
+    setNotice(`Review ${action.replace('_', ' ')} done.`);
+    await loadAdminReviews();
+  };
 
   // System
   const [settings, setSettings] = useState<AdminSettings | null>(null);
@@ -1360,6 +1375,37 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
         </div>
       )}
 
+      {tab === 'reviews' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-black">Review moderation</h2>
+            <button type="button" onClick={() => void loadAdminReviews()} className={btn}>
+              <RefreshCw className="w-4 h-4" /> Load / refresh
+            </button>
+          </div>
+          <p className={`text-[11px] ${muted}`}>Reported reviews first. Hide removes a review from profiles and the directory; restore brings it back; dismiss clears the report.</p>
+          {adminReviews === null && <div className={card}><p className={`text-sm ${muted}`}>Tap Load / refresh.</p></div>}
+          {adminReviews?.length === 0 && <div className={card}><p className={`text-sm ${muted}`}>No reviews yet.</p></div>}
+          {(adminReviews || []).map((r) => (
+            <div key={r.id} className={card}>
+              <div className="font-black flex items-center gap-2 flex-wrap">
+                <span className="text-amber-500">{'★'.repeat(r.rating)}{'☆'.repeat(5 - r.rating)}</span>
+                {r.reviewer_name || 'Customer'}
+                {r.reported_at && <span className="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full">REPORTED</span>}
+                {r.is_hidden && <span className="bg-slate-600 text-white text-[10px] font-black px-2 py-0.5 rounded-full">HIDDEN</span>}
+              </div>
+              {r.body && <p className={`text-sm mt-1 ${muted}`}>{r.body}</p>}
+              {r.owner_reply && <p className={`text-xs mt-1 ${muted}`}><b>Owner reply:</b> {r.owner_reply}</p>}
+              {r.reported_at && <p className="text-xs mt-1 text-red-500">Report: {r.report_reason || 'no reason given'}</p>}
+              <div className="flex flex-wrap gap-2 mt-3">
+                {!r.is_hidden && <button type="button" className={dangerBtn} onClick={() => void moderateReview(r.id, 'hide')}>Hide review</button>}
+                {r.is_hidden && <button type="button" className={primaryBtn} onClick={() => void moderateReview(r.id, 'restore')}>Restore review</button>}
+                {r.reported_at && !r.is_hidden && <button type="button" className={btn} onClick={() => void moderateReview(r.id, 'dismiss_report')}>Dismiss report</button>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       {tab === 'verifications' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-3">
