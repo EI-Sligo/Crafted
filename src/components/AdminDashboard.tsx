@@ -246,6 +246,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
   const [planDraft, setPlanDraft] = useState<Record<string, { premium_tier: string; business_tier: string; provider_plan: string; provider_verified: boolean; supplier_type: string; supplier_verified: boolean }>>({});
   const [openContent, setOpenContent] = useState<string | null>(null);
   const [contentEdit, setContentEdit] = useState<Record<string, { title: string; price: string }>>({});
+  const [userInvoices, setUserInvoices] = useState<Record<string, any[] | 'loading'>>({});
 
   // Content
   const [contentType, setContentType] = useState<AdminContentType>('posts');
@@ -463,6 +464,8 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
         duration_text: row.duration_text || '',
         benefits: (row.benefits || []).map(b => b.trim()).filter(Boolean),
         tracked_benefits: row.tracked_benefits || [],
+        annual_months_free: row.annual_months_free ?? 2,
+        annual_enabled: row.annual_enabled !== false,
       });
       setSavedWas((prev) => ({ ...prev, [row.product_id]: row.amount_cents }));
       setNotice(`Saved ${row.label.trim()} at ${formatMoneyCents(Math.round(euros * 100), row.currency || 'EUR')} (was ${formatMoneyCents(row.amount_cents, row.currency || 'EUR')}).`);
@@ -907,6 +910,21 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     <label className="block"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Tagline</span>
                       <textarea rows={2} onFocus={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} onInput={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} value={row.tagline || ''} placeholder="One line explaining who it's for"
                         onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, tagline: e.target.value } : r)))} className={input} /></label>
+                    {priceCategory(row.product_id) === 'Subscriptions' && (
+                      <div className="sm:col-span-2 flex flex-wrap items-end gap-3">
+                        <label className="block">
+                          <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Annual: months free (2 = pay 10× monthly)</span>
+                          <input type="number" min={0} max={11} value={row.annual_months_free ?? 2} aria-label={`Annual months free for ${row.label}`} className={`${input} w-28`}
+                            onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, annual_months_free: Math.min(11, Math.max(0, Number(e.target.value) || 0)) } : r)))} />
+                        </label>
+                        <label className="flex items-center gap-2 text-xs font-bold min-h-[44px]">
+                          <input type="checkbox" checked={row.annual_enabled !== false} className="w-5 h-5"
+                            onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, annual_enabled: e.target.checked } : r)))} />
+                          Annual billing offered
+                        </label>
+                        <span className={`text-[11px] ${muted}`}>Annual price shown to users: €{((Number(row.amountEuros) || 0) * (12 - (row.annual_months_free ?? 2))).toFixed(2)}/year. Credits still granted monthly.</span>
+                      </div>
+                    )}
                     <div className="sm:col-span-2 space-y-2">
                       <span className={`block text-[11px] font-bold uppercase tracking-wider pt-2 ${muted}`}>Tracked benefits — actually granted &amp; counted</span>
                       <p className={`text-[11px] ${muted}`}>These rules drive credits on payment/renewal. Changing quantity applies from the next grant.</p>
@@ -1046,6 +1064,29 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                         </div>
                       );
                     })()}
+                    <div className="mt-3">
+                      <button type="button" className={btn} disabled={userInvoices[user.id] === 'loading'}
+                        onClick={async () => { setUserInvoices((p) => ({ ...p, [user.id]: 'loading' })); try { const r = await adminService.getUserInvoices(user.id); setUserInvoices((p) => ({ ...p, [user.id]: r.invoices })); } catch (e) { setUsersError(errMessage(e)); setUserInvoices((p) => ({ ...p, [user.id]: [] })); } }}>
+                        {userInvoices[user.id] === 'loading' ? 'Loading invoices…' : '🧾 View invoices / receipts'}
+                      </button>
+                      {Array.isArray(userInvoices[user.id]) && (
+                        <div className="mt-2 space-y-2">
+                          {(userInvoices[user.id] as any[]).length === 0 && <p className={`text-xs ${muted}`}>No Stripe invoices for this user yet. (Provider invoice/PO payments are marked paid in Verifications.)</p>}
+                          {(userInvoices[user.id] as any[]).map((inv) => (
+                            <div key={inv.id} className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className="flex-1 min-w-[160px]"><strong>{inv.description}</strong> · {inv.number || ''} {inv.date ? new Date(inv.date).toLocaleDateString('en-IE') : ''} · {inv.status}</span>
+                              <span className="font-mono font-black">€{(inv.amountCents / 100).toFixed(2)}</span>
+                              {inv.pdfUrl && <a href={inv.pdfUrl} target="_blank" rel="noreferrer" className={btn}>⬇ PDF</a>}
+                              {(inv.hostedUrl || inv.receiptUrl) && <a href={inv.hostedUrl || inv.receiptUrl} target="_blank" rel="noreferrer" className={btn}>View</a>}
+                              <button type="button" className={btn} disabled={userBusy}
+                                onClick={async () => { try { const r = await adminService.resendInvoice(user.id, inv.id); setNotice(`Invoice/receipt resent to ${r.email}.`); } catch (e) { setUsersError(errMessage(e)); } }}>
+                                ✉ Resend receipt
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                     <div className="flex flex-wrap gap-2 mt-3">
                       {!user.is_admin && (user.is_suspended ? (
                         <button type="button" disabled={userBusy} onClick={() => void runUserAction(user, 'unsuspend').catch(() => undefined)} className={btn}>Unsuspend</button>

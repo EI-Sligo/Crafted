@@ -49,6 +49,7 @@ import { ManageCertificationsModal } from './ManageCertificationsModal';
 import { AdCreatorModal } from './AdCreatorModal';
 import { CvPortfolioSection } from './CvPortfolioSection';
 import { AccountDeletionCard } from './AccountDeletionCard';
+import { BillingHistory } from './BillingHistory';
 import { useCountryPack } from '../context/CountryContext';
 import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatusLabel } from '../config/countries';
 import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
@@ -59,7 +60,7 @@ import { fetchFoundingOffer, foundingBannerText, fetchBenefitPackages, type Foun
 interface ProfileTabProps {
   currentUser: UserProfile;
   currentLocation: GeoLocation;
-  onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; productId?: string }) => void;
+  onTriggerStripeCheckout: (item: { title: string; priceEuros: number; type: 'boost' | 'subscription' | 'job'; productId?: string; billingInterval?: 'month' | 'year' }) => void;
   onOpenConversation?: (convId: string) => void;
   onOpenUserProfile?: (user: UserProfile) => void;
   isGpsAuto?: boolean;
@@ -94,6 +95,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const [founding, setFounding] = useState<FoundingOffer | null>(null);
   const [benefitPackages, setBenefitPackages] = useState<BenefitPackage[]>([]);
   const [profileViews, setProfileViews] = useState<{total:number;last30d:number}|null>(null);
+  const [billingInterval, setBillingInterval] = useState<'month' | 'year'>('month');
   useEffect(() => { fetchFoundingOffer().then(setFounding); fetchBenefitPackages().then(setBenefitPackages); import('../services/sessionToken').then(async ({getFreshAccessToken})=>{ const t=await getFreshAccessToken().catch(()=>null); if(t) fetch('/api/my-profile-views',{headers:{authorization:`Bearer ${t}`}}).then(r=>r.ok?r.json():null).then(setProfileViews).catch(()=>{}); }); }, []);
   // Refresh plan fields from the server on open (and when Tiers/settings
   // opens): local cache can be stale after Stripe webhook grants, which
@@ -1376,11 +1378,12 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   </div>
                 )}
               </div>
-              <p className={`text-[11px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Prices include VAT where applicable. Subscriptions renew monthly until cancelled.</p>
+              <p className={`text-[11px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Prices include VAT where applicable. Monthly or annual (2 months free) — renews until cancelled. Invoices/receipts below.</p>
               <button type="button" onClick={async () => { try { const url = await stripeService.createPortalSession(); window.location.href = url; } catch (e:any) { alert(e?.message || 'Could not open billing portal.'); } }} className="mt-3 bg-slate-700 hover:bg-slate-600 text-white font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer">Manage subscription / billing portal</button>
             </div>
 
             {profileViews && <p className="text-xs font-bold mb-2">👁 Your profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
+            <BillingHistory isDark={isDark} />
             {/* Supplier section */}
             <div className={`rounded-xl p-4 border mb-3 ${isDark ? 'bg-amber-500/10 border-amber-500/40' : 'bg-amber-50 border-amber-300'}`}>
               <div className="text-sm font-black">🏭 Suppliers, manufacturers & wholesalers</div>
@@ -1390,6 +1393,15 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             </div>
             {/* Subscription plans — prices/productIds mirror the server
                 catalogue in functions/_lib.ts exactly. */}
+            <div className="flex items-center gap-2" role="group" aria-label="Billing period">
+              {(['month', 'year'] as const).map((iv) => (
+                <button key={iv} type="button" aria-pressed={billingInterval === iv} onClick={() => setBillingInterval(iv)}
+                  className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-black border cursor-pointer ${billingInterval === iv ? 'bg-amber-500 text-slate-950 border-amber-500' : isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>
+                  {iv === 'month' ? 'Monthly' : 'Annual — 2 months free 🎉'}
+                </button>
+              ))}
+              <span className="text-[11px] opacity-70">Annual = pay for 10 months. Credits still arrive monthly.</span>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {[
                 { productId: 'bus_tier_2', name: 'Employer Pro', price: 29.99, blurb: 'Featured hiring badge, priority job listings, apprentice candidate dispatch.' },
@@ -1405,12 +1417,17 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   (plan.productId === 'apprentice_sponsor' && user.premiumTier === 'apprentice_sponsor') ||
                   (plan.productId === 'master_contractor' && user.premiumTier === 'master_contractor') ||
                   (hasActiveProviderPlan(user) && user.providerPlan === plan.productId);
+                const offering = offerings.get(plan.productId);
+                const monthlyPrice = priceEuros(pricing, plan.productId, plan.price);
+                const annualAvailable = offering ? offering.annualEnabled : true;
+                const showAnnual = billingInterval === 'year' && annualAvailable;
+                const displayPrice = showAnnual ? (offering?.annualPriceEuros ?? monthlyPrice * 10) : monthlyPrice;
                 return (
                 <div key={plan.productId} className={`rounded-xl p-4 flex flex-col justify-between border ${isCurrentPlan ? 'border-emerald-500/60' : ''} ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
                   <div>
                     <div className="text-xs font-bold text-amber-500">{offerings.get(plan.productId)?.name || plan.name}</div>
                     <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                      {formatMoney(pack, priceEuros(pricing, plan.productId, plan.price))} <span className="text-xs font-normal text-slate-400">/ month</span>
+                      {formatMoney(pack, displayPrice)} <span className="text-xs font-normal text-slate-400">/ {showAnnual ? 'year' : 'month'}{showAnnual ? ` (${offering?.annualMonthsFree ?? 2} months free)` : ''}</span>
                     </div>
                     <p className={`text-[11px] mt-2 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{offerings.get(plan.productId)?.tagline || plan.blurb}</p>
                     {((offerings.get(plan.productId)?.benefits?.length ?? 0) > 0 || benefitPackages.some((pkg) => pkg.applies_to?.includes(plan.productId))) && (
@@ -1421,12 +1438,12 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   </div>
                   <button
                     disabled={isCurrentPlan}
-                    onClick={() => onTriggerStripeCheckout({ title: `${plan.name} Subscription`, priceEuros: priceEuros(pricing, plan.productId, plan.price), type: 'subscription', productId: plan.productId })}
+                    onClick={() => onTriggerStripeCheckout({ title: `${plan.name} Subscription (${showAnnual ? 'Annual' : 'Monthly'})`, priceEuros: displayPrice, type: 'subscription', productId: plan.productId, billingInterval: showAnnual ? 'year' : 'month' })}
                     className={`mt-4 w-full font-bold py-2 rounded-xl text-xs transition shadow-sm min-h-[44px] ${isCurrentPlan ? 'bg-emerald-500/20 text-emerald-500 cursor-default' : 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'}`}
                   >
                     {isCurrentPlan
                       ? '✓ Current plan'
-                      : `Upgrade via Stripe (${formatMoney(pack, priceEuros(pricing, plan.productId, plan.price))}/mo)`}
+                      : `Upgrade via Stripe (${formatMoney(pack, displayPrice)}/${showAnnual ? 'yr' : 'mo'})`}
                   </button>
                 </div>
                 );

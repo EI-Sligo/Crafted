@@ -22,7 +22,9 @@ export const PRICE_CATALOGUE: Record<string, CatalogueProduct> = {
 };
 // Row shape of public.pricing (admin-editable prices). The catalogue above is
 // the fallback seed when the pricing table is missing/empty.
-export interface PricingRow { product_id: string; label: string; amount_cents: number; currency: string; interval: string | null; active: boolean; vat_inclusive: boolean; updated_at: string | null; tagline?: string; duration_text?: string; benefits?: string[]; }
+export interface PricingRow { product_id: string; label: string; amount_cents: number; currency: string; interval: string | null; active: boolean; vat_inclusive: boolean; updated_at: string | null; tagline?: string; duration_text?: string; benefits?: string[]; annual_months_free?: number; annual_enabled?: boolean; }
+/** Annual price = monthly x (12 - months free). Default 2 months free = 10x. */
+export function annualAmountCents(monthlyCents: number, monthsFree = 2): number { const free = Math.min(11, Math.max(0, Math.trunc(monthsFree) || 0)); return Math.round(monthlyCents) * (12 - free); }
 /** Honest seeded offering copy (admin-editable in pricing table). */
 export const OFFERING_DEFAULTS: Record<string, { label: string; tagline: string; duration_text: string; benefits: string[] }> = {
  "apprentice_sponsor": {
@@ -134,10 +136,10 @@ export function cataloguePricingRows(): PricingRow[] {
     interval: p.mode === 'subscription' ? 'month' : 'one_time',
     active: true, vat_inclusive: true, updated_at: null,
     tagline: OFFERING_DEFAULTS[product_id]?.tagline || '', duration_text: OFFERING_DEFAULTS[product_id]?.duration_text || '',
-    benefits: OFFERING_DEFAULTS[product_id]?.benefits || [],
+    benefits: OFFERING_DEFAULTS[product_id]?.benefits || [], annual_months_free: 2, annual_enabled: p.mode === 'subscription',
   }));
 }
-export function validatePricingInput(body: any): { ok: true; product_id: string; label: string; amount_cents: number; active: boolean; tagline: string; duration_text: string; benefits: string[] } | { ok: false; error: string } {
+export function validatePricingInput(body: any): { ok: true; product_id: string; label: string; amount_cents: number; active: boolean; tagline: string; duration_text: string; benefits: string[]; annual_months_free: number; annual_enabled: boolean } | { ok: false; error: string } {
   const product_id = typeof body?.product_id === 'string' ? body.product_id : '';
   if (!PRICE_CATALOGUE[product_id]) return { ok: false, error: 'Unknown product_id' };
   const label = typeof body?.label === 'string' ? body.label.trim() : '';
@@ -150,7 +152,11 @@ export function validatePricingInput(body: any): { ok: true; product_id: string;
   const duration_text = typeof body?.duration_text === 'string' ? body.duration_text.trim().slice(0, 60) : '';
   const benefits = Array.isArray(body?.benefits)
     ? body.benefits.filter((b: any) => typeof b === 'string' && b.trim()).map((b: string) => b.trim().slice(0, 140)).slice(0, 8) : [];
-  return { ok: true, product_id, label, amount_cents, active, tagline, duration_text, benefits };
+  const annual_months_free = body?.annual_months_free === undefined ? 2 : Math.trunc(Number(body.annual_months_free));
+  if (!Number.isFinite(annual_months_free) || annual_months_free < 0 || annual_months_free > 11) return { ok: false, error: 'annual_months_free must be 0-11' };
+  const annual_enabled = body?.annual_enabled === undefined ? true : body.annual_enabled;
+  if (typeof annual_enabled !== 'boolean') return { ok: false, error: 'annual_enabled must be a boolean' };
+  return { ok: true, product_id, label, amount_cents, active, tagline, duration_text, benefits, annual_months_free, annual_enabled };
 }
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 15 * 1024 * 1024;

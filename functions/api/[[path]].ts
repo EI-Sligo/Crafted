@@ -3,7 +3,7 @@
 // No JSON-file database: content lives in Supabase, media in R2.
 // Security invariants (PR #1): JWT-verified user id, server price catalogue,
 // webhook-only entitlements, owner checks, fixed APP_ORIGIN redirects.
-import { PRICE_CATALOGUE, validateUpload, rateLimit, verifyStripeSignature, formEncode, cataloguePricingRows, validatePricingInput, type PricingRow } from '../_lib';
+import { PRICE_CATALOGUE, validateUpload, rateLimit, verifyStripeSignature, formEncode, cataloguePricingRows, validatePricingInput, annualAmountCents, type PricingRow } from '../_lib';
 
 type Env = Record<string, any>;
 const rl = new Map<string, { count: number; reset: number }>();
@@ -72,9 +72,19 @@ async function fetchPlanBenefits(env: Env): Promise<any[]> {
 async function fetchBenefitPackages(env: Env): Promise<any[]> {
   return (await sbRows(env, 'benefit_packages?select=*&order=created_at.asc')) || [];
 }
-async function grantSubscriptionCredits(env: Env, userId: string, productId: string, periodEnd?: number) {
-  const expires = periodEnd ? new Date(periodEnd * 1000) : new Date(Date.now() + 32 * 86400000);
-  const period = expires.toISOString().slice(0, 10);
+async function grantSubscriptionCredits(env: Env, userId: string, productId: string, periodEnd?: number, billingInterval?: string) {
+  const annual = billingInterval === 'year';
+  // Annual subscribers still get credits monthly (drip), not 12 months
+  // upfront: each calendar month is its own idempotent grant period,
+  // topped up by /api/billing/credits-sync on profile/billing visits.
+  const expires = annual
+    ? new Date(Math.min(periodEnd ? periodEnd * 1000 : Infinity, Date.now() + 32 * 86400000))
+    : periodEnd ? new Date(periodEnd * 1000) : new Date(Date.now() + 32 * 86400000);
+  const period = annual ? `${new Date().toISOString().slice(0, 7)}:${productId}` : expires.toISOString().slice(0, 10);
+  if (annual) {
+    const done = await sbRows(env, `credit_ledger?select=id&user_id=eq.${userId}&reason=eq.grant:subscription&ref_id=eq.${encodeURIComponent(period)}&limit=1`);
+    if (done?.length) return; // this month already granted (incl. search priority)
+  }
   // Benefit packages: every active package applying to this plan grants; amounts sum per credit type.
   const pkgs = (await fetchBenefitPackages(env)).filter(x => x.active && Array.isArray(x.applies_to) && x.applies_to.includes(productId) && ['job_basic','ad_standard','class_boost','stolen_regional','job_priority','ad_featured','search_priority'].includes(x.credit_type) && x.quantity > 0);
   if (pkgs.length) {
@@ -96,18 +106,25 @@ async function grantSubscriptionCredits(env: Env, userId: string, productId: str
   if (!rules.length && CREDIT_GRANTS[productId]) rules = [{ benefit_type: CREDIT_GRANTS[productId].type, quantity: CREDIT_GRANTS[productId].amount, period: 'month' }];
   for (const g of rules) await rpc(env, 'grant_credits', { p_user: userId, p_type: g.benefit_type, p_amount: g.quantity, p_period: period, p_expires: expires.toISOString(), p_source: 'subscription' });
 }
-async function applyEntitlement(env: Env, metadata: Record<string,string>, status: string, refs: { sessionId?: string; subscriptionId?: string; customerId?: string; periodEnd?: number }) {
+async function applyEntitlement(env: Env, metadata: Record<string,string>, status: string, refs: { sessionId?: string; subscriptionId?: string; customerId?: string; periodEnd?: number; billingInterval?: string }) {
   const { userId, productId, itemId } = metadata || {};
   const product = PRICE_CATALOGUE[productId];
   if (!userId || !product) return;
   if (!env.SUPABASE_SERVICE_ROLE_KEY) throw new Error('SUPABASE_SERVICE_ROLE_KEY not configured');
   const active = ['active','paid','trialing'].includes(status);
   const conflict = refs.subscriptionId ? 'stripe_subscription_id' : 'stripe_checkout_session_id';
-  const r = await sb(env, `stripe_entitlements?on_conflict=${conflict}`, { method: 'POST', body: JSON.stringify({
+  const billingInterval = refs.billingInterval || metadata.billingInterval || null;
+  const entRow: any = {
     user_id: userId, product_id: productId, item_id: itemId || null, status: active ? 'active' : status,
     stripe_customer_id: refs.customerId || null, stripe_subscription_id: refs.subscriptionId || null,
     stripe_checkout_session_id: refs.sessionId || null, updated_at: new Date().toISOString(),
-  })});
+    billing_interval: billingInterval, current_period_end: refs.periodEnd ? new Date(refs.periodEnd * 1000).toISOString() : null,
+  };
+  let r = await sb(env, `stripe_entitlements?on_conflict=${conflict}`, { method: 'POST', body: JSON.stringify(entRow) });
+  if (!r.ok) { // annual-billing columns not migrated yet
+    delete entRow.billing_interval; delete entRow.current_period_end;
+    r = await sb(env, `stripe_entitlements?on_conflict=${conflict}`, { method: 'POST', body: JSON.stringify(entRow) });
+  }
   if (!r.ok) throw new Error(`Entitlement upsert failed: ${await r.text()}`);
   if (refs.customerId) await sb(env, `profiles?id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify({ stripe_customer_id: refs.customerId }) });
   if (product.type === 'subscription') {
@@ -122,7 +139,7 @@ async function applyEntitlement(env: Env, metadata: Record<string,string>, statu
       // correct it. Cancel/past-due revokes immediately.
       const expires = refs.periodEnd
         ? new Date(refs.periodEnd * 1000).toISOString()
-        : new Date(Date.now() + 32 * 86400000).toISOString();
+        : new Date(Date.now() + (billingInterval === 'year' ? 366 : 32) * 86400000).toISOString();
       let pStatus = 'pending_verification';
       if (active) { const cur = await sb(env, `profiles?id=eq.${userId}&select=provider_status`); const rows:any = cur.ok ? await cur.json().catch(()=>[]) : []; if (rows?.[0]?.provider_status==='verified') pStatus='verified'; }
       update = active
@@ -135,7 +152,7 @@ async function applyEntitlement(env: Env, metadata: Record<string,string>, statu
     }
     const pr = await sb(env, `profiles?id=eq.${userId}`, { method: 'PATCH', body: JSON.stringify(update) });
     if (!pr.ok) throw new Error(`Profile entitlement update failed: ${await pr.text()}`);
-    if (active) await grantSubscriptionCredits(env, userId, productId, refs.periodEnd);
+    if (active) await grantSubscriptionCredits(env, userId, productId, refs.periodEnd, billingInterval || undefined);
   }
   // Draft-until-paid: jobs/classifieds are created as drafts and only
   // become public here, when the verified webhook confirms payment.
@@ -193,7 +210,8 @@ async function profileFlags(env: Env, id: string): Promise<{ is_admin: boolean; 
   return { is_admin: rows[0].is_admin === true, is_suspended: rows[0].is_suspended === true };
 }
 async function fetchPricing(env: Env): Promise<PricingRow[]> {
-  const rows = await sbRows(env, 'pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,updated_at,tagline,duration_text,benefits&order=product_id.asc')
+  const rows = await sbRows(env, 'pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,updated_at,tagline,duration_text,benefits,annual_months_free,annual_enabled&order=product_id.asc')
+    || await sbRows(env, 'pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,updated_at,tagline,duration_text,benefits&order=product_id.asc')
     || await sbRows(env, 'pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,updated_at&order=product_id.asc');
   const fallback = cataloguePricingRows();
   if (!rows?.length) return fallback;
@@ -289,6 +307,114 @@ const CONTENT_TABLES: Record<string, string> = {
 };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+
+// ---------------------------------------------------------------------------
+// Billing: Stripe customer + VAT invoice details, invoices/receipts,
+// annual-credit drip. Customer/invoice data lives in Stripe; profiles hold
+// only the editable billing identity + stripe_customer_id.
+// ---------------------------------------------------------------------------
+const BILLING_COLS = 'id,name,email,company_name,stripe_customer_id,billing_name,billing_email,billing_address_line1,billing_address_line2,billing_city,billing_postcode,billing_country,billing_vat_number';
+async function billingProfile(env: Env, userId: string): Promise<any | null> {
+  const rows = await sbRows(env, `profiles?id=eq.${userId}&select=${BILLING_COLS}`)
+    || await sbRows(env, `profiles?id=eq.${userId}&select=id,name,email,company_name,stripe_customer_id`);
+  return rows?.[0] || null;
+}
+function billingDetailsOf(p: any, fallbackEmail?: string) {
+  return {
+    name: p?.billing_name || p?.company_name || p?.name || '',
+    email: p?.billing_email || p?.email || fallbackEmail || '',
+    addressLine1: p?.billing_address_line1 || '', addressLine2: p?.billing_address_line2 || '',
+    city: p?.billing_city || '', postcode: p?.billing_postcode || '',
+    country: (p?.billing_country || 'IE').toUpperCase(), vatNumber: p?.billing_vat_number || '',
+  };
+}
+async function syncStripeCustomer(env: Env, user: { id: string; email?: string }, profile?: any): Promise<string> {
+  const p = profile || await billingProfile(env, user.id);
+  const d = billingDetailsOf(p, user.email);
+  const params: Record<string,string|undefined> = {
+    name: d.name || undefined, email: d.email || undefined,
+    'address[line1]': d.addressLine1 || undefined, 'address[line2]': d.addressLine2 || undefined,
+    'address[city]': d.city || undefined, 'address[postal_code]': d.postcode || undefined,
+    'address[country]': /^[A-Z]{2}$/.test(d.country) ? d.country : 'IE',
+    'invoice_settings[custom_fields][0][name]': d.vatNumber ? 'VAT number' : undefined,
+    'invoice_settings[custom_fields][0][value]': d.vatNumber || undefined,
+    'metadata[userId]': user.id,
+  };
+  let customerId: string = p?.stripe_customer_id || '';
+  if (customerId) {
+    try { await stripeApi(env, `customers/${customerId}`, params); }
+    catch { customerId = ''; } // stale/deleted customer: recreate below
+  }
+  if (!customerId) {
+    const c = await stripeApi(env, 'customers', params);
+    customerId = c.id;
+    await sb(env, `profiles?id=eq.${user.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_customer_id: customerId }) });
+  }
+  if (d.vatNumber) {
+    // Register as a real Stripe tax ID so it prints on VAT invoices.
+    try {
+      const existing = await stripeApi(env, `customers/${customerId}/tax_ids?limit=10`, undefined, 'GET');
+      const vat = String(d.vatNumber).replace(/[\s-]/g, '').toUpperCase();
+      const have = (existing.data || []).find((t: any) => t.type === 'eu_vat' && String(t.value).replace(/[\s-]/g, '').toUpperCase() === vat);
+      if (!have) {
+        for (const t of existing.data || []) if (t.type === 'eu_vat') await stripeApi(env, `customers/${customerId}/tax_ids/${t.id}`, undefined, 'DELETE').catch(() => {});
+        await stripeApi(env, `customers/${customerId}/tax_ids`, { type: 'eu_vat', value: vat });
+      }
+    } catch { /* invalid VAT format: custom field above still shows it */ }
+  }
+  return customerId;
+}
+function normalizeInvoice(inv: any) {
+  return { id: inv.id, number: inv.number || null, date: inv.created ? new Date(inv.created * 1000).toISOString() : null,
+    amountCents: inv.amount_paid ?? inv.amount_due ?? inv.total ?? 0, currency: (inv.currency || 'eur').toUpperCase(),
+    status: inv.status || 'paid', description: inv.description || inv.lines?.data?.[0]?.description || 'Crafted payment',
+    pdfUrl: inv.invoice_pdf || null, hostedUrl: inv.hosted_invoice_url || null, receiptUrl: null };
+}
+async function listInvoices(env: Env, customerId: string) {
+  const [invs, charges] = await Promise.all([
+    stripeApi(env, `invoices?customer=${encodeURIComponent(customerId)}&limit=50`, undefined, 'GET'),
+    stripeApi(env, `charges?customer=${encodeURIComponent(customerId)}&limit=50`, undefined, 'GET').catch(() => ({ data: [] })),
+  ]);
+  const invoices = (invs.data || []).filter((i: any) => i.status !== 'draft' && i.status !== 'void').map(normalizeInvoice);
+  const invoicedCharges = new Set((invs.data || []).map((i: any) => i.charge).filter(Boolean));
+  // Older one-off payments predate invoice_creation: surface their receipts.
+  for (const ch of charges.data || []) {
+    if (!ch.paid || ch.refunded || invoicedCharges.has(ch.id)) continue;
+    invoices.push({ id: ch.id, number: null, date: ch.created ? new Date(ch.created * 1000).toISOString() : null,
+      amountCents: ch.amount, currency: (ch.currency || 'eur').toUpperCase(), status: 'paid',
+      description: ch.description || 'Crafted payment', pdfUrl: null, hostedUrl: null, receiptUrl: ch.receipt_url || null });
+  }
+  return invoices.sort((a: any, b: any) => String(b.date).localeCompare(String(a.date)));
+}
+async function emailInvoice(env: Env, customerId: string, invoiceId: string, email: string) {
+  if (invoiceId.startsWith('ch_')) {
+    const ch = await stripeApi(env, `charges/${invoiceId}`, undefined, 'GET');
+    if (ch.customer !== customerId) return null;
+    await stripeApi(env, `charges/${invoiceId}`, { receipt_email: email });
+    return { method: 'receipt' };
+  }
+  const inv = await stripeApi(env, `invoices/${invoiceId}`, undefined, 'GET');
+  if (inv.customer !== customerId) return null;
+  try { await stripeApi(env, `invoices/${invoiceId}/send`, {}); return { method: 'invoice' }; }
+  catch {
+    // Paid invoices cannot be re-sent as invoices; re-issue the receipt.
+    const chargeId = typeof inv.charge === 'string' ? inv.charge : null;
+    if (chargeId) { await stripeApi(env, `charges/${chargeId}`, { receipt_email: email }); return { method: 'receipt' }; }
+    await stripeApi(env, `customers/${customerId}`, { email });
+    return { method: 'customer_email_updated' };
+  }
+}
+/** Monthly credit drip for annual subscribers (idempotent per month). */
+async function syncAnnualCredits(env: Env, userId: string) {
+  const rows = await sbRows(env, `stripe_entitlements?select=product_id,current_period_end&user_id=eq.${userId}&status=eq.active&billing_interval=eq.year`);
+  for (const r of rows || []) {
+    const end = r.current_period_end ? Date.parse(r.current_period_end) : NaN;
+    if (Number.isFinite(end) && end < Date.now()) continue;
+    await grantSubscriptionCredits(env, userId, r.product_id, Number.isFinite(end) ? Math.floor(end / 1000) : undefined, 'year');
+  }
+  return (rows || []).length;
+}
+
 async function handleAdmin(env: Env, req: Request, url: URL, path: string, user: { id: string; email?: string }): Promise<Response> {
   const sub = path.replace(/^admin\/?/, '');
   const method = req.method;
@@ -357,8 +483,10 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
       currency: 'eur', interval: product.mode === 'subscription' ? 'month' : 'one_time',
       active: check.active, vat_inclusive: true, updated_at: new Date().toISOString(),
       tagline: check.tagline, duration_text: check.duration_text, benefits: check.benefits,
+      annual_months_free: check.annual_months_free, annual_enabled: check.annual_enabled,
     };
-    const rows = await sbRows(env, 'pricing?on_conflict=product_id', { method: 'POST', body: JSON.stringify(row) });
+    let rows = await sbRows(env, 'pricing?on_conflict=product_id', { method: 'POST', body: JSON.stringify(row) });
+    if (!rows) { const { annual_months_free, annual_enabled, ...legacy } = row as any; rows = await sbRows(env, 'pricing?on_conflict=product_id', { method: 'POST', body: JSON.stringify(legacy) }); }
     if (!rows) return json({ error: 'Could not save pricing. Has supabase/admin-dashboard.sql (§19) been run?' }, 500);
     if (body.tracked_benefits !== undefined) {
       await sb(env, `plan_benefits?product_id=eq.${encodeURIComponent(row.product_id)}`, { method: 'DELETE' });
@@ -383,6 +511,32 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
     return json({ users, plan_benefits: await fetchPlanBenefits(env) });
   }
 
+  const userInvoices = sub.match(/^users\/([^/]+)\/invoices$/);
+  if (userInvoices && method === 'GET') {
+    if (!env.STRIPE_SECRET_KEY) return json({ error: 'Stripe is not configured' }, 503);
+    const targetId = decodeURIComponent(userInvoices[1]);
+    if (!UUID_RE.test(targetId)) return json({ error: 'Invalid user id' }, 400);
+    const p = await billingProfile(env, targetId);
+    if (!p) return json({ error: 'User not found' }, 404);
+    if (!p.stripe_customer_id) return json({ invoices: [], billing: billingDetailsOf(p) });
+    return json({ invoices: await listInvoices(env, p.stripe_customer_id), billing: billingDetailsOf(p) });
+  }
+  const resendInvoice = sub.match(/^users\/([^/]+)\/invoices\/([^/]+)\/resend$/);
+  if (resendInvoice && method === 'POST') {
+    if (!env.STRIPE_SECRET_KEY) return json({ error: 'Stripe is not configured' }, 503);
+    const targetId = decodeURIComponent(resendInvoice[1]);
+    const invoiceId = decodeURIComponent(resendInvoice[2]);
+    if (!UUID_RE.test(targetId) || !/^(in_|ch_)[A-Za-z0-9_]+$/.test(invoiceId)) return json({ error: 'Invalid user or invoice id' }, 400);
+    const body = await readJson(req).catch(() => ({}));
+    const p = await billingProfile(env, targetId);
+    if (!p?.stripe_customer_id) return json({ error: 'No Stripe billing account for this user' }, 404);
+    const email = String(body.email || billingDetailsOf(p).email || '').trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: 'A valid email is required' }, 400);
+    const sent = await emailInvoice(env, p.stripe_customer_id, invoiceId, email);
+    if (!sent) return json({ error: 'Invoice does not belong to this user' }, 403);
+    await audit(env, user.id, 'invoice.resend', { target_id: targetId, invoice_id: invoiceId, email, method: sent.method });
+    return json({ success: true, email, method: sent.method });
+  }
   const userAction = sub.match(/^users\/([^/]+)\/action$/);
   if (userAction && method === 'POST') {
     const targetId = decodeURIComponent(userAction[1]);
@@ -792,7 +946,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
     if ((path === 'pricing' || path === 'pricing/') && req.method === 'GET') {
       let pricing = cataloguePricingRows();
       try { if (env.SUPABASE_SERVICE_ROLE_KEY) pricing = await fetchPricing(env); } catch { /* catalogue */ }
-      return json({ pricing: pricing.filter(p => p.active !== false).map(p => ({ product_id: p.product_id, label: p.label, amount_cents: p.amount_cents, currency: p.currency, interval: p.interval, tagline: p.tagline || '', duration_text: p.duration_text || '', benefits: p.benefits || [] })) });
+      return json({ pricing: pricing.filter(p => p.active !== false).map(p => ({ product_id: p.product_id, label: p.label, amount_cents: p.amount_cents, currency: p.currency, interval: p.interval, tagline: p.tagline || '', duration_text: p.duration_text || '', benefits: p.benefits || [], annual_months_free: p.annual_months_free ?? 2, annual_enabled: p.annual_enabled !== false, annual_amount_cents: annualAmountCents(p.amount_cents, p.annual_months_free ?? 2) })) });
     }
     if (path === 'profile-view' && req.method === 'POST') {
       const viewer = await authUser(env, req); const body = await readJson(req).catch(() => ({}));
@@ -856,11 +1010,13 @@ export async function onRequest(context: { request: Request; env: Env; params: a
           }
         }
       } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
-        await applyEntitlement(env, obj.metadata || {}, event.type.endsWith('deleted') ? 'cancelled' : obj.status, { subscriptionId: obj.id, customerId: typeof obj.customer === 'string' ? obj.customer : undefined, periodEnd: typeof obj.current_period_end === 'number' ? obj.current_period_end : undefined });
+        const item0 = obj.items?.data?.[0];
+        await applyEntitlement(env, obj.metadata || {}, event.type.endsWith('deleted') ? 'cancelled' : obj.status, { subscriptionId: obj.id, customerId: typeof obj.customer === 'string' ? obj.customer : undefined, periodEnd: typeof obj.current_period_end === 'number' ? obj.current_period_end : typeof item0?.current_period_end === 'number' ? item0.current_period_end : undefined, billingInterval: item0?.price?.recurring?.interval || obj.metadata?.billingInterval });
       } else if (event.type === 'invoice.paid' && typeof obj.subscription === 'string') {
         const sub = await stripeApi(env, `subscriptions/${obj.subscription}`, undefined, 'GET');
         if (sub.metadata?.userId && sub.metadata?.productId) {
-          await grantSubscriptionCredits(env, sub.metadata.userId, sub.metadata.productId, typeof sub.current_period_end === 'number' ? sub.current_period_end : undefined);
+          const item0 = sub.items?.data?.[0];
+          await grantSubscriptionCredits(env, sub.metadata.userId, sub.metadata.productId, typeof sub.current_period_end === 'number' ? sub.current_period_end : typeof item0?.current_period_end === 'number' ? item0.current_period_end : undefined, item0?.price?.recurring?.interval || sub.metadata?.billingInterval);
         }
       } else if (event.type === 'invoice.payment_failed' && typeof obj.subscription === 'string') {
         const sub = await stripeApi(env, `subscriptions/${obj.subscription}`, undefined, 'GET');
@@ -887,7 +1043,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
     // Suspended accounts cannot mutate/checkout/upload. Checked cheaply only
     // on those paths (one indexed profile read); reads, billing portal and
     // account deletion stay available. Missing §19 columns -> not suspended.
-    const mutating = req.method !== 'GET' && path !== 'account';
+    const mutating = req.method !== 'GET' && path !== 'account' && !path.startsWith('billing/');
     if (mutating && env.SUPABASE_SERVICE_ROLE_KEY) {
       const flags = await profileFlags(env, user.id);
       if (flags?.is_suspended && !flags.is_admin) return json({ error: 'Account suspended', code: 'suspended' }, 403);
@@ -950,6 +1106,56 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       return json({ success: true });
     }
 
+
+    if (path === 'billing/details' && req.method === 'GET') {
+      const p = await billingProfile(env, user.id);
+      return json({ billing: billingDetailsOf(p, user.email), hasBillingAccount: Boolean(p?.stripe_customer_id) });
+    }
+    if (path === 'billing/details' && req.method === 'PUT') {
+      const body = await readJson(req);
+      const clean = (v: any, n: number) => typeof v === 'string' ? v.trim().slice(0, n) : '';
+      const email = clean(body.email, 200);
+      if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: 'Billing email is not valid' }, 400);
+      const country = (clean(body.country, 2) || 'IE').toUpperCase();
+      if (!/^[A-Z]{2}$/.test(country)) return json({ error: 'Country must be a 2-letter code (e.g. IE)' }, 400);
+      const patch = { billing_name: clean(body.name, 200) || null, billing_email: email || null,
+        billing_address_line1: clean(body.addressLine1, 200) || null, billing_address_line2: clean(body.addressLine2, 200) || null,
+        billing_city: clean(body.city, 100) || null, billing_postcode: clean(body.postcode, 20) || null,
+        billing_country: country, billing_vat_number: clean(body.vatNumber, 30).toUpperCase() || null };
+      const rows = await sbRows(env, `profiles?id=eq.${user.id}`, { method: 'PATCH', body: JSON.stringify(patch) });
+      if (!rows) return json({ error: 'Could not save billing details. Has supabase/annual-billing-invoices.sql been run?' }, 500);
+      let synced = false;
+      if (env.STRIPE_SECRET_KEY) { try { await syncStripeCustomer(env, user); synced = true; } catch { /* saved locally; syncs at checkout */ } }
+      await audit(env, user.id, 'billing.details_update', { synced });
+      const p = await billingProfile(env, user.id);
+      return json({ success: true, billing: billingDetailsOf(p, user.email), syncedToStripe: synced });
+    }
+    if (path === 'billing/credits-sync' && req.method === 'POST') {
+      const annualPlans = env.SUPABASE_SERVICE_ROLE_KEY ? await syncAnnualCredits(env, user.id).catch(() => 0) : 0;
+      return json({ success: true, annualPlans });
+    }
+    if (path === 'billing/invoices' && req.method === 'GET') {
+      if (env.SUPABASE_SERVICE_ROLE_KEY) await syncAnnualCredits(env, user.id).catch(() => 0);
+      const p = await billingProfile(env, user.id);
+      if (!env.STRIPE_SECRET_KEY || !p?.stripe_customer_id) return json({ invoices: [], billing: billingDetailsOf(p, user.email) });
+      return json({ invoices: await listInvoices(env, p.stripe_customer_id), billing: billingDetailsOf(p, user.email) });
+    }
+    const emailInv = path.match(/^billing\/invoices\/([^/]+)\/email$/);
+    if (emailInv && req.method === 'POST') {
+      if (!env.STRIPE_SECRET_KEY) return json({ error: 'Stripe is not configured' }, 503);
+      const invoiceId = decodeURIComponent(emailInv[1]);
+      if (!/^(in_|ch_)[A-Za-z0-9_]+$/.test(invoiceId)) return json({ error: 'Invalid invoice id' }, 400);
+      const body = await readJson(req).catch(() => ({}));
+      const p = await billingProfile(env, user.id);
+      if (!p?.stripe_customer_id) return json({ error: 'No billing account yet — invoices appear after your first payment' }, 404);
+      const email = String(body.email || billingDetailsOf(p, user.email).email || '').trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: 'A valid email is required' }, 400);
+      const sent = await emailInvoice(env, p.stripe_customer_id, invoiceId, email);
+      if (!sent) return json({ error: 'Invoice does not belong to you' }, 403);
+      await audit(env, user.id, 'invoice.email', { invoice_id: invoiceId, email, method: sent.method });
+      return json({ success: true, email, method: sent.method, message: `Sent to ${email}` });
+    }
+
     if (path === 'stripe/create-checkout-session' && req.method === 'POST') {
       if (!env.STRIPE_SECRET_KEY) return json({ error: 'Stripe is not configured' }, 503);
       if (!origin) return json({ error: 'APP_ORIGIN is not configured' }, 503);
@@ -973,7 +1179,8 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       let interval = 'month';
       let pricingRow: any = null;
       if (env.SUPABASE_SERVICE_ROLE_KEY) {
-        const rows = await sbRows(env, `pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive&product_id=eq.${encodeURIComponent(productId)}&limit=1`);
+        const rows = await sbRows(env, `pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,annual_months_free,annual_enabled&product_id=eq.${encodeURIComponent(productId)}&limit=1`)
+          || await sbRows(env, `pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive&product_id=eq.${encodeURIComponent(productId)}&limit=1`);
         pricingRow = rows?.[0] || null;
       }
       if (pricingRow) {
@@ -988,15 +1195,40 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       // it only applies when there is no pricing-table row for the product.
       if (!amountCents || amountCents <= 0) return json({ error: 'This product is free — no checkout needed' }, 400);
       const priceOverride = pricingRow ? undefined : env[`STRIPE_PRICE_${productId.toUpperCase()}`];
+      // Annual billing: 2 months free by default (10x monthly), admin-editable
+      // per plan in Prices. Server computes the amount; client only picks.
+      const billingInterval = product.mode === 'subscription' && body.billingInterval === 'year' ? 'year' : 'month';
+      const annualMonthsFree = pricingRow?.annual_months_free ?? 2;
+      if (billingInterval === 'year') {
+        if (pricingRow?.annual_enabled === false) return json({ error: 'Annual billing is not available for this plan' }, 400);
+        amountCents = annualAmountCents(amountCents, annualMonthsFree);
+        interval = 'year';
+        label = `${label} — Annual${annualMonthsFree > 0 ? ` (${annualMonthsFree} month${annualMonthsFree === 1 ? '' : 's'} free)` : ''}`;
+      }
+      // Real Stripe customer carrying business/VAT details, so every
+      // payment produces a proper invoice/receipt for the business.
+      let customerId = '';
+      try { customerId = await syncStripeCustomer(env, user); } catch { /* fall back to email below */ }
+      const billProfile = await billingProfile(env, user.id).catch(() => null);
+      const receiptEmail = billingDetailsOf(billProfile, user.email).email || user.email;
       const params: Record<string,string|number|undefined> = {
-        mode: product.mode, customer_email: user.email, client_reference_id: user.id,
-        'metadata[userId]': user.id, 'metadata[productId]': productId, 'metadata[type]': product.type, 'metadata[itemId]': itemId,
+        mode: product.mode, customer: customerId || undefined, customer_email: customerId ? undefined : user.email, client_reference_id: user.id,
+        'metadata[userId]': user.id, 'metadata[productId]': productId, 'metadata[type]': product.type, 'metadata[itemId]': itemId, 'metadata[billingInterval]': billingInterval,
         success_url: `${origin}/?stripe_success=true&session_id={CHECKOUT_SESSION_ID}`,
         cancel_url: `${origin}/?stripe_cancelled=true`,
         'line_items[0][quantity]': 1,
       };
-      if (product.mode === 'subscription') { params['subscription_data[metadata][userId]'] = user.id; params['subscription_data[metadata][productId]'] = productId; params['subscription_data[metadata][type]'] = product.type; params['subscription_data[metadata][itemId]'] = itemId; }
-      if (priceOverride) params['line_items[0][price]'] = priceOverride;
+      if (product.mode === 'subscription') { params['subscription_data[metadata][userId]'] = user.id; params['subscription_data[metadata][productId]'] = productId; params['subscription_data[metadata][type]'] = product.type; params['subscription_data[metadata][itemId]'] = itemId; params['subscription_data[metadata][billingInterval]'] = billingInterval; }
+      else {
+        // One-off purchases get a Stripe invoice (PDF) + emailed receipt.
+        params['invoice_creation[enabled]'] = 'true';
+        params['invoice_creation[invoice_data][description]'] = label;
+        params['invoice_creation[invoice_data][metadata][userId]'] = user.id;
+        params['invoice_creation[invoice_data][metadata][productId]'] = productId;
+        params['payment_intent_data[receipt_email]'] = receiptEmail;
+        params['payment_intent_data[description]'] = label;
+      }
+      if (priceOverride && billingInterval === 'month') params['line_items[0][price]'] = priceOverride;
       else {
         params['line_items[0][price_data][currency]'] = currency;
         params['line_items[0][price_data][unit_amount]'] = amountCents;
@@ -1029,12 +1261,15 @@ export async function onRequest(context: { request: Request; env: Env; params: a
         if (promo.expires_at && Date.parse(promo.expires_at) < Date.now()) return json({ error: 'Promo code has expired' }, 400);
         if (promo.max_uses && (promo.uses || 0) >= promo.max_uses) return json({ error: 'Promo code fully used' }, 400);
         const pct = promo.free_month ? 100 : Number(promo.percent_off);
-        const coupon = await ensureCoupon(env, `crafted-promo-${promoCode.toLowerCase()}-${pct}`, {
-          percent_off: pct, duration: product.mode === 'subscription' ? 'once' : 'once', name: `Crafted promo ${promoCode}` });
+        // A promo is worth one month: on an annual invoice scale it so a
+        // "free month" does not become a free year.
+        const effectivePct = billingInterval === 'year' ? Math.round((pct / 12) * 100) / 100 : pct;
+        const coupon = await ensureCoupon(env, `crafted-promo-${promoCode.toLowerCase()}-${effectivePct}`, {
+          percent_off: effectivePct, duration: 'once', name: `Crafted promo ${promoCode}` });
         params['discounts[0][coupon]'] = coupon.id;
         params['metadata[promo]'] = promoCode;
         if (product.mode === 'subscription') params['subscription_data[metadata][promo]'] = promoCode;
-        offerNote = promo.free_month ? 'Promo applied — first month free' : `Promo applied — ${pct}% off`;
+        offerNote = promo.free_month ? 'Promo applied — first month free' : `Promo applied — ${pct}% off${billingInterval === 'year' ? ' one month of the annual price' : ''}`;
       } else if (product.mode === 'subscription') {
         const f: any = await activeOffer(env);
         if (f && f.appliesTo.includes(productId)) {
@@ -1072,7 +1307,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       let session: any;
       try { session = await stripeApi(env, 'checkout/sessions', params); }
       catch (e: any) { return json({ error: `Stripe checkout failed: ${e?.message || 'unknown'}` }, 502); }
-      return json({ sessionId: session.id, url: session.url, offerNote });
+      return json({ sessionId: session.id, url: session.url, billingInterval, amountCents, offerNote: [offerNote, billingInterval === 'year' ? `Annual billing — ${annualMonthsFree} month${annualMonthsFree === 1 ? '' : 's'} free, credits still granted monthly` : ''].filter(Boolean).join('. ') });
     }
 
     if (path === 'stripe/create-portal-session' && req.method === 'POST') {

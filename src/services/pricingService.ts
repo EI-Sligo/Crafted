@@ -1,7 +1,7 @@
 // Public pricing/offerings from /api/pricing (admin-editable table, server
 // catalogue fallback). Names/taglines/benefits/durations shown in the app
 // come from here so Declan can edit them in admin without a deploy.
-export interface Offering { productId: string; name: string; priceEuros: number; tagline: string; durationText: string; benefits: string[]; }
+export interface Offering { productId: string; name: string; priceEuros: number; tagline: string; durationText: string; benefits: string[]; annualMonthsFree: number; annualEnabled: boolean; annualPriceEuros: number; }
 let cache: Map<string, Offering> | null = null;
 let inflight: Promise<Map<string, Offering>> | null = null;
 
@@ -17,7 +17,9 @@ export async function fetchOfferings(): Promise<Map<string, Offering>> {
           if (row?.product_id && Number.isFinite(row.amount_cents)) {
             map.set(row.product_id, { productId: row.product_id, name: row.label || row.product_id,
               priceEuros: row.amount_cents / 100, tagline: row.tagline || '',
-              durationText: row.duration_text || '', benefits: Array.isArray(row.benefits) ? row.benefits : [] });
+              durationText: row.duration_text || '', benefits: Array.isArray(row.benefits) ? row.benefits : [],
+              annualMonthsFree: row.annual_months_free ?? 2, annualEnabled: row.annual_enabled !== false,
+              annualPriceEuros: (row.annual_amount_cents ?? row.amount_cents * 10) / 100 });
           }
         }
         cache = map;
