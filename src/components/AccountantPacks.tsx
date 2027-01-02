@@ -87,7 +87,7 @@ export const AccountantPacks: React.FC<{ currentUser: any }> = ({ currentUser })
       if (r.kind === 'expense') items.push({ type: 'Receipt', id: `rec:${r.id}`, title: r.title, date,
         amount: num(r.amount), detail: [r.data?.category, r.data?.supplier].filter(Boolean).join(' · ') });
       if (r.kind === 'job') items.push({ type: 'Job', id: `rec:${r.id}`, title: r.title, date,
-        amount: num(r.amount), detail: `Stage: ${r.status}` });
+        amount: num(r.amount), detail: r.status === 'ready_for_accountant' ? 'Ready for accountant queue' : `Stage: ${r.status}` });
       if (r.kind === 'timesheet') items.push({ type: 'Timesheet', id: `rec:${r.id}`, title: r.title, date,
         amount: num(r.amount) || num(r.data?.hours) * num(r.data?.rate),
         detail: `${num(r.data?.hours)}h${r.data?.job ? ` · ${r.data.job}` : ''}` });
@@ -101,7 +101,8 @@ export const AccountantPacks: React.FC<{ currentUser: any }> = ({ currentUser })
       for (const i of (p.data?.items || []) as PackItem[]) s.set(i.id, p.title);
     return s;
   }, [records]);
-  const chosen = candidates.filter((i) => selected[i.id] !== false);
+  const defaultOn = (i: PackItem) => i.type !== 'Job' || /Ready for accountant/.test(i.detail || '');
+  const chosen = candidates.filter((i) => selected[i.id] ?? defaultOn(i));
   const dupes = chosen.filter((i) => sentItemIds.has(i.id));
   const totals = {
     invoices: chosen.filter((i) => i.type === 'Invoice').reduce((a, i) => a + i.amount, 0),
@@ -125,9 +126,10 @@ export const AccountantPacks: React.FC<{ currentUser: any }> = ({ currentUser })
       // Jobs in a sent pack move to the final pipeline stage.
       if (markSent) for (const i of chosen.filter((x) => x.type === 'Job'))
         await toolsService.update(i.id.replace('rec:', ''), { status: 'sent_to_accountant' }).catch(() => undefined);
-      setMsg(markSent ? `Pack saved and marked sent to ${email}.` : 'Pack saved to history.');
+      setMsg(markSent
+        ? 'Pack saved and marked sent. Use Send in Pack history to email it — nothing is sent automatically.'
+        : 'Pack saved to history. Send it manually from Pack history when ready.');
       await load();
-      if (markSent) emailPack(pack);
     } catch (e: any) { setMsg(e.message || 'Could not save pack.'); }
     setBusy(false);
   };
@@ -156,7 +158,7 @@ export const AccountantPacks: React.FC<{ currentUser: any }> = ({ currentUser })
     <div className="space-y-4">
       <div className={card}>
         <h2 className="font-black flex items-center gap-2"><FolderArchive size={18} /> Build an accountant pack</h2>
-        <p className="text-sm c-muted">Group invoices, receipts, jobs and timesheets by period, save the pack, then email your accountant a read-only link.</p>
+        <p className="text-sm c-muted">Group invoices, receipts, jobs and timesheets by period, save the pack, then send it manually from Pack history — nothing is ever sent automatically or job-by-job.</p>
         <div className="c-chip-row" role="tablist" aria-label="Period">
           {(['month', 'quarter', 'year', 'custom'] as Period[]).map((p) => (
             <button key={p} type="button" role="tab" aria-selected={period === p} onClick={() => setPeriod(p)}
@@ -185,7 +187,7 @@ export const AccountantPacks: React.FC<{ currentUser: any }> = ({ currentUser })
           {candidates.map((i) => (
             <label key={i.id} className="flex items-center gap-2.5 rounded-xl border px-3 py-2 min-h-[44px] cursor-pointer"
               style={{ borderColor: 'var(--c-border)' }}>
-              <input type="checkbox" checked={selected[i.id] !== false}
+              <input type="checkbox" checked={selected[i.id] ?? defaultOn(i)}
                 onChange={(e) => setSelected((s) => ({ ...s, [i.id]: e.target.checked }))} />
               <span className="flex-1 min-w-0">
                 <span className="block text-sm font-semibold truncate">{i.title}</span>
@@ -202,7 +204,7 @@ export const AccountantPacks: React.FC<{ currentUser: any }> = ({ currentUser })
             value={email} onChange={(e) => saveEmail(e.target.value)} />
         </label>
         <div className="flex flex-wrap gap-2">
-          <button className={btn} disabled={busy} onClick={() => void createPack(true)}><Send size={15} /> Save &amp; send to accountant</button>
+          <button className={btn} disabled={busy} onClick={() => void createPack(true)}><Send size={15} /> Save pack &amp; mark ready to send</button>
           <button className={btn2} disabled={busy} onClick={() => void createPack(false)}>Save draft pack</button>
         </div>
         {msg && <p className="text-sm c-muted">{msg}</p>}

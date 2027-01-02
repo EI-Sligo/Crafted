@@ -80,7 +80,7 @@ export const JobTracker: React.FC<{ currentUser: any }> = ({ currentUser }) => {
 
   const overdueCount = jobs.filter((j) => isJobOverdue(j)).length;
   const activeValue = jobs
-    .filter((j) => !['paid', 'review_requested', 'sent_to_accountant'].includes(j.status))
+    .filter((j) => !['paid', 'review_requested', 'ready_for_accountant', 'sent_to_accountant'].includes(j.status))
     .reduce((a, j) => a + (Number(j.amount) || 0), 0);
 
   const setStage = async (job: ToolRecord, stage: string) => {
