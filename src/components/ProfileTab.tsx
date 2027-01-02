@@ -337,8 +337,9 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
   // Current plan(s) — names/prices/copy come live from /api/pricing
   // (admin Prices & offerings), the single source users see everywhere.
-  const PLAN_PRODUCT_IDS = ['bus_tier_2', 'apprentice_sponsor', 'bus_tier_3', 'master_contractor', 'provider_public', 'provider_private'] as const;
+  const PLAN_PRODUCT_IDS = ['homeowner_free', 'bus_tier_2', 'apprentice_sponsor', 'bus_tier_3', 'master_contractor', 'provider_public', 'provider_private'] as const;
   const PLAN_FALLBACK: Record<string, { name: string; price: number }> = {
+    homeowner_free: { name: 'Homeowner Free', price: 0 },
     bus_tier_2: { name: 'Employer Pro', price: 29.99 },
     apprentice_sponsor: { name: 'Supporter', price: 9.99 },
     bus_tier_3: { name: 'Manufacturer Showcase', price: 49.99 },
@@ -347,6 +348,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     provider_private: { name: PROVIDER_PLANS.provider_private.name, price: PROVIDER_PLANS.provider_private.priceEuros },
   };
   const isCurrentPlanId = (productId: string) =>
+    (productId === 'homeowner_free' && user.accountType === 'homeowner') ||
     (productId === 'bus_tier_2' && user.businessTier === 'employer_pro') ||
     (productId === 'bus_tier_3' && user.businessTier === 'manufacturer_showcase') ||
     (productId === 'apprentice_sponsor' && user.premiumTier === 'apprentice_sponsor') ||
@@ -357,7 +359,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const planMonthly = (productId: string) => priceEuros(pricing, productId, PLAN_FALLBACK[productId]?.price ?? 0);
   const currentPlanSummary = currentPlanIds.length
     ? currentPlanIds.map((id) => `${planName(id)} (${formatMoney(pack, planMonthly(id))}/mo)`).join(' · ')
-    : 'Free — no subscription';
+    : user.accountType === 'homeowner' ? `${planName('homeowner_free')} — no subscription required` : 'Free — no subscription';
   const openBillingPortal = async () => {
     try { const url = await stripeService.createPortalSession(); window.location.href = url; }
     catch (e: any) { alert(e?.message || 'Could not open billing portal.'); }
@@ -370,13 +372,111 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const menuCard = `rounded-2xl border overflow-hidden ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`;
   const menuRow = `w-full min-h-[56px] flex items-center gap-3 px-4 py-3 text-left cursor-pointer transition ${isDark ? 'hover:bg-slate-800/70' : 'hover:bg-slate-50'}`;
 
+
+  const subscriptionsPage = (
+        <div className="space-y-4">
+          {foundingBannerText(founding) && (
+            <div className="rounded-xl p-4 border border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-sm font-black">
+              {foundingBannerText(founding)}
+            </div>
+          )}
+          <div className={`rounded-2xl p-4 sm:p-5 border shadow-sm ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+            <div className="text-xs font-bold text-amber-500">Your current plan</div>
+            <div className={`text-xl font-black mt-1 break-words ${isDark ? 'text-white' : 'text-slate-900'}`}>{currentPlanSummary}</div>
+            <p className={`text-[11px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Prices include VAT where applicable. Monthly or annual (2 months free) — renews until cancelled.</p>
+            <div className="flex gap-2 flex-wrap mt-3">
+              <button type="button" onClick={() => openPage('billing')} className="bg-slate-700 hover:bg-slate-600 text-white font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer">Manage subscription</button>
+              <button type="button" onClick={() => openPage('billing')} className={`font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>Invoices &amp; receipts</button>
+            </div>
+            {profileViews && <p className="text-xs font-bold mt-3">Your profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
+          </div>
+          {user.accountType === 'homeowner' && (
+            <p className={`text-xs rounded-xl p-3 border ${isDark ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300' : 'bg-emerald-50 border-emerald-300 text-emerald-800'}`}>
+              Your <strong>{planName('homeowner_free')}</strong> plan covers finding and messaging tradespeople, job enquiries, received quotes/invoices and reviews. The plans below are optional — no upgrade is required.
+            </p>
+          )}
+          <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Billing period">
+            {(['month', 'year'] as const).map((iv) => (
+              <button key={iv} type="button" aria-pressed={billingInterval === iv} onClick={() => setBillingInterval(iv)}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-black border cursor-pointer ${billingInterval === iv ? 'bg-amber-500 text-slate-950 border-amber-500' : isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>
+                {iv === 'month' ? 'Monthly' : 'Annual — 2 months free'}
+              </button>
+            ))}
+            <span className="text-[11px] opacity-70">Annual = pay for 10 months. Credits still arrive monthly.</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {PLAN_PRODUCT_IDS.map((productId) => {
+              const offering = offerings.get(productId);
+              const current = isCurrentPlanId(productId);
+              const monthlyPrice = planMonthly(productId);
+              const annualAvailable = offering ? offering.annualEnabled : true;
+              const showAnnual = billingInterval === 'year' && annualAvailable;
+              const displayPrice = showAnnual ? (offering?.annualPriceEuros ?? monthlyPrice * 10) : monthlyPrice;
+              return (
+                <PlanCard key={productId} isDark={isDark}
+                  name={planName(productId)}
+                  tagline={offering?.tagline || ''}
+                  description={offering?.description || ''}
+                  benefits={offering?.benefits || []}
+                  priceText={formatMoney(pack, displayPrice)}
+                  priceSuffix={productId === 'homeowner_free' ? '· free forever' : `/ ${showAnnual ? 'year' : 'month'}${showAnnual ? ` (${offering?.annualMonthsFree ?? 2} months free)` : ''}`}
+                  current={current}
+                  actionLabel={current ? (productId === 'homeowner_free' ? '✓ Current plan — free, no upgrade required' : '✓ Current plan') : productId === 'homeowner_free' ? 'Free for homeowner accounts' : `Upgrade via Stripe (${formatMoney(pack, displayPrice)}/${showAnnual ? 'yr' : 'mo'})`}
+                  actionDisabled={current || productId === 'homeowner_free'}
+                  onAction={() => onTriggerStripeCheckout({ title: `${planName(productId)} Subscription (${showAnnual ? 'Annual' : 'Monthly'})`, priceEuros: displayPrice, type: 'subscription', productId, billingInterval: showAnnual ? 'year' : 'month' })}
+                />
+              );
+            })}
+          </div>
+        </div>
+  );
+  const billingPage = (
+        <div className="space-y-4">
+          <div className={`rounded-2xl p-4 sm:p-5 border shadow-sm ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+            <div className="text-xs font-bold text-amber-500 flex items-center gap-1.5"><CreditCard className="w-4 h-4" /> Subscription billing</div>
+            <div className={`text-lg font-black mt-1 break-words ${isDark ? 'text-white' : 'text-slate-900'}`}>{currentPlanSummary}</div>
+            <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Your invoices and receipts are below. To update your card or cancel, use the secure Stripe billing portal — cancelling stops future renewals and your plan stays active until the end of the period you have paid for. Prices include VAT where applicable.</p>
+            <div className="flex gap-2 flex-wrap mt-3">
+              <button type="button" onClick={openBillingPortal} className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer shadow-sm"><ExternalLink className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Open Stripe billing portal (external)</button>
+              <button type="button" onClick={() => openPage('subscriptions')} className={`font-bold px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>View plans</button>
+            </div>
+          </div>
+          <BillingHistory isDark={isDark} />
+        </div>
+  );
+
   if (user.accountType === 'homeowner') {
+    if (page === 'subscriptions' || page === 'billing') {
+      return (
+        <div className="pb-16 max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-4">
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => openPage('home')} aria-label="Back to profile"
+              className={`inline-flex items-center gap-1 min-h-[44px] px-3 py-2 rounded-xl text-xs font-black border cursor-pointer ${isDark ? 'bg-slate-900 border-slate-800 text-slate-200' : 'bg-white border-slate-200 text-slate-800 shadow-sm'}`}>
+              <ChevronLeft className="w-4 h-4" /> Profile
+            </button>
+            <h2 className={`text-base font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>{PAGE_TITLES[page]}</h2>
+          </div>
+          {page === 'subscriptions' ? subscriptionsPage : billingPage}
+        </div>
+      );
+    }
     return (
       <div className="pb-16 max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-4">
         <div className={`rounded-2xl p-4 sm:p-5 border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
           <h1 className={`text-lg font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>{user.name}</h1>
           <p className="text-xs c-muted">Homeowner · {formatLocation(pack, user.location)} · {user.email}</p>
           {onLogout && <button onClick={onLogout} className="c-btn-secondary px-3 py-2 min-h-[44px] text-sm mt-3">Sign out</button>}
+        </div>
+        {/* Current plan summary — Homeowner Free, no upgrade required */}
+        <div className={`rounded-2xl p-4 sm:p-5 border shadow-sm ${isDark ? 'bg-slate-900 border-amber-500/40' : 'bg-white border-amber-300'}`}>
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-amber-500 flex items-center gap-1.5"><Crown className="w-4 h-4" /> Your current plan</div>
+              <div className={`text-lg font-black mt-1 break-words ${isDark ? 'text-white' : 'text-slate-900'}`}>{planName('homeowner_free')} — {formatMoney(pack, 0)}</div>
+              {offerings.get('homeowner_free')?.tagline && <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{offerings.get('homeowner_free')!.tagline}</p>}
+            </div>
+            <button type="button" onClick={() => openPage('subscriptions')} className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer shadow-sm shrink-0">View plans</button>
+          </div>
         </div>
         <HomeownerHome currentUser={user}
           onFind={() => onNavigateFind?.()}
@@ -1074,75 +1174,9 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
       )}
 
 
-      {/* PAGE: SUBSCRIPTIONS — plan copy is live from admin pricing */}
-      {page === 'subscriptions' && (
-        <div className="space-y-4">
-          {foundingBannerText(founding) && (
-            <div className="rounded-xl p-4 border border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-sm font-black">
-              {foundingBannerText(founding)}
-            </div>
-          )}
-          <div className={`rounded-2xl p-4 sm:p-5 border shadow-sm ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-            <div className="text-xs font-bold text-amber-500">Your current plan</div>
-            <div className={`text-xl font-black mt-1 break-words ${isDark ? 'text-white' : 'text-slate-900'}`}>{currentPlanSummary}</div>
-            <p className={`text-[11px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Prices include VAT where applicable. Monthly or annual (2 months free) — renews until cancelled.</p>
-            <div className="flex gap-2 flex-wrap mt-3">
-              <button type="button" onClick={() => openPage('billing')} className="bg-slate-700 hover:bg-slate-600 text-white font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer">Manage subscription</button>
-              <button type="button" onClick={() => openPage('billing')} className={`font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>Invoices &amp; receipts</button>
-            </div>
-            {profileViews && <p className="text-xs font-bold mt-3">Your profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
-          </div>
-          <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Billing period">
-            {(['month', 'year'] as const).map((iv) => (
-              <button key={iv} type="button" aria-pressed={billingInterval === iv} onClick={() => setBillingInterval(iv)}
-                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-black border cursor-pointer ${billingInterval === iv ? 'bg-amber-500 text-slate-950 border-amber-500' : isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>
-                {iv === 'month' ? 'Monthly' : 'Annual — 2 months free'}
-              </button>
-            ))}
-            <span className="text-[11px] opacity-70">Annual = pay for 10 months. Credits still arrive monthly.</span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {PLAN_PRODUCT_IDS.map((productId) => {
-              const offering = offerings.get(productId);
-              const current = isCurrentPlanId(productId);
-              const monthlyPrice = planMonthly(productId);
-              const annualAvailable = offering ? offering.annualEnabled : true;
-              const showAnnual = billingInterval === 'year' && annualAvailable;
-              const displayPrice = showAnnual ? (offering?.annualPriceEuros ?? monthlyPrice * 10) : monthlyPrice;
-              return (
-                <PlanCard key={productId} isDark={isDark}
-                  name={planName(productId)}
-                  tagline={offering?.tagline || ''}
-                  description={offering?.description || ''}
-                  benefits={offering?.benefits || []}
-                  priceText={formatMoney(pack, displayPrice)}
-                  priceSuffix={`/ ${showAnnual ? 'year' : 'month'}${showAnnual ? ` (${offering?.annualMonthsFree ?? 2} months free)` : ''}`}
-                  current={current}
-                  actionLabel={current ? '✓ Current plan' : `Upgrade via Stripe (${formatMoney(pack, displayPrice)}/${showAnnual ? 'yr' : 'mo'})`}
-                  actionDisabled={current}
-                  onAction={() => onTriggerStripeCheckout({ title: `${planName(productId)} Subscription (${showAnnual ? 'Annual' : 'Monthly'})`, priceEuros: displayPrice, type: 'subscription', productId, billingInterval: showAnnual ? 'year' : 'month' })}
-                />
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {page === 'subscriptions' && subscriptionsPage}
 
-      {/* PAGE: BILLING */}
-      {page === 'billing' && (
-        <div className="space-y-4">
-          <div className={`rounded-2xl p-4 sm:p-5 border shadow-sm ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
-            <div className="text-xs font-bold text-amber-500 flex items-center gap-1.5"><CreditCard className="w-4 h-4" /> Subscription billing</div>
-            <div className={`text-lg font-black mt-1 break-words ${isDark ? 'text-white' : 'text-slate-900'}`}>{currentPlanSummary}</div>
-            <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Your invoices and receipts are below. To update your card or cancel, use the secure Stripe billing portal — cancelling stops future renewals and your plan stays active until the end of the period you have paid for. Prices include VAT where applicable.</p>
-            <div className="flex gap-2 flex-wrap mt-3">
-              <button type="button" onClick={openBillingPortal} className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer shadow-sm"><ExternalLink className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Open Stripe billing portal (external)</button>
-              <button type="button" onClick={() => openPage('subscriptions')} className={`font-bold px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>View plans</button>
-            </div>
-          </div>
-          <BillingHistory isDark={isDark} />
-        </div>
-      )}
+      {page === 'billing' && billingPage}
 
       {/* PAGE: REPUTATION */}
       {page === 'reputation' && (

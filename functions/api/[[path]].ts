@@ -1261,6 +1261,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       const productId = typeof body.productId === 'string' ? body.productId : '';
       const product = PRICE_CATALOGUE[productId];
       if (!product) return json({ error: 'Unknown productId' }, 400);
+      if (productId === 'homeowner_free') return json({ error: 'Homeowner Free is free — no checkout or upgrade is required.', code: 'free_plan' }, 400);
       if (productId === 'provider_public') {
         const me = await sbRows(env, `profiles?id=eq.${user.id}&select=provider_status`);
         if (me?.[0]?.provider_status !== 'verified') return json({ error: 'Reduced provider rate is locked until admin verification is approved. Submit verification first — no payment is taken before approval.', code: 'provider_verification_required' }, 403);
