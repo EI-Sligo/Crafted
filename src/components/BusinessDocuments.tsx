@@ -1,6 +1,9 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase,isSupabaseConfigured} from '../services/supabaseClient';
 import {computeTotals,normalizeLines,DOC_LABEL,effectiveStatus,IE_VAT_RATES,type DocType,type DocLine} from '../utils/businessDocuments';
+import {lineFromPriceItem,searchPriceItems,type PriceItem} from '../utils/priceBook';
+import {toolsService} from '../services/toolsService';
+import {recordToPriceItem} from './PriceBook';
 
 type Doc=any;
 const eur=(n:number)=>'€'+(Number(n)||0).toFixed(2);
@@ -66,9 +69,10 @@ export const PublicDocumentPage:React.FC<{token:string}>=({token})=>{
 export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({currentUser,isDark})=>{
  const [docs,setDocs]=useState<Doc[]>([]);const [edit,setEdit]=useState<Doc|null>(null);const [view,setView]=useState<Doc|null>(null);
  const [q,setQ]=useState('');const [filter,setFilter]=useState('all');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
+ const [priceItems,setPriceItems]=useState<(PriceItem&{id:string})[]>([]);const [pbQ,setPbQ]=useState('');const [pbId,setPbId]=useState('');const [pbQty,setPbQty]=useState('1');const [saveToBook,setSaveToBook]=useState(false);
  const load=async()=>{if(!isSupabaseConfigured())return;const {data,error}=await supabase.from('business_documents').select('*').order('created_at',{ascending:false});
   if(error)setMsg(error.message);else setDocs(data||[]);};
- useEffect(()=>{void load();},[]);
+ useEffect(()=>{void load();toolsService.list('price_item').then(r=>setPriceItems(r.map(recordToPriceItem))).catch(()=>{});},[]);
  const filtered=useMemo(()=>docs.filter(d=>(filter==='all'||d.doc_type===filter||effectiveStatus(d)===filter)&&
   (`${d.doc_number} ${d.client_name} ${d.business_name}`.toLowerCase().includes(q.toLowerCase()))),[docs,q,filter]);
  const startNew=(type:DocType)=>setEdit({doc_type:type,status:'draft',issue_date:new Date().toISOString().slice(0,10),
@@ -82,7 +86,12 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
   if(!payload.id)delete payload.id; if(!payload.doc_number)delete payload.doc_number; if(!payload.share_token)delete payload.share_token;
   const res=payload.id?await supabase.from('business_documents').update(payload).eq('id',payload.id).select().single()
                       :await supabase.from('business_documents').insert(payload).select().single();
-  setBusy(false);if(res.error){setMsg(res.error.message);return;}setEdit(null);setMsg(`Saved ${res.data.doc_number}`);await load();};
+  setBusy(false);if(res.error){setMsg(res.error.message);return;}
+  if(saveToBook){const known=new Set(priceItems.map(i=>i.name.toLowerCase()));
+   for(const l of normalizeLines(edit.line_items)){if(l.description.trim()&&!known.has(l.description.trim().toLowerCase())){
+    try{await toolsService.create('price_item',l.description.trim(),{category:'Services',unit:l.unit,price:l.unitPrice,vatRate:l.vatRate,costPrice:null},{amount:l.unitPrice});}catch{}}}
+   toolsService.list('price_item').then(r=>setPriceItems(r.map(recordToPriceItem))).catch(()=>{});}
+  setEdit(null);setMsg(`Saved ${res.data.doc_number}`);await load();};
  const setStatus=async(d:Doc,status:string)=>{const {error}=await supabase.from('business_documents').update({status}).eq('id',d.id);
   if(error)setMsg(error.message);else{setMsg(`${d.doc_number} marked ${status}`);await load();}};
  const share=async(d:Doc)=>{let doc=d;
@@ -172,7 +181,25 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
       {IE_VAT_RATES.map(r=><option key={r} value={r}>{r}%</option>)}</select></div>
      <button className={`${btn} bg-red-900 text-white`} onClick={()=>setEdit({...edit,line_items:lines.filter((_,j)=>j!==i)})}>Remove</button>
     </div>)}
-    <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setEdit({...edit,line_items:[...lines,emptyLine()]})}>+ Add line</button>
+    <div className="rounded-xl border border-amber-500/40 bg-slate-900 p-3 space-y-2">
+     <b className="text-white text-sm">Add from Price Book (My Prices &amp; Services)</b>
+     {priceItems.length===0?<p className="text-xs text-slate-400">No saved prices yet — set them up in Business Tools → My Prices &amp; Services, or tick below to save a manual line.</p>
+     :<div className="grid sm:grid-cols-4 gap-2">
+      <div className="sm:col-span-2"><label className={lbl}>Search / select item</label>
+       <input className={inp} placeholder="Search e.g. plasterboard, cable, socket…" value={pbQ} onChange={e=>setPbQ(e.target.value)}/>
+       <select className={inp} value={pbId} onChange={e=>setPbId(e.target.value)}>
+        <option value="">Select item…</option>
+        {searchPriceItems(priceItems,pbQ).map(i=><option key={i.id} value={i.id}>{i.name} — €{i.price}/{i.unit==='m2'?'m²':i.unit} ex VAT</option>)}
+       </select></div>
+      <div><label className={lbl}>Qty ({priceItems.find(i=>i.id===pbId)?.unit==='m2'?'m²':priceItems.find(i=>i.id===pbId)?.unit||'units'})</label>
+       <input type="number" step="any" className={inp} value={pbQty} onChange={e=>setPbQty(e.target.value)}/></div>
+      <button className={`${btn} bg-amber-500 text-slate-950 self-end`} onClick={()=>{const it=priceItems.find(i=>i.id===pbId);
+       if(!it){setMsg('Pick a Price Book item first.');return;}
+       setEdit({...edit,line_items:[...lines.filter(l=>l.description.trim()),lineFromPriceItem(it,Number(pbQty)||0)]});}}>+ Add item</button>
+     </div>}
+    </div>
+    <button className={`${btn} bg-slate-700 text-white`} onClick={()=>setEdit({...edit,line_items:[...lines,emptyLine()]})}>+ Add one-off line manually</button>
+    <label className="flex gap-2 items-center text-sm text-white"><input type="checkbox" checked={saveToBook} onChange={e=>setSaveToBook(e.target.checked)}/> Save manual lines to my Price Book for next time</label>
     <label className="flex gap-2 items-center text-sm text-white"><input type="checkbox" checked={!!edit.reverse_charge}
      onChange={e=>setEdit({...edit,reverse_charge:e.target.checked})}/> VAT reverse charge (construction subcontractor — recipient accounts for VAT)</label>
     <div className="grid sm:grid-cols-2 gap-3">

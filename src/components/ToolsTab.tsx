@@ -3,8 +3,9 @@ import { toolsService, ToolRecord, ToolKind } from '../services/toolsService';
 import { BusinessDocuments } from './BusinessDocuments';
 import { BillingHistory } from './BillingHistory';
 import { useTheme } from '../context/ThemeContext';
-import { Calculator, Layers, ArrowLeftRight, Wrench, ClipboardList, Users, Clock, Car, Receipt, BadgeCheck, Package, BellRing, Star, HardHat, FileText, CreditCard, Search, ChevronRight, ChevronLeft } from 'lucide-react';
-import { priceJob, estimateMaterial, convertLength, CONVERSIONS, ohmsLaw, voltageDrop, kwToAmps, ampsToKw, toCsv, FREE_RECORD_LIMIT } from '../utils/tradesTools';
+import { Calculator, BookOpen, Wrench, ClipboardList, Users, Clock, Car, Receipt, BadgeCheck, Package, BellRing, Star, HardHat, FileText, CreditCard, Search, ChevronRight, ChevronLeft } from 'lucide-react';
+import { priceJob, estimateMaterial, toCsv, FREE_RECORD_LIMIT } from '../utils/tradesTools';
+import { PriceBook } from './PriceBook';
 
 const input = 'w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2.5 text-sm text-slate-100 min-h-[44px]';
 const label = 'block text-xs font-bold text-slate-400 mb-1';
@@ -24,7 +25,7 @@ function T({ l, v, set, ph = '' }: any) {
 
 const SECTIONS = [
   ['documents', 'Quotes, Invoices & POs'], ['billing', 'Billing history'],
-  ['calc', 'Money & Pricing'], ['materials', 'Materials estimator'], ['convert', 'Converters'],
+  ['calc', 'Money & Pricing'], ['pricebook', 'My Prices & Services'],
   ['timesheet', 'Timesheets'], ['mileage', 'Mileage'], ['expense', 'Expenses'],
   ['tool', 'Tool register'], ['snag', 'Snag lists'], ['cert', 'Certs & tickets'],
   ['rams', 'RAMS'], ['stock', 'Van stock'],
@@ -32,15 +33,14 @@ const SECTIONS = [
 ] as const;
 
 const SECTION_ICONS: Record<string, any> = {
-  documents: FileText, billing: CreditCard, calc: Calculator, materials: Layers,
-  convert: ArrowLeftRight, timesheet: Clock, mileage: Car, expense: Receipt,
+  documents: FileText, billing: CreditCard, calc: Calculator, pricebook: BookOpen, timesheet: Clock, mileage: Car, expense: Receipt,
   tool: Wrench, snag: ClipboardList, cert: BadgeCheck, rams: HardHat,
   stock: Package, customer: Users, reminder: BellRing, review_request: Star,
 };
 
 const GROUPS: [string, string[]][] = [
   ['Documents', ['documents', 'billing']],
-  ['Money', ['calc', 'materials', 'convert', 'timesheet', 'mileage', 'expense']],
+  ['Money', ['calc', 'pricebook', 'timesheet', 'mileage', 'expense']],
   ['Site', ['tool', 'snag', 'cert', 'rams', 'stock']],
   ['Business', ['customer', 'reminder', 'review_request']],
 ];
@@ -67,8 +67,7 @@ const TITLES: Record<string, string> = {
 
 const PURPOSE: Record<string, string> = {
   calc: 'Price a job properly, then turn it into a quotation in one tap.',
-  materials: 'Work out quantities, then add them as lines on a quotation.',
-  convert: 'Quick site conversions and electrical estimates.',
+  pricebook: 'Your saved prices per m, m², each, hour or job — pick them straight into quotes.',
   tool: 'Register serials/photos so a stolen alert (or a sale listing) is one tap.',
   snag: 'List snags, share a link, client signs off — you get notified.',
   customer: 'Your client list — start quotes, reviews and reminders from a customer.',
@@ -346,9 +345,10 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
         </div>
       )}
 
-      {section === 'materials' && (
+      {section === 'pricebook' && <PriceBook />}
+      {section === 'calc' && (
         <div className={card}>
-          <h2 className="font-black">Materials estimator</h2>
+          <h2 className="font-black">Quantity estimator (for Price Book items)</h2><p className="text-sm text-slate-400">Work out how many m / m² / sheets you need, then use that quantity with your saved Price Book price in a quote.</p>
           <Field l="Material">
             <select className={input} value={matKind} onChange={(e) => setMatKind(e.target.value)}>
               <option value="cable">Cable (route length m)</option>
@@ -385,38 +385,6 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
               openSection('documents');
             } catch (e: any) { setMsg(e.message || 'Could not create quotation.'); }
           }}>➡ Add to a quotation</button>
-        </div>
-      )}
-
-      {section === 'convert' && (
-        <div className="space-y-4">
-          <div className={card}>
-            <h2 className="font-black">Length converter</h2>
-            <div className="grid grid-cols-3 gap-2">
-              <N l="Value" v={convV} set={setConvV} />
-              <Field l="From"><select className={input} value={convFrom} onChange={(e) => setConvFrom(e.target.value)}>
-                {Object.entries(CONVERSIONS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></Field>
-              <Field l="To"><select className={input} value={convTo} onChange={(e) => setConvTo(e.target.value)}>
-                {Object.entries(CONVERSIONS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></Field>
-            </div>
-            <p className="font-black text-amber-400">= {convertLength(num(convV), convFrom, convTo)} {convTo}</p>
-          </div>
-          <div className={card}>
-            <h2 className="font-black">Ohm's law (fill any two)</h2>
-            <div className="grid grid-cols-3 gap-2">
-              <N l="Volts" v={ov} set={setOv} /><N l="Amps" v={oi} set={setOi} /><N l="Ohms" v={or} set={setOr} />
-            </div>
-            <p className="text-sm">{ohm.volts}V · {ohm.amps}A · {ohm.ohms}Ω · {ohm.watts}W <span className="text-slate-400">(estimate)</span></p>
-            <N l="kW (single phase 230V)" v={kw} set={setKw} />
-            <p className="text-sm">{kw}kW ≈ {kwToAmps(num(kw))}A · {kwToAmps(num(kw))}A ≈ {ampsToKw(kwToAmps(num(kw)))}kW</p>
-          </div>
-          <div className={card}>
-            <h2 className="font-black">Voltage drop estimate</h2>
-            <div className="grid grid-cols-3 gap-2">
-              <N l="mV/A/m" v={vdMv} set={setVdMv} /><N l="Amps" v={vdA} set={setVdA} /><N l="Length m" v={vdL} set={setVdL} />
-            </div>
-            <p className="text-sm">Drop ≈ <b>{vd.dropVolts}V ({vd.dropPct}%)</b> of 230V. Estimate only — check cable tables / regs for design.</p>
-          </div>
         </div>
       )}
 
