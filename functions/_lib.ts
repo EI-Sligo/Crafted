@@ -2,6 +2,8 @@
 export interface CatalogueProduct { name: string; amountCents: number; mode: 'payment'|'subscription'; type: 'boost'|'subscription'|'job'|'stolen'; premiumTier?: string; businessTier?: string; providerPlan?: string; boostTier?: string; boostDays?: number; }
 // Server-side price catalogue: client sends only productId.
 export const PRICE_CATALOGUE: Record<string, CatalogueProduct> = {
+  // Display-only free plan: shown in plans/admin, never sent to checkout.
+  homeowner_free: { name: 'Homeowner Free', amountCents: 0, mode: 'subscription', type: 'subscription' },
   stolen_tier_1: { name: 'Stolen Gear — Local Radar (50km) — Free', amountCents: 0, mode: 'payment', type: 'stolen' },
   stolen_tier_2: { name: 'Stolen Gear — Regional Alert (150km)', amountCents: 499, mode: 'payment', type: 'stolen' },
   stolen_tier_3: { name: 'Stolen Gear — National Red Alert', amountCents: 999, mode: 'payment', type: 'stolen' },
@@ -30,6 +32,7 @@ export function annualAmountCents(monthlyCents: number, monthsFree = 2): number 
  *  admin edits in Prices & offerings override it live. Benefit lines are
  *  the tracked benefit-package descriptions, verbatim. */
 export const OFFERING_DEFAULTS: Record<string, { label: string; tagline: string; description: string; duration_text: string; benefits: string[] }> = {
+ "homeowner_free": {"label": "Homeowner Free", "tagline": "Everything a homeowner needs — free, no upgrade required.", "description": "For homeowners and customers. Find tradespeople, message them, send job enquiries, receive quotes and invoices, and leave reviews — all free, with no subscription required.", "duration_text": "Free", "benefits": ["Find tradespeople by trade, town, distance and rating.", "Message tradespeople directly in the app.", "Send job enquiries for work you need done.", "Receive and view quotes and invoices sent to you.", "Leave reviews for tradespeople you have hired.", "Save tradespeople you want to come back to."]},
  "apprentice_sponsor": {"label": "Supporter", "tagline": "Boosts, search priority and profile views.", "description": "For tradespeople and supporters who want their profile to be seen, with a monthly classified boost, featured placement in people search and a profile view count — all tracked automatically.", "duration_text": "Per month", "benefits": ["One free classified boost is included every month.", "Your profile is featured with a badge and top placement in people search for 30 days.", "See how many times your profile has been viewed."]},
  "master_contractor": {"label": "Master Contractor", "tagline": "For established contractors who want to stand out.", "description": "For established contractors who want to stand out in people search and Classifieds, with monthly boosts and credits granted automatically.", "duration_text": "Per month", "benefits": ["Two free classified boosts are included every month.", "Your profile is featured with a badge and top placement in people search for 30 days.", "Add up to 10 photos to each classified listing (free accounts can add 3).", "See how many times your profile has been viewed.", "One free regional (150km) stolen-gear alert is included every month."]},
  "bus_tier_2": {"label": "Employer Pro", "tagline": "For employers hiring tradespeople and apprentices.", "description": "For employers hiring tradespeople and apprentices, with monthly job-listing credits, featured placement in people search and a profile view count.", "duration_text": "Per month", "benefits": ["Four free Basic job postings are included every month.", "One free Priority job listing is included every month.", "Your profile is featured with a badge and top placement in people search for 30 days.", "Add up to 10 photos to each classified listing (free accounts can add 3).", "See how many times your profile has been viewed.", "One free regional (150km) stolen-gear alert is included every month."]},
@@ -54,7 +57,7 @@ export function cataloguePricingRows(): PricingRow[] {
     interval: p.mode === 'subscription' ? 'month' : 'one_time',
     active: true, vat_inclusive: true, updated_at: null,
     tagline: OFFERING_DEFAULTS[product_id]?.tagline || '', description: OFFERING_DEFAULTS[product_id]?.description || '', duration_text: OFFERING_DEFAULTS[product_id]?.duration_text || '',
-    benefits: OFFERING_DEFAULTS[product_id]?.benefits || [], annual_months_free: 2, annual_enabled: p.mode === 'subscription',
+    benefits: OFFERING_DEFAULTS[product_id]?.benefits || [], annual_months_free: product_id === 'homeowner_free' ? 0 : 2, annual_enabled: p.mode === 'subscription' && product_id !== 'homeowner_free',
   }));
 }
 export function validatePricingInput(body: any): { ok: true; product_id: string; label: string; amount_cents: number; active: boolean; tagline: string; description: string; duration_text: string; benefits: string[]; annual_months_free: number; annual_enabled: boolean } | { ok: false; error: string } {
@@ -63,7 +66,8 @@ export function validatePricingInput(body: any): { ok: true; product_id: string;
   const label = typeof body?.label === 'string' ? body.label.trim() : '';
   if (label.length < 1 || label.length > 120) return { ok: false, error: 'label must be 1-120 characters' };
   const amount_cents = body?.amount_cents;
-  if (!Number.isInteger(amount_cents) || amount_cents < 50 || amount_cents > 1_000_000) return { ok: false, error: 'amount_cents must be an integer between 50 and 1000000' };
+  const minCents = product_id === 'homeowner_free' ? 0 : 50;
+  if (!Number.isInteger(amount_cents) || amount_cents < minCents || amount_cents > 1_000_000) return { ok: false, error: `amount_cents must be an integer between ${minCents} and 1000000` };
   const active = body?.active === undefined ? true : body.active;
   if (typeof active !== 'boolean') return { ok: false, error: 'active must be a boolean' };
   const tagline = typeof body?.tagline === 'string' ? body.tagline.trim().slice(0, 200) : '';

@@ -240,7 +240,7 @@ const SignupsChart: React.FC<{ data: { date: string; count: number }[] }> = ({ d
 };
 
 const priceCategory = (id: string): string =>
-  id.startsWith('job_') ? 'Jobs' : id.startsWith('class_') ? 'Classifieds' : id.startsWith('ad_') ? 'Ads' : ['bus_tier_2','bus_tier_3','apprentice_sponsor','master_contractor','provider_public','provider_private'].includes(id) ? 'Subscriptions' : 'Other';
+  id.startsWith('job_') ? 'Jobs' : id.startsWith('class_') ? 'Classifieds' : id.startsWith('ad_') ? 'Ads' : ['homeowner_free','bus_tier_2','bus_tier_3','apprentice_sponsor','master_contractor','provider_public','provider_private'].includes(id) ? 'Subscriptions' : 'Other';
 
 export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthenticated }) => {
   const { isDark } = useTheme();
@@ -976,7 +976,8 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     priceText={`€${(Number(r.amountEuros) || 0).toFixed(2)}`}
                     priceSuffix={`/ month${r.annual_enabled !== false ? ` · €${((Number(r.amountEuros) || 0) * (12 - (r.annual_months_free ?? 2))).toFixed(2)}/year (${r.annual_months_free ?? 2} months free)` : ''}`}
                     inactive={!r.active}
-                    actionLabel={`Upgrade via Stripe (€${(Number(r.amountEuros) || 0).toFixed(2)}/mo)`}
+                    current={r.product_id === 'homeowner_free'}
+                    actionLabel={r.product_id === 'homeowner_free' ? '✓ Current plan — free, no upgrade required' : `Upgrade via Stripe (€${(Number(r.amountEuros) || 0).toFixed(2)}/mo)`}
                     actionDisabled
                   />))}
               </div></div>
