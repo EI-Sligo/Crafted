@@ -150,8 +150,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const [newGroupDesc, setNewGroupDesc] = useState('');
 
   // Business Profile states
-  const [accountType, setAccountType] = useState<'personal' | 'business' | 'training_provider'>(user.accountType || 'personal');
-  const [businessCategory, setBusinessCategory] = useState<'contractor_employer' | 'tool_manufacturer' | 'material_supplier'>(user.businessCategory || 'contractor_employer');
+  const [accountType, setAccountType] = useState<'personal' | 'business' | 'training_provider' | 'supplier'>(user.accountType || 'personal');
+  const [businessCategory, setBusinessCategory] = useState<NonNullable<UserProfile['businessCategory']>>(user.businessCategory || 'contractor_employer');
   const [businessTier, setBusinessTier] = useState<'standard' | 'employer_pro' | 'manufacturer_showcase'>(user.businessTier || 'standard');
   const [trainingProviderCategory, setTrainingProviderCategory] = useState<'government_nonprofit' | 'etb' | 'technological_university' | 'private_provider'>(user.trainingProviderCategory || 'etb');
 
@@ -160,7 +160,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const isApprentice = tradeStatus === 'apprentice';
 
   const handleSaveAccountType = () => {
-    const nextStatus = accountType === 'business' || accountType === 'training_provider'
+    const nextStatus = accountType === 'business' || accountType === 'training_provider' || accountType === 'supplier'
       ? 'employer_business'
       : tradeStatus === 'employer_business'
         ? 'experienced_tradesperson'
@@ -169,7 +169,10 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     const updated = applyTradeStatus({
       ...user,
       accountType,
-      businessCategory: accountType === 'business' ? businessCategory : undefined,
+      businessCategory: accountType === 'business' || accountType==='supplier' ? businessCategory : undefined,
+      supplierType: accountType==='supplier' ? (['supplier','manufacturer','wholesaler'].includes(businessCategory) ? businessCategory as any : 'supplier') : undefined,
+      supplierStatus: accountType==='supplier' ? (user.supplierStatus==='verified'?'verified':'pending_verification') : 'none',
+      companyName: accountType==='supplier' ? (user.companyName || user.name) : user.companyName,
       businessTier: accountType === 'business' ? businessTier : 'standard',
       trainingProviderCategory: isProvider ? trainingProviderCategory : undefined,
       // Self-declared state/ETB/TU providers are pending verification
@@ -180,7 +183,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     }, nextStatus);
     setUser(updated);
     storageService.updateCurrentUser(updated);
-    void supabaseService.upsertProfile(updated).catch(() => {});
+    void (async()=>{ await supabaseService.upsertProfile(updated).catch(()=>{}); if(accountType==='supplier'){ const {getFreshAccessToken}=await import('../services/sessionToken'); const tok=await getFreshAccessToken().catch(()=>null); if(tok) await fetch('/api/supplier/claim',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${tok}`},body:'{}'}).catch(()=>{}); } })();
     if (isProvider) {
       const planId = providerPlanForCategory(trainingProviderCategory);
       const plan = PROVIDER_PLANS[planId];
@@ -1207,23 +1210,23 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setAccountType('training_provider')}
+                  onClick={() => setAccountType('supplier')}
                   className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col space-y-1 ${
-                    accountType === 'training_provider'
+                    accountType === 'supplier'
                       ? 'border-amber-500 bg-amber-500/10 text-amber-500 ring-1 ring-amber-500/40'
                       : isDark
                       ? 'border-slate-700 bg-slate-800/60 text-slate-300'
                       : 'border-slate-300 bg-slate-50 text-slate-700'
                   }`}
                 >
-                  <span className="font-bold text-xs">Training Provider</span>
+                  <span className="font-bold text-xs">Supplier / Wholesaler</span><span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Free profile + 1 free ad credit</span></button><button type="button" onClick={() => setAccountType('training_provider')} className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col space-y-1 ${accountType === 'training_provider' ? 'border-amber-500 bg-amber-500/10 text-amber-500 ring-1 ring-amber-500/40' : isDark ? 'border-slate-700 bg-slate-800/60 text-slate-300' : 'border-slate-300 bg-slate-50 text-slate-700'}`}><span className="font-bold text-xs">Training Provider</span>
                   <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                     {(credentialById(pack, 'apprenticeship_authority')?.shortLabel ?? '')}, college, university, or private provider
                   </span>
                 </button>
               </div>
 
-              {accountType === 'business' && (
+              {(accountType === 'business' || accountType === 'supplier') && (
                 <div className="space-y-3 pt-2 border-t border-slate-700/40 animate-fadeIn">
                   <div>
                     <label className="block text-xs font-semibold mb-1">Business Category</label>
@@ -1236,7 +1239,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                     >
                       <option value="contractor_employer">Contractor & Employer (Hiring site crews)</option>
                       <option value="tool_manufacturer">Tool Manufacturer (Power tools, hand tools & gear)</option>
-                      <option value="material_supplier">Material Supplier (Building supplies, cables & fittings)</option>
+                      <option value="material_supplier">Material Supplier (Building supplies, cables & fittings)</option><option value="wholesaler">Wholesaler (e.g. electrical wholesaler)</option><option value="supplier">Supplier / merchant</option><option value="manufacturer">Manufacturer / brand</option>
                     </select>
                   </div>
 
@@ -1373,6 +1376,13 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             </div>
 
             {profileViews && <p className="text-xs font-bold mb-2">👁 Your profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
+            {/* Supplier section */}
+            <div className={`rounded-xl p-4 border mb-3 ${isDark ? 'bg-amber-500/10 border-amber-500/40' : 'bg-amber-50 border-amber-300'}`}>
+              <div className="text-sm font-black">🏭 Suppliers, manufacturers & wholesalers</div>
+              <p className="text-xs mt-1">Free supplier profile to start, with <strong>1 free Standard feed ad credit</strong> on signup. List classifieds, run feed ads, appear in the Suppliers directory, and get a verified badge after admin approval. Upgrade to <strong>Manufacturer Showcase {formatMoney(pack, priceEuros(pricing, 'bus_tier_3', 49.99))}/mo</strong> for monthly ad credits and search priority — founding discount applies automatically at checkout while places last.</p>
+              {user.supplierType ? <p className="text-xs font-bold mt-2">Your account: {user.companyName || user.name} · {user.supplierType} · {user.supplierStatus === 'verified' ? '✓ verified supplier' : 'verification pending'}</p>
+              : <p className="text-xs mt-2">Not a supplier yet? Register a supplier account, or ask admin to convert this account (Admin → Users → Supplier type).</p>}
+            </div>
             {/* Subscription plans — prices/productIds mirror the server
                 catalogue in functions/_lib.ts exactly. */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

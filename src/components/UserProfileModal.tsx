@@ -25,6 +25,7 @@ import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatu
 import { tradeStatusOf } from '../utils/tradeStatus';
 import { CvPortfolioSection } from './CvPortfolioSection';
 import { contactPreferencesOf } from '../utils/cv';
+import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 
 const TRADE_SKILL_SUGGESTIONS: Record<string, string[]> = {
   Electrician: [
@@ -100,6 +101,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   const [showAddSkillInput, setShowAddSkillInput] = useState(false);
   const [newSkillText, setNewSkillText] = useState('');
   const [endorseFeedback, setEndorseFeedback] = useState<string | null>(null);
+  const [supplierContent, setSupplierContent] = useState<{ads:any[];listings:any[];courses:any[]}>({ads:[],listings:[],courses:[]});
+  useEffect(()=>{ if(!isOpen||!user?.supplierType||!isSupabaseConfigured()) return; (async()=>{ const [a,l,c]=await Promise.all([supabase.from('posts').select('id,content,created_at').eq('user_id',user.id).eq('status','active').order('created_at',{ascending:false}).limit(5),supabase.from('marketplace_items').select('id,title,price_euros').eq('seller_id',user.id).eq('status','active').limit(5),supabase.from('courses').select('id,title').eq('provider_id',user.id).limit(5)]); setSupplierContent({ads:a.data||[],listings:l.data||[],courses:c.data||[]}); })().catch(()=>{}); },[isOpen,user?.id]);
 
   useEffect(() => {
     if (user) {
@@ -282,6 +285,24 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             </p>
           )}
 
+          {profileUser.supplierType && (
+            <div className={`border rounded-2xl p-4 space-y-2 text-xs ${isDark?'border-amber-500/40 bg-amber-500/10':'border-amber-300 bg-amber-50'}`}>
+              <div className="font-black text-sm">{profileUser.companyName || profileUser.name} {profileUser.supplierStatus==='verified' && <span className="bg-emerald-500 text-white text-[10px] px-2 py-0.5 rounded-full">✓ VERIFIED SUPPLIER</span>}{profileUser.supplierStatus==='pending_verification' && <span className="text-amber-500 text-[10px]">verification pending</span>}</div>
+              <div className="capitalize font-bold">{profileUser.supplierType} · {formatLocation(pack, profileUser.location)}</div>
+              {(profileUser.supplierCategories?.length ?? 0)>0 && <p><strong>Categories:</strong> {profileUser.supplierCategories!.join(', ')}</p>}
+              {(profileUser.brands?.length ?? 0)>0 && <p><strong>Brands:</strong> {profileUser.brands!.join(', ')}</p>}
+              {(profileUser.branches?.length ?? 0)>0 && <p><strong>Branches:</strong> {profileUser.branches!.map(b=>[b.town,b.county,b.address].filter(Boolean).join(', ')).join(' · ')}</p>}
+              {profileUser.openingHours && <p><strong>Opening hours:</strong> {profileUser.openingHours}</p>}
+              <div className="flex flex-wrap gap-2 pt-1">
+                {profileUser.website && <a href={profileUser.website.startsWith('http')?profileUser.website:`https://${profileUser.website}`} target="_blank" rel="noreferrer" className="bg-amber-500 text-slate-950 font-black px-3 py-2 rounded-xl min-h-[44px] flex items-center">Website</a>}
+                {profileUser.supplierContactPhone && <a href={`tel:${profileUser.supplierContactPhone}`} className="bg-slate-700 text-white font-black px-3 py-2 rounded-xl min-h-[44px] flex items-center">Call {profileUser.supplierContactPhone}</a>}
+                {profileUser.supplierContactEmail && <a href={`mailto:${profileUser.supplierContactEmail}`} className="bg-slate-700 text-white font-black px-3 py-2 rounded-xl min-h-[44px] flex items-center">Email</a>}
+              </div>
+              {supplierContent.ads.length>0 && <div><strong>Ads</strong>{supplierContent.ads.map((x:any)=><p key={x.id}>📣 {String(x.content).slice(0,120)}</p>)}</div>}
+              {supplierContent.listings.length>0 && <div><strong>Classifieds</strong>{supplierContent.listings.map((x:any)=><p key={x.id}>🛠 {x.title} — €{x.price_euros}</p>)}</div>}
+              {supplierContent.courses.length>0 && <div><strong>Courses</strong>{supplierContent.courses.map((x:any)=><p key={x.id}>🎓 {x.title}</p>)}</div>}
+            </div>
+          )}
           {/* CV & Portfolio (public view respects contact preferences) */}
           <CvPortfolioSection profile={profileUser} isOwner={isMe} />
 

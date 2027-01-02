@@ -66,7 +66,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, registrati
   const [regTrade, setRegTrade] = useState<TradeType | ''>('');
   const [picker, setPicker] = useState<null | 'trade' | 'location'>(null);
   const [regTradeStatus, setRegTradeStatus] = useState<TradeStatus>('experienced_tradesperson');
-  const regAccountType: 'personal' | 'business' = regTradeStatus === 'employer_business' ? 'business' : 'personal';
+  const [regSupplier, setRegSupplier] = useState(false);
+  const [regSupplierType, setRegSupplierType] = useState<'supplier'|'manufacturer'|'wholesaler'>('wholesaler');
+  const [regCompany, setRegCompany] = useState(''); const [regWebsite, setRegWebsite] = useState('');
+  const [regCategories, setRegCategories] = useState(''); const [regBrands, setRegBrands] = useState(''); const [regHours, setRegHours] = useState('');
+  const regAccountType: 'personal' | 'business' | 'supplier' = regSupplier ? 'supplier' : regTradeStatus === 'employer_business' ? 'business' : 'personal';
   const [regPhase, setRegPhase] = useState(1);
   const [regBusinessCategory, setRegBusinessCategory] = useState<'contractor_employer' | 'tool_manufacturer' | 'material_supplier'>('contractor_employer');
   const [regCountry, setRegCountry] = useState<CountryCode>('IE');
@@ -137,6 +141,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, registrati
       trade: regTrade as TradeType,
       accountType: regAccountType,
       businessCategory: regAccountType === 'business' ? regBusinessCategory : undefined,
+      supplierType: regSupplier ? regSupplierType : undefined, companyName: regSupplier ? (regCompany.trim() || regName.trim()) : undefined,
+      website: regSupplier ? regWebsite.trim() : undefined,
+      supplierCategories: regSupplier ? regCategories.split(',').map(s=>s.trim()).filter(Boolean) : undefined,
+      brands: regSupplier ? regBrands.split(',').map(s=>s.trim()).filter(Boolean) : undefined,
+      openingHours: regSupplier ? regHours.trim() : undefined,
       phone: regPhone.trim(),
       location: regLocation,
       yearsExperience: Number(regExperience),
@@ -432,6 +441,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, registrati
                 </div>
               </div>
 
+              {/* Supplier self-serve */}
+              <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-3">
+                <label className="flex items-center gap-2 text-xs font-black cursor-pointer min-h-[44px]">
+                  <input type="checkbox" checked={regSupplier} onChange={(e)=>{setRegSupplier(e.target.checked); if(e.target.checked) setRegTradeStatus('employer_business');}} className="w-5 h-5" />
+                  Supplier / Manufacturer / Wholesaler account — free profile + 1 free Standard feed ad
+                </label>
+                {regSupplier && (<div className="space-y-2">
+                  <select aria-label="Supplier type" value={regSupplierType} onChange={(e)=>setRegSupplierType(e.target.value as any)} className={`w-full px-3 py-2.5 rounded-xl border text-xs ${isDark?'bg-slate-800 border-slate-700 text-white':'bg-slate-50 border-slate-300'}`}>
+                    <option value="wholesaler">Wholesaler (e.g. electrical wholesaler)</option><option value="supplier">Supplier / merchant</option><option value="manufacturer">Manufacturer / brand</option>
+                  </select>
+                  {([['Company name',regCompany,setRegCompany,'e.g. Sligo Electrical Wholesale'],['Website',regWebsite,setRegWebsite,'https://…'],['Categories supplied (comma separated)',regCategories,setRegCategories,'Electrical, Lighting, Cable'],['Brands stocked (comma separated)',regBrands,setRegBrands,'Brand A, Brand B'],['Opening hours',regHours,setRegHours,'Mon–Fri 7:30–17:30, Sat 8–13']] as const).map(([label,val,set,ph])=>(
+                    <div key={label}><label className="block text-[11px] font-semibold mb-1">{label}</label>
+                    <input value={val} onChange={(e)=>set(e.target.value)} placeholder={ph} className={`w-full px-3 py-2.5 rounded-xl border text-xs ${isDark?'bg-slate-800 border-slate-700 text-white':'bg-slate-50 border-slate-300'}`} /></div>))}
+                  <p className="text-[11px] text-slate-400">Free to start. Verified badge after admin approval. Upgrade anytime to Manufacturer Showcase €49.99/mo (founding discount may apply).</p>
+                </div>)}
+              </div>
               {regAccountType === 'business' && (
                 <div>
                   <label className="block text-xs font-semibold mb-1">Business Category</label>

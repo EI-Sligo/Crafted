@@ -37,7 +37,7 @@ export type { Page, PageParams };
  * retried without on pre-migration databases.
  */
 const PROFILE_COLUMNS =
-  'id,name,handle,trade,account_type,business_category,business_tier,has_safe_pass,safe_pass_expiry,is_apprentice,apprentice_phase,years_experience,avatar_url,bio,town,county,country,country_code,latitude,longitude,has_cif_badge,premium_tier,followers_count,following_user_ids,portfolio,work_history,skills,is_verified,created_at';
+  'id,name,handle,trade,account_type,business_category,business_tier,supplier_type,supplier_status,company_name,website,supplier_categories,brands,branches,opening_hours,supplier_contact_email,supplier_contact_phone,has_safe_pass,safe_pass_expiry,is_apprentice,apprentice_phase,years_experience,avatar_url,bio,town,county,country,country_code,latitude,longitude,has_cif_badge,premium_tier,followers_count,following_user_ids,portfolio,work_history,skills,is_verified,created_at';
 const PROFILE_CV_COLUMNS =
   'headline,secondary_trades,availability,contact_preferences,cv_skills,credential_records,apprentice_employer,apprentice_hours,cv_link,trade_status,trained_via,testimonials';
 const POST_COLUMNS =
@@ -148,7 +148,7 @@ export const supabaseMappers = {
     const tradeStatus = isTradeStatus(row.trade_status)
       ? row.trade_status
       : deriveTradeStatus({
-          accountType: row.training_provider_category ? 'training_provider' : row.account_type === 'business' ? 'business' : 'personal',
+          accountType: row.supplier_type ? 'supplier' : row.training_provider_category ? 'training_provider' : row.account_type === 'business' ? 'business' : 'personal',
           businessCategory: row.business_category || undefined,
           trade: row.trade,
           isApprentice: Boolean(row.is_apprentice),
@@ -163,13 +163,18 @@ export const supabaseMappers = {
       name: row.name || 'Tradesperson',
       handle: row.handle || '',
       trade: row.trade || 'General Contractor',
-      accountType: row.training_provider_category ? 'training_provider' : row.account_type === 'business' ? 'business' : 'personal',
+      accountType: row.supplier_type ? 'supplier' : row.training_provider_category ? 'training_provider' : row.account_type === 'business' ? 'business' : 'personal',
       businessCategory: row.business_category || undefined,
       trainingProviderCategory: row.training_provider_category || undefined,
       providerPlan: row.provider_plan || 'none',
       providerStatus: row.provider_status || 'none',
       providerExpiresAt: row.provider_expires_at || undefined,
       businessTier: row.business_tier || 'standard',
+      supplierType: row.supplier_type || undefined, supplierStatus: row.supplier_status || 'none',
+      companyName: row.company_name || undefined, website: row.website || undefined,
+      supplierCategories: asStringArray(row.supplier_categories), brands: asStringArray(row.brands),
+      branches: asObjectArray(row.branches), openingHours: row.opening_hours || undefined,
+      supplierContactEmail: row.supplier_contact_email || undefined, supplierContactPhone: row.supplier_contact_phone || undefined,
       searchPriorityUntil: row.search_priority_until || undefined,
       premiumTier: row.premium_tier || 'none',
       hasSafePass: Boolean(row.has_safe_pass),
@@ -234,12 +239,18 @@ export const supabaseMappers = {
       // account_type enum has no training_provider; provider category
       // column (§18) distinguishes them. Plan/expiry/verified are
       // server-only and deliberately never sent from the client.
-      account_type: profile.accountType === 'business' || profile.accountType === 'training_provider' ? 'business' : 'individual',
+      account_type: profile.accountType === 'business' || profile.accountType === 'training_provider' || profile.accountType === 'supplier' ? 'business' : 'individual',
       training_provider_category: profile.accountType === 'training_provider' ? (profile.trainingProviderCategory || 'private_provider') : null,
       provider_status: profile.accountType === 'training_provider'
         ? (profile.providerStatus === 'verified' ? 'pending_verification' : profile.trainingProviderCategory && profile.trainingProviderCategory !== 'private_provider' ? 'pending_verification' : 'none')
         : 'none',
       business_category: profile.businessCategory || null,
+      supplier_type: profile.accountType === 'supplier' ? (profile.supplierType || 'supplier') : null,
+      supplier_status: profile.accountType === 'supplier' ? (profile.supplierStatus === 'verified' ? 'pending_verification' : profile.supplierStatus || 'pending_verification') : 'none',
+      company_name: profile.companyName || null, website: profile.website || null,
+      supplier_categories: profile.supplierCategories || [], brands: profile.brands || [],
+      branches: profile.branches || [], opening_hours: profile.openingHours || null,
+      supplier_contact_email: profile.supplierContactEmail || null, supplier_contact_phone: profile.supplierContactPhone || null,
       has_safe_pass: Boolean(profile.hasSafePass),
       safe_pass_expiry: profile.safePassExpiry || 'May 2028',
       solas_id: profile.solasId || null,
@@ -526,7 +537,7 @@ export const supabaseService = {
           (u.trainedVia ?? '').toLowerCase().includes(q) ||
           (u.testimonials ?? []).some((t) => `${t.name} ${t.context ?? ''} ${t.quote}`.toLowerCase().includes(q)) ||
           u.location.town.toLowerCase().includes(q) ||
-          u.location.county.toLowerCase().includes(q)
+          u.location.county.toLowerCase().includes(q) || (u.companyName||'').toLowerCase().includes(q) || (u.supplierType||'').includes(q) || (u.supplierCategories??[]).some(c=>c.toLowerCase().includes(q)) || (u.brands??[]).some(c=>c.toLowerCase().includes(q))
       );
     };
     if (!isSupabaseConfigured()) {
@@ -615,7 +626,7 @@ export const supabaseService = {
       if (error) {
         // Pre-migration database without CV columns: retry without them so
         // the rest of the profile still syncs (CV stays local-first).
-        const optional = ['headline','secondary_trades','availability','contact_preferences','cv_skills','credential_records','apprentice_employer','apprentice_hours','cv_link','country_code','trade_status','trained_via','testimonials','training_provider_category','provider_status'];
+        const optional = ['supplier_type','supplier_status','company_name','website','supplier_categories','brands','branches','opening_hours','supplier_contact_email','supplier_contact_phone','headline','secondary_trades','availability','contact_preferences','cv_skills','credential_records','apprentice_employer','apprentice_hours','cv_link','country_code','trade_status','trained_via','testimonials','training_provider_category','provider_status'];
         if (optional.some((c) => error.message?.includes(c))) {
           const stripped = { ...row };
           optional.forEach((c) => delete stripped[c]);

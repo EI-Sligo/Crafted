@@ -258,7 +258,7 @@ async function ensureCoupon(env: Env, id: string, params: Record<string,string|n
   try { return await stripeApi(env, `coupons/${id}`, undefined, 'GET'); }
   catch (e: any) { if (!/No such coupon/i.test(e?.message || '')) throw e; return stripeApi(env, 'coupons', { id, ...params }); }
 }
-const ADMIN_USER_COLS = 'id,name,email,trade,town,county,trade_status,premium_tier,business_tier,is_admin,is_suspended,provider_plan,provider_status,provider_expires_at,is_founding,created_at';
+const ADMIN_USER_COLS = 'id,name,email,trade,town,county,trade_status,premium_tier,business_tier,is_admin,is_suspended,provider_plan,provider_status,provider_expires_at,is_founding,supplier_type,supplier_status,company_name,website,created_at';
 const ADMIN_USER_COLS_FALLBACK = 'id,name,email,trade,town,county,trade_status,premium_tier,business_tier,created_at';
 function normalizeUser(r: any): any {
   return {
@@ -267,7 +267,7 @@ function normalizeUser(r: any): any {
     premium_tier: r.premium_tier ?? null, business_tier: r.business_tier ?? null,
     is_admin: r.is_admin === true, is_suspended: r.is_suspended === true,
     provider_plan: r.provider_plan ?? null, provider_status: r.provider_status ?? null,
-    provider_expires_at: r.provider_expires_at ?? null, is_founding: r.is_founding === true, created_at: r.created_at ?? null,
+    provider_expires_at: r.provider_expires_at ?? null, is_founding: r.is_founding === true, supplier_type: r.supplier_type ?? null, supplier_status: r.supplier_status ?? null, company_name: r.company_name ?? null, website: r.website ?? null, created_at: r.created_at ?? null,
   };
 }
 async function adminUserRows(env: Env, query: string): Promise<any[]> {
@@ -424,10 +424,13 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
       const business = ['standard','employer_pro','manufacturer_showcase'].includes(body.business_tier) ? body.business_tier : target.business_tier;
       const provider = ['none','provider_public','provider_private'].includes(body.provider_plan) ? body.provider_plan : target.provider_plan;
       const verified = body.provider_verified === true;
+      const supplierType = ['supplier','manufacturer','wholesaler'].includes(body.supplier_type) ? body.supplier_type : (body.supplier_type === 'none' ? null : target.supplier_type);
+      const supplierVerified = body.supplier_verified === true;
       await mustPatch({ premium_tier: premium, business_tier: business });
       const ok = await softPatch({ provider_plan: provider, provider_status: provider === 'none' ? 'none' : verified ? 'verified' : 'pending_verification', is_verified: provider !== 'none' && verified, provider_expires_at: provider === 'none' ? null : new Date(Date.now() + 30 * 86400000).toISOString() }, 'provider_plan');
       if (!ok) return json({ error: 'Provider plan not applied', warnings }, 500);
-      await audit(env, user.id, 'user.set_plans', { target_id: targetId, premium, business, provider, verified });
+      await softPatch({ supplier_type: supplierType, supplier_status: supplierType ? (supplierVerified ? 'verified' : 'pending_verification') : 'none' }, 'supplier');
+      await audit(env, user.id, 'user.set_plans', { target_id: targetId, premium, business, provider, verified, supplierType, supplierVerified });
       return json({ success: true, action, id: targetId, warnings });
     }
     switch (action) {
@@ -466,6 +469,9 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
         await mustPatch({ is_founding: on, founding_claimed_at: on ? new Date().toISOString() : null });
         break;
       }
+      case 'verify_supplier': await mustPatch({ supplier_status: 'verified', is_verified: true }); break;
+      case 'reject_supplier': await mustPatch({ supplier_status: 'rejected', is_verified: false }); break;
+      case 'revoke_supplier_verification': await mustPatch({ supplier_status: 'pending_verification', is_verified: false }); break;
       case 'verify_provider':
         await mustPatch({ provider_status: 'verified', is_verified: true });
         break;
@@ -558,7 +564,7 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
 
   if (sub === 'verifications' && method === 'GET') {
     // Tolerates provider columns not existing yet: sbRows null -> [].
-    const filter = `&or=${encodeURIComponent('(provider_status.eq.pending_verification,provider_plan.neq.none)')}&order=created_at.desc&limit=200`;
+    const filter = `&or=${encodeURIComponent('(provider_status.eq.pending_verification,provider_plan.neq.none,supplier_status.eq.pending_verification,supplier_type.not.is.null)')}&order=created_at.desc&limit=200`;
     const rows = await sbRows(env, `profiles?select=${ADMIN_USER_COLS}${filter}`);
     return json({ providers: (rows || []).map(normalizeUser) });
   }
@@ -881,6 +887,13 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       if (flags?.is_suspended && !flags.is_admin) return json({ error: 'Account suspended', code: 'suspended' }, 403);
     }
 
+    if (path === 'supplier/claim' && req.method === 'POST') {
+      const rows = await sbRows(env, `profiles?id=eq.${user.id}&select=supplier_type,supplier_status`);
+      if (!rows?.length || !rows[0].supplier_type) return json({ error: 'Supplier profile required' }, 400);
+      const left = await rpc(env, 'grant_credits', { p_user: user.id, p_type: 'ad_standard', p_amount: 1, p_period: 'supplier-welcome', p_expires: new Date(Date.now()+90*86400000).toISOString(), p_source: 'supplier_welcome' });
+      await audit(env, user.id, 'supplier.claim', { supplier_type: rows[0].supplier_type, ad_credits_left: left });
+      return json({ success: true, freeAdCredits: left, message: 'Free supplier profile active — 1 free Standard feed ad credit added.' });
+    }
     if (path === 'uploads' && req.method === 'POST') {
       if (!env.MEDIA || !env.MEDIA_PUBLIC_BASE_URL) return json({ error: 'Media storage is not configured yet.', code: 'storage_not_configured' }, 501);
       const form = await req.formData();

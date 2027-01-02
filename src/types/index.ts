@@ -235,12 +235,17 @@ export interface UserProfile {
   portfolio: PortfolioProject[];
   workHistory: WorkHistoryItem[];
   savedPosts?: string[];
-  accountType?: 'personal' | 'business' | 'training_provider';
+  accountType?: 'personal' | 'business' | 'training_provider' | 'supplier';
   userType?: 'apprentice' | 'tradesperson' | 'employer';
   onboardingCompletedAt?: string;
   /** ISO country pack code; existing users default to 'IE'. */
   countryCode?: 'IE' | 'GB';
-  businessCategory?: 'contractor_employer' | 'tool_manufacturer' | 'material_supplier';
+  businessCategory?: 'contractor_employer' | 'tool_manufacturer' | 'material_supplier' | 'supplier' | 'manufacturer' | 'wholesaler';
+  supplierType?: 'supplier' | 'manufacturer' | 'wholesaler';
+  supplierStatus?: 'none' | 'pending_verification' | 'verified' | 'rejected';
+  companyName?: string; website?: string; supplierCategories?: string[]; brands?: string[];
+  branches?: { town: string; county?: string; address?: string }[]; openingHours?: string;
+  supplierContactEmail?: string; supplierContactPhone?: string;
   businessTier?: 'standard' | 'employer_pro' | 'manufacturer_showcase';
   searchPriorityUntil?: string;
   trainingProviderCategory?: 'government_nonprofit' | 'etb' | 'technological_university' | 'private_provider';

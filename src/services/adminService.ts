@@ -74,7 +74,7 @@ export interface AdminUser {
   is_admin: boolean;
   is_suspended: boolean;
   provider_plan: string | null;
-  provider_status: string | null;
+  provider_status: string | null; supplier_type?: string|null; supplier_status?: string|null; company_name?: string|null; website?: string|null;
   is_founding?: boolean;
   credits?: { job_basic: number; ad_standard: number; class_boost: number };
   created_at: string | null;
@@ -92,6 +92,7 @@ export type AdminUserAction =
   | 'verify_provider'
   | 'reject_provider'
   | 'revoke_verification'
+  | 'verify_supplier' | 'reject_supplier' | 'revoke_supplier_verification'
   | 'delete';
 
 export type AdminContentType = 'posts' | 'jobs' | 'classifieds' | 'courses' | 'stolen';
@@ -110,7 +111,7 @@ export interface AdminProvider {
   town?: string | null;
   county?: string | null;
   provider_plan?: string | null;
-  provider_status?: string | null;
+  provider_status?: string | null; supplier_type?: string|null; supplier_status?: string|null; company_name?: string|null; website?: string|null;
   created_at?: string | null;
   [key: string]: unknown;
 }
@@ -265,7 +266,7 @@ export const adminService = {
     });
   },
 
-  setPlans(userId: string, plans: { premium_tier: string; business_tier: string; provider_plan: string; provider_verified: boolean }): Promise<unknown> {
+  setPlans(userId: string, plans: { premium_tier: string; business_tier: string; provider_plan: string; provider_verified: boolean; supplier_type?: string; supplier_verified?: boolean }): Promise<unknown> {
     return adminRequest(`/api/admin/users/${encodeURIComponent(userId)}/action`, {
       method: 'POST',
       body: { action: 'set_plans', ...plans },

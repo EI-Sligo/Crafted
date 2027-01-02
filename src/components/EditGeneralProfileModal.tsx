@@ -30,6 +30,9 @@ export const EditGeneralProfileModal: React.FC<EditGeneralProfileModalProps> = (
   const [yearsExperience, setYearsExperience] = useState(user.yearsExperience);
   const [tradeStatus, setTradeStatus] = useState<TradeStatus>(tradeStatusOf(user));
   const [trainedVia, setTrainedVia] = useState(user.trainedVia || '');
+  const [companyName, setCompanyName] = useState(user.companyName || ''); const [website, setWebsite] = useState(user.website || '');
+  const [categories, setCategories] = useState((user.supplierCategories||[]).join(', ')); const [brands, setBrands] = useState((user.brands||[]).join(', '));
+  const [hours, setHours] = useState(user.openingHours || ''); const [branches, setBranches] = useState((user.branches||[]).map(b=>[b.town,b.county].filter(Boolean).join(', ')).join('; '));
 
   if (!isOpen) return null;
 
@@ -44,6 +47,10 @@ export const EditGeneralProfileModal: React.FC<EditGeneralProfileModalProps> = (
       email: email.trim(),
       yearsExperience: Math.max(0, Number(yearsExperience) || 0),
       trainedVia: trainedVia.trim() || undefined,
+      companyName: companyName.trim() || undefined, website: website.trim() || undefined,
+      supplierCategories: categories.split(',').map(s=>s.trim()).filter(Boolean), brands: brands.split(',').map(s=>s.trim()).filter(Boolean),
+      openingHours: hours.trim() || undefined,
+      branches: branches.split(';').map(s=>s.trim()).filter(Boolean).map(s=>{const [town,county]=s.split(',').map(x=>x.trim()); return {town,county};}),
     }, tradeStatus);
     storageService.updateCurrentUser(updated);
     onSave(updated);
@@ -142,6 +149,13 @@ export const EditGeneralProfileModal: React.FC<EditGeneralProfileModalProps> = (
             />
           </div>
 
+          {user.supplierType && (<div className="space-y-2 rounded-xl border border-amber-500/40 p-3">
+            <p className="font-black">Supplier profile ({user.supplierType})</p>
+            {([['Company name',companyName,setCompanyName],['Website',website,setWebsite],['Categories supplied (comma separated)',categories,setCategories],['Brands stocked (comma separated)',brands,setBrands],['Opening hours',hours,setHours],['Branches (Town, County; Town, County)',branches,setBranches]] as const).map(([label,val,set])=>(
+              <div key={label}><label className="block text-[11px] font-semibold mb-1">{label}</label>
+              <input value={val} onChange={(e)=>set(e.target.value)} className={`w-full border rounded-xl px-3 py-2 text-xs ${isDark?'bg-slate-800 border-slate-700 text-white':'bg-slate-100 border-slate-300'}`} /></div>))}
+            <p className="text-[11px] text-slate-400">Logo = your profile photo. Verified badge is admin-approved.</p>
+          </div>)}
           <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-700/40">
             <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white cursor-pointer">
               Cancel
