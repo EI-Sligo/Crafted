@@ -547,7 +547,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         </div>
       </div>
 
-      <ProfileReviews userId={user.id} isOwner />
+      <ProfileReviews userId={user.id} isOwner testimonials={(user as any).testimonials ?? []} />
 
       {/* FIXED SUBTABS BAR: Responsive 5-column grid on desktop/tablet, smooth horizontal scroll on mobile */}
       {/* Guaranteed to NOT cut off "Tiers & Admin" on any screen size (iOS, Android, or Web) */}

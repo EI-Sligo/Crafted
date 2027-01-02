@@ -18,26 +18,28 @@
     "Helvetica Neue", Arial, sans-serif;
   --color-brand-50: #fffbeb;
   --color-brand-100: #fef3c7;
-  --color-brand-400: #fbbf24;
-  --color-brand-500: #f59e0b;
-  --color-brand-600: #d97706;
+  --color-brand-400: #e8a33d;
+  --color-brand-500: #d98a16;
+  --color-brand-600: #b96f0e;
   --color-brand-700: #b45309;
   --color-ink-900: #0f172a;
-  --color-ink-950: #0b1120;
-  --radius-card: 1rem;
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.05), 0 4px 16px rgb(15 23 42 / 0.06);
+  --color-ink-950: #0e1626;
+  --radius-card: 0.875rem;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 6px 20px rgb(15 23 42 / 0.05);
 }
 
 :root, .light {
-  --c-bg: #f6f7f9; --c-surface: #ffffff; --c-surface-2: #eef1f5;
+  --c-bg: #f4f6f8; --c-surface: #ffffff; --c-surface-2: #edf1f5;
   --c-text: #0f172a; --c-muted: #475569; --c-border: #dde3ea;
-  --c-amber-text: #b45309; --c-amber-soft: #fef3c7;
+  --c-amber-text: #9a5b08; --c-amber-soft: #fbf0dc;
+  --c-success: #157347; --c-warning: #9a5b08; --c-danger: #b42318; --c-info: #175cd3;
   color-scheme: light;
 }
 .dark {
-  --c-bg: #0b1120; --c-surface: #111a2e; --c-surface-2: #1a2740;
-  --c-text: #f1f5f9; --c-muted: #a8b6c8; --c-border: #243350;
-  --c-amber-text: #fbbf24; --c-amber-soft: rgb(245 158 11 / 0.14);
+  --c-bg: #0e1626; --c-surface: #162136; --c-surface-2: #1d2b45;
+  --c-text: #eef2f7; --c-muted: #a9b8cc; --c-border: #2a3a57;
+  --c-amber-text: #e8a33d; --c-amber-soft: rgb(217 138 22 / 0.16);
+  --c-success: #4cc38a; --c-warning: #e8a33d; --c-danger: #f97066; --c-info: #84adff;
   color-scheme: dark;
 }
 body { background: var(--c-bg); color: var(--c-text); font-family: var(--font-sans);
@@ -52,7 +54,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   border-radius: 0.75rem; }
 .c-input::placeholder { color: var(--c-muted); opacity: 0.85; }
 .c-input:focus { outline: none; border-color: var(--color-brand-500);
-  box-shadow: 0 0 0 3px rgb(245 158 11 / 0.25); }
+  box-shadow: 0 0 0 3px rgb(217 138 22 / 0.22); }
 .c-label { display: block; font-size: 0.75rem; font-weight: 700; color: var(--c-muted); margin-bottom: 0.25rem; }
 .c-muted { color: var(--c-muted); }
 .c-btn-primary { background: var(--color-brand-500); color: #201304; font-weight: 800;
@@ -114,7 +116,7 @@ html, body {
 
 /* Visible keyboard focus everywhere (accessibility basics) */
 :focus-visible {
-  outline: 2px solid #f59e0b;
+  outline: 2px solid #d98a16;
   outline-offset: 2px;
 }
 
@@ -171,3 +173,22 @@ pre, code { overflow-x: auto; max-width: 100%; }
 /* Tab/profile icon consistency: Lucide icons inherit currentColor + size from
    their button, so active/inactive states match across every tab. */
 nav[aria-label="Main"] svg { flex-shrink: 0; }
+
+/* --- List toolbars: search + scrolling chips + compact sort, one row --- */
+.c-toolbar { display:flex; align-items:center; gap:0.5rem; min-width:0; }
+.c-toolbar-search { flex:1 1 auto; min-width:0; position:relative; transition:flex-basis .2s ease; }
+.c-toolbar-search:focus-within { flex-basis:100%; }
+.c-chip-row { display:flex; align-items:center; gap:0.375rem; overflow-x:auto; scrollbar-width:none;
+  -webkit-overflow-scrolling:touch; padding-bottom:2px; min-width:0; }
+.c-chip-row::-webkit-scrollbar { display:none; }
+.c-chip { background:var(--c-surface); border:1px solid var(--c-border); color:var(--c-text);
+  border-radius:999px; font-weight:600; white-space:nowrap; flex-shrink:0;
+  transition:background .15s ease,border-color .15s ease,color .15s ease; }
+.c-chip:hover { background:var(--c-surface-2); }
+/* Active = soft amber tint + amber text, not a saturated orange block.
+   Solid amber is reserved for the primary CTA. */
+.c-chip-active { border:1px solid var(--color-brand-500); background:var(--c-amber-soft) !important; border-color:var(--color-brand-500) !important;
+  color:var(--c-amber-text) !important; font-weight:700; }
+.c-result-count { color:var(--c-muted); font-size:0.75rem; font-weight:600; white-space:nowrap; }
+.c-success{color:var(--c-success)} .c-warning{color:var(--c-warning)}
+.c-danger{color:var(--c-danger)} .c-info{color:var(--c-info)}

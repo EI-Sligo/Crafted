@@ -198,25 +198,6 @@ export const CvPortfolioSection: React.FC<CvPortfolioSectionProps> = ({
       </div>
       )}
 
-      {/* References & testimonials */}
-      {((p.testimonials ?? []).length > 0 || isOwner) && (
-        <div className={card}>
-          <h4 className={heading}><Sparkles className="w-4 h-4 text-amber-500" /> References & Testimonials</h4>
-          {(p.testimonials ?? []).length === 0 ? (
-            <p className={`text-xs ${muted}`}>Optional — add a customer, employer or colleague reference from Edit CV. Testimonials are shown as self-declared.</p>
-          ) : (
-            <div className="space-y-3">
-              {(p.testimonials ?? []).filter((t: any) => t && typeof t === 'object').map((item) => (
-                <blockquote key={item.id} className={`border-l-2 border-amber-500/50 pl-3 text-xs leading-relaxed ${body}`}>
-                  “{item.quote}”
-                  <footer className={`mt-1 font-bold ${muted}`}>{item.name}{item.context ? ` · ${item.context}` : ''} · self-declared</footer>
-                </blockquote>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Skills */}
       {((p.cvSkills ?? []).length > 0 || (p.skills ?? []).length > 0) && (
         <div className={card}>

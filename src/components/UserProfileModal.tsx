@@ -306,7 +306,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           )}
           {/* CV & Portfolio (public view respects contact preferences) */}
           <CvPortfolioSection profile={profileUser} isOwner={isMe} />
-          <ProfileReviews userId={profileUser.id} isOwner={isMe} />
+          <ProfileReviews userId={profileUser.id} isOwner={isMe} testimonials={(profileUser as any).testimonials ?? []} />
 
           {/* Action Buttons: Follow & Direct Message */}
           {!isMe && (
