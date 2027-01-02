@@ -55,7 +55,7 @@ export const TabBar: React.FC<TabBarProps> = ({
               aria-label={tab.badge ? `${tab.label}, ${tab.badge} unread` : tab.label}
               aria-current={isActive ? 'page' : undefined}
               onClick={() => onTabChange(tab.id)}
-              className={`relative flex flex-col items-center justify-center space-y-1 transition-colors cursor-pointer min-h-[44px] py-2 ${
+              className={`relative flex flex-col items-center justify-center space-y-1 transition-colors cursor-pointer min-h-[44px] py-2 px-0 min-w-0 ${
                 isActive
                   ? isDark
                     ? 'text-amber-400 font-bold'
@@ -81,7 +81,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                   />
                 ) : null}
               </div>
-              <span className="text-[11px] tracking-tight">{tab.label}</span>
+              <span className="text-[9px] sm:text-[11px] tracking-tighter whitespace-nowrap max-w-full">{tab.label}</span>
               {isActive && (
                 <div
                   className={`absolute bottom-0 w-8 h-0.5 rounded-full ${

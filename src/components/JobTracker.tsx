@@ -16,6 +16,7 @@ const btn = 'c-btn-primary px-4 py-2.5 min-h-[44px] text-sm';
 const btn2 = 'c-btn-secondary px-3 py-2 min-h-[44px] text-sm';
 const card = 'c-card p-4 sm:p-5 space-y-3';
 const eur = (n: number) => `€${(Number(n) || 0).toFixed(2)}`;
+const eur0 = (n: number) => `€${Math.round(Number(n) || 0).toLocaleString('en-IE')}`;
 const num = (v: any) => parseFloat(v) || 0;
 const fmtDT = (d: Date | null) => d
   ? d.toLocaleString('en-IE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -277,21 +278,34 @@ export const JobTracker: React.FC<{ currentUser: any }> = ({ currentUser }) => {
     const job = jobs.find((j) => j.id === e.dataTransfer.getData('text/plain'));
     if (job) void reschedule(job, day);
   };
-  const dayCell = (day: Date, tall = false) => (
-    <div key={day.toISOString()} onDragOver={(e) => e.preventDefault()} onDrop={dropOnDay(day)}
-      className={`rounded-xl border p-1.5 space-y-1 ${tall ? 'min-h-[120px]' : 'min-h-[84px]'} ${
-        sameDay(day, new Date()) ? 'border-amber-500' : isDark ? 'border-slate-800 bg-slate-900/60' : 'border-slate-200 bg-white'}`}>
-      <button className="text-[11px] font-bold" onClick={() => { setCursor(day); setCalMode('day'); }}>
-        {day.toLocaleDateString('en-IE', { weekday: tall ? 'short' : undefined, day: 'numeric', month: tall ? 'short' : undefined })}
+  const dayCell = (day: Date) => {
+    const dayJobs = jobsOn(day);
+    const selected = sameDay(day, cursor);
+    return (
+      <button key={day.toISOString()} type="button" onClick={() => setCursor(day)}
+        onDragOver={(e) => e.preventDefault()} onDrop={dropOnDay(day)}
+        aria-label={`${day.toLocaleDateString('en-IE', { weekday: 'long', day: 'numeric', month: 'long' })}${dayJobs.length ? `, ${dayJobs.length} job${dayJobs.length === 1 ? '' : 's'}` : ''}`}
+        aria-pressed={selected}
+        className={`min-h-[56px] min-w-0 rounded-xl border p-1.5 flex flex-col items-center gap-1 cursor-pointer ${
+          selected ? 'c-chip-active' : sameDay(day, new Date()) ? 'border-amber-500' : isDark ? 'border-slate-800 bg-slate-900/60' : 'border-slate-200 bg-white'}`}>
+        <span className="text-xs font-bold leading-none">{day.getDate()}</span>
+        {dayJobs.length > 0 && (
+          <span className="flex items-center gap-0.5" aria-hidden>
+            {dayJobs.slice(0, 3).map((jb) => (
+              <span key={jb.id} className={`w-1.5 h-1.5 rounded-full ${isJobOverdue(jb) ? 'bg-red-500' : 'bg-amber-500'}`} />
+            ))}
+            {dayJobs.length > 3 && <span className="text-[10px] font-bold leading-none">+{dayJobs.length - 3}</span>}
+          </span>
+        )}
       </button>
-      {jobsOn(day).map((j) => (
-        <div key={j.id} draggable onDragStart={(e) => e.dataTransfer.setData('text/plain', j.id)}
-          onClick={() => openForm(j)} role="button" tabIndex={0}
-          className={`text-[11px] leading-tight rounded-lg px-1.5 py-1 cursor-pointer break-words ${
-            isJobOverdue(j) ? 'bg-red-500/15 text-red-600 dark:text-red-400 font-bold' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}`}>
-          {jobStart(j)?.toLocaleTimeString('en-IE', { hour: '2-digit', minute: '2-digit' })} {j.title}
-        </div>
-      ))}
+    );
+  };
+  const agenda = (day: Date) => (
+    <div className="space-y-2" onDragOver={(e) => e.preventDefault()} onDrop={dropOnDay(day)}>
+      <h4 className="text-sm font-black">{day.toLocaleDateString('en-IE', { weekday: 'long', day: 'numeric', month: 'long' })}</h4>
+      {jobsOn(day).length === 0
+        ? <p className="text-sm c-muted">No jobs scheduled this day.</p>
+        : jobsOn(day).map((jb) => jobCard(jb, true))}
     </div>
   );
 
@@ -305,23 +319,26 @@ export const JobTracker: React.FC<{ currentUser: any }> = ({ currentUser }) => {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-2 text-center">
-        <div className={card + ' !p-3'}><p className="text-lg font-black">{jobs.length}</p><p className="text-[11px] c-muted">Jobs</p></div>
-        <div className={card + ' !p-3'}><p className="text-lg font-black">{eur(activeValue)}</p><p className="text-[11px] c-muted">Open value ex VAT</p></div>
-        <div className={card + ' !p-3'}><p className={`text-lg font-black ${overdueCount ? 'text-red-500' : ''}`}>{overdueCount}</p><p className="text-[11px] c-muted">Overdue</p></div>
+      <div className="grid grid-cols-3 gap-2 text-center min-w-0">
+        <div className={card + ' !p-3'}><p className="text-base sm:text-lg font-black whitespace-nowrap">{jobs.length}</p><p className="text-[11px] c-muted">Jobs</p></div>
+        <div className={card + ' !p-3'}><p className="text-base sm:text-lg font-black whitespace-nowrap">{eur0(activeValue)}</p><p className="text-[11px] c-muted">Open value ex VAT</p></div>
+        <div className={card + ' !p-3'}><p className={`text-base sm:text-lg font-black whitespace-nowrap ${overdueCount ? 'text-red-500' : ''}`}>{overdueCount}</p><p className="text-[11px] c-muted">Overdue</p></div>
       </div>
 
-      <div className="flex flex-wrap gap-2 items-center">
+      <div className="flex gap-1 p-1 rounded-full border min-w-0" style={{ borderColor: 'var(--c-border)', background: 'var(--c-surface-2)' }} role="tablist" aria-label="Job view">
         {([['pipeline', 'Pipeline', LayoutDashboard], ['list', 'List', List], ['calendar', 'Calendar', CalendarDays]] as const).map(([v, l, Icon]) => (
-          <button key={v} onClick={() => setView(v)} aria-pressed={view === v}
-            className={`rounded-full px-4 py-2 text-sm font-bold min-h-[44px] inline-flex items-center gap-1.5 ${view === v ? 'bg-amber-500 text-slate-950' : 'c-btn-secondary'}`}>
-            <Icon size={16} /> {l}</button>
+          <button key={v} onClick={() => setView(v)} aria-pressed={view === v} role="tab" aria-selected={view === v}
+            className={`flex-1 min-w-0 rounded-full px-2 py-2 text-[13px] font-bold min-h-[44px] inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${view === v ? 'c-chip-active' : ''}`}
+            style={view === v ? undefined : { color: 'var(--c-muted)' }}>
+            <Icon size={15} className="shrink-0" /> {l}</button>
         ))}
-        <button className={`${btn} inline-flex items-center gap-1.5 ml-auto`} onClick={() => openForm()}>
+      </div>
+      <div className="flex gap-2 items-center">
+        <button className={`${btn} inline-flex items-center justify-center gap-1.5 flex-1`} onClick={() => openForm()}>
           <Plus size={16} /> New job</button>
-        <button className={`${btn2} inline-flex items-center gap-1.5`}
+        <button className={`${btn2} inline-flex items-center justify-center min-w-[44px]`} aria-label="Export jobs as ICS calendar file" title="Export ICS"
           onClick={() => downloadIcs(jobs, 'crafted-jobs.ics')}>
-          <Download size={15} /> Export ICS</button>
+          <Download size={16} /></button>
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -381,7 +398,7 @@ export const JobTracker: React.FC<{ currentUser: any }> = ({ currentUser }) => {
           <div className="flex flex-wrap items-center gap-2">
             {(['month', 'week', 'day'] as CalMode[]).map((m) => (
               <button key={m} onClick={() => setCalMode(m)} aria-pressed={calMode === m}
-                className={`rounded-full px-4 py-2 text-sm font-bold min-h-[44px] capitalize ${calMode === m ? 'bg-amber-500 text-slate-950' : 'c-btn-secondary'}`}>{m}</button>
+                className={`rounded-full px-4 py-2 text-sm font-bold min-h-[44px] capitalize ${calMode === m ? 'c-chip-active' : 'c-btn-secondary'}`}>{m}</button>
             ))}
             <span className="inline-flex items-center gap-1 ml-auto">
               <button className={btn2} aria-label="Previous" onClick={() => shiftCursor(-1)}><ChevronLeft size={16} /></button>
@@ -394,25 +411,23 @@ export const JobTracker: React.FC<{ currentUser: any }> = ({ currentUser }) => {
               ? cursor.toLocaleDateString('en-IE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
               : cursor.toLocaleDateString('en-IE', { month: 'long', year: 'numeric' })}
           </h3>
-          <p className="text-xs c-muted">Drag a job onto another day to reschedule (time and duration kept), or tap it to edit start/end.</p>
+          <p className="text-xs c-muted">Tap a day to see its jobs below. Drag a job onto another day to reschedule.</p>
           {calMode === 'month' && (
-            <div className="grid grid-cols-7 gap-1">
-              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) =>
-                <p key={d} className="text-[11px] font-bold text-center c-muted">{d}</p>)}
-              {monthGrid(cursor).map((d) => dayCell(d))}
-            </div>
+            <>
+              <div className="grid grid-cols-7 gap-1 min-w-0">
+                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) =>
+                  <p key={d} className="text-[11px] font-bold text-center c-muted whitespace-nowrap">{d}</p>)}
+                {monthGrid(cursor).map((d) => dayCell(d))}
+              </div>
+              {agenda(cursor)}
+            </>
           )}
           {calMode === 'week' && (
-            <div className="grid grid-cols-1 sm:grid-cols-7 gap-1.5">
-              {weekDays(cursor).map((d) => dayCell(d, true))}
+            <div className="space-y-4">
+              {weekDays(cursor).map((d) => <div key={d.toISOString()}>{agenda(d)}</div>)}
             </div>
           )}
-          {calMode === 'day' && (
-            <div className="space-y-3" onDragOver={(e) => e.preventDefault()} onDrop={dropOnDay(cursor)}>
-              {jobsOn(cursor).length === 0 && <p className="text-sm c-muted">No jobs scheduled this day.</p>}
-              {jobsOn(cursor).map((j) => jobCard(j, true))}
-            </div>
-          )}
+          {calMode === 'day' && agenda(cursor)}
         </div>
       )}
 
