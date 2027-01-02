@@ -3,6 +3,7 @@ import { toolsService, ToolRecord, ToolKind } from '../services/toolsService';
 import { BusinessDocuments } from './BusinessDocuments';
 import { BillingHistory } from './BillingHistory';
 import { useTheme } from '../context/ThemeContext';
+import { Calculator, Layers, ArrowLeftRight, Wrench, ClipboardList, Users, Clock, Car, Receipt, BadgeCheck, Package, BellRing, Star, HardHat, FileText, CreditCard, Search, ChevronRight, ChevronLeft } from 'lucide-react';
 import { priceJob, estimateMaterial, convertLength, CONVERSIONS, ohmsLaw, voltageDrop, kwToAmps, ampsToKw, toCsv, FREE_RECORD_LIMIT } from '../utils/tradesTools';
 
 const input = 'w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2.5 text-sm text-slate-100 min-h-[44px]';
@@ -22,13 +23,28 @@ function T({ l, v, set, ph = '' }: any) {
 }
 
 const SECTIONS = [
-  ['calc', '💶 Money & Pricing'], ['materials', '🧱 Materials'], ['convert', '🔢 Converters'],
-  ['tool', '🧰 Tool register'], ['snag', '📋 Snag lists'], ['customer', '👥 Customers'],
-  ['timesheet', '🕐 Timesheets'], ['mileage', '🚐 Mileage'], ['expense', '🧾 Expenses'],
-  ['cert', '🎫 Certs'], ['stock', '📦 Van stock'], ['reminder', '🔁 Reminders'],
-  ['review_request', '⭐ Reviews'], ['rams', '🦺 RAMS'],
-  ['documents', '🧾 Quotes / Invoices / POs'], ['billing', '💳 Billing history'],
+  ['documents', 'Quotes, Invoices & POs'], ['billing', 'Billing history'],
+  ['calc', 'Money & Pricing'], ['materials', 'Materials estimator'], ['convert', 'Converters'],
+  ['timesheet', 'Timesheets'], ['mileage', 'Mileage'], ['expense', 'Expenses'],
+  ['tool', 'Tool register'], ['snag', 'Snag lists'], ['cert', 'Certs & tickets'],
+  ['rams', 'RAMS'], ['stock', 'Van stock'],
+  ['customer', 'Customers'], ['reminder', 'Reminders'], ['review_request', 'Reviews'],
 ] as const;
+
+const SECTION_ICONS: Record<string, any> = {
+  documents: FileText, billing: CreditCard, calc: Calculator, materials: Layers,
+  convert: ArrowLeftRight, timesheet: Clock, mileage: Car, expense: Receipt,
+  tool: Wrench, snag: ClipboardList, cert: BadgeCheck, rams: HardHat,
+  stock: Package, customer: Users, reminder: BellRing, review_request: Star,
+};
+
+const GROUPS: [string, string[]][] = [
+  ['Documents', ['documents', 'billing']],
+  ['Money', ['calc', 'materials', 'convert', 'timesheet', 'mileage', 'expense']],
+  ['Site', ['tool', 'snag', 'cert', 'rams', 'stock']],
+  ['Business', ['customer', 'reminder', 'review_request']],
+];
+const sectionLabel = (id: string) => SECTIONS.find(([s]) => s === id)?.[1] || id;
 
 const KIND_FIELDS: Record<string, [string, string, string?][]> = {
   tool: [['brand', 'Brand'], ['model', 'Model'], ['serial', 'Serial number'], ['marks', 'Distinguishing marks']],
@@ -71,7 +87,18 @@ const PURPOSE: Record<string, string> = {
 const PHOTO_KINDS = ['tool', 'snag', 'expense'];
 
 export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({ currentUser, currentLocation }) => {
-  const [section, setSection] = useState<string>('calc');
+  const [section, setSection] = useState<string | null>(null);
+  const [favourites, setFavourites] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('crafted-tool-favourites') || '[]'); } catch { return []; } });
+  const [recent, setRecent] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('crafted-tool-recent') || '[]'); } catch { return []; } });
+  const openSection = (id: string) => {
+    setSection(id); setMsg('');
+    setRecent((r) => { const next = [id, ...r.filter((x) => x !== id)].slice(0, 4); try { localStorage.setItem('crafted-tool-recent', JSON.stringify(next)); } catch {} return next; });
+  };
+  const toggleFavourite = (id: string) => setFavourites((f) => {
+    const next = f.includes(id) ? f.filter((x) => x !== id) : [...f, id];
+    try { localStorage.setItem('crafted-tool-favourites', JSON.stringify(next)); } catch {}
+    return next;
+  });
   const [hubSearch, setHubSearch] = useState('');
   const { isDark } = useTheme();
   const [records, setRecords] = useState<ToolRecord[]>([]);
@@ -165,20 +192,84 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
     URL.revokeObjectURL(a.href);
   };
 
-  return (
-    <div className="w-full max-w-3xl mx-auto px-3 py-4 space-y-4">
-      <h1 className="text-xl font-black">🛠 Business Tools</h1>
-      <p className="text-sm text-slate-400">Quotes, invoices, calculators, register, timesheets and more. Records are private to you. Calculator results are estimates — always verify on site.</p>
-      <input className={input} placeholder="Search tools… (invoice, snag, Safe Pass, stock)"
-        value={hubSearch} onChange={(e) => setHubSearch(e.target.value)} aria-label="Search business tools" />
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-        {SECTIONS.filter(([, labelText]) => labelText.toLowerCase().includes(hubSearch.trim().toLowerCase())).map(([id, labelText]) => (
-          <button key={id} onClick={() => { setSection(id); setMsg(''); }}
-            className={`rounded-2xl px-3 py-3 text-sm font-bold min-h-[56px] text-left ${section === id ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 border border-slate-800 text-slate-200'}`}>
-            {labelText}
-          </button>
-        ))}
+  const rowCls = `w-full flex items-center gap-3 px-4 py-3.5 min-h-[60px] text-left transition-colors ${isDark ? 'hover:bg-slate-800/70 active:bg-slate-800' : 'hover:bg-slate-50 active:bg-slate-100'}`;
+  const groupCard = `rounded-2xl border overflow-hidden divide-y ${isDark ? 'bg-slate-900 border-slate-800 divide-slate-800' : 'bg-white border-slate-200 divide-slate-100 shadow-sm'}`;
+  const renderRow = (id: string) => {
+    const Icon = SECTION_ICONS[id] || Wrench;
+    const fav = favourites.includes(id);
+    return (
+      <div key={id} className="flex items-stretch">
+        <button onClick={() => openSection(id)} className={rowCls} aria-label={sectionLabel(id)}>
+          <span className={`shrink-0 w-10 h-10 rounded-xl flex items-center justify-center ${isDark ? 'bg-amber-500/10 text-amber-400' : 'bg-amber-50 text-amber-600'}`}>
+            <Icon size={20} strokeWidth={1.8} />
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className={`block text-[15px] font-semibold leading-tight ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>{sectionLabel(id)}</span>
+            <span className={`block text-[13px] leading-snug mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{PURPOSE[id]}</span>
+          </span>
+          <ChevronRight size={18} className={isDark ? 'text-slate-600 shrink-0' : 'text-slate-300 shrink-0'} />
+        </button>
+        <button onClick={() => toggleFavourite(id)} aria-label={fav ? `Remove ${sectionLabel(id)} from favourites` : `Add ${sectionLabel(id)} to favourites`}
+          className={`shrink-0 w-11 flex items-center justify-center ${fav ? 'text-amber-500' : isDark ? 'text-slate-600' : 'text-slate-300'}`}>
+          <Star size={18} fill={fav ? 'currentColor' : 'none'} />
+        </button>
       </div>
+    );
+  };
+  const query = hubSearch.trim().toLowerCase();
+  const matches = (id: string) => !query || sectionLabel(id).toLowerCase().includes(query) || (PURPOSE[id] || '').toLowerCase().includes(query);
+
+  return (
+    <div className="w-full max-w-3xl mx-auto px-3 py-4 space-y-5">
+      {section === null ? (
+        <>
+          <div>
+            <h1 className={`text-xl font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>Business Tools</h1>
+            <p className={`text-sm mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Quotes, invoices, calculators, register and more. Records are private to you; calculator results are estimates — always verify on site.</p>
+          </div>
+          <div className="relative">
+            <Search size={18} className={`absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${isDark ? 'text-slate-500' : 'text-slate-400'}`} />
+            <input className={`${input} pl-10 ${isDark ? '' : '!bg-white !border-slate-200 !text-slate-900'}`} placeholder="Search tools — invoice, snag, Safe Pass, stock…"
+              value={hubSearch} onChange={(e) => setHubSearch(e.target.value)} aria-label="Search business tools" />
+          </div>
+          {!query && favourites.length > 0 && (
+            <section>
+              <h2 className={`text-xs font-bold uppercase tracking-wider mb-2 px-1 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>Favourites</h2>
+              <div className={groupCard}>{favourites.filter((id) => SECTION_ICONS[id]).map(renderRow)}</div>
+            </section>
+          )}
+          {!query && recent.length > 0 && (
+            <section>
+              <h2 className={`text-xs font-bold uppercase tracking-wider mb-2 px-1 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>Recently used</h2>
+              <div className={groupCard}>{recent.filter((id) => SECTION_ICONS[id]).map(renderRow)}</div>
+            </section>
+          )}
+          {GROUPS.map(([group, ids]) => {
+            const visible = ids.filter(matches);
+            if (!visible.length) return null;
+            return (
+              <section key={group}>
+                <h2 className={`text-xs font-bold uppercase tracking-wider mb-2 px-1 ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>{group}</h2>
+                <div className={groupCard}>{visible.map(renderRow)}</div>
+              </section>
+            );
+          })}
+          {query && !SECTIONS.some(([id]) => matches(id)) && (
+            <p className={`text-sm text-center py-8 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>No tools match “{hubSearch}”.</p>
+          )}
+        </>
+      ) : (
+        <div className="flex items-center gap-2">
+          <button onClick={() => { setSection(null); setMsg(''); }} aria-label="Back to Business Tools"
+            className={`shrink-0 w-11 h-11 rounded-xl border flex items-center justify-center ${isDark ? 'bg-slate-900 border-slate-800 text-slate-200' : 'bg-white border-slate-200 text-slate-700 shadow-sm'}`}>
+            <ChevronLeft size={20} />
+          </button>
+          <div className="min-w-0">
+            <h1 className={`text-lg font-black leading-tight truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>{sectionLabel(section)}</h1>
+            {PURPOSE[section] && <p className={`text-[13px] leading-snug ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{PURPOSE[section]}</p>}
+          </div>
+        </div>
+      )}
       {section === 'documents' && (
         <div className="space-y-3">
           <div className="flex gap-2" role="tablist" aria-label="Documents">
@@ -222,7 +313,6 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
         </div>
       )}
       {section === 'billing' && <BillingHistory isDark={isDark} />}
-      {PURPOSE[section] && <p className="text-sm text-slate-300">💡 {PURPOSE[section]}</p>}
       {msg && <div className="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-sm break-words">{msg}</div>}
 
       {section === 'calc' && (
@@ -249,7 +339,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                   ...(priced.margin ? [{ description: 'Margin', qty: 1, unit: 'job', unitPrice: priced.margin, vatRate: num(vat) }] : []),
                 ], { user: currentUser, reference: 'From pricing calculator' });
                 setMsg(`Draft quotation ${n} created — open Quotes / Invoices / POs to add the client and send.`);
-                setSection('documents');
+                openSection('documents');
               } catch (e: any) { setMsg(e.message || 'Could not create quotation.'); }
             }}>➡ Create quotation from this price</button>
           </div>
@@ -292,7 +382,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
               const n = await toolsService.createDocument('quotation', lines,
                 { user: currentUser, reference: 'From materials estimator' });
               setMsg(`Draft quotation ${n} created with this materials line — add client/labour in Documents.`);
-              setSection('documents');
+              openSection('documents');
             } catch (e: any) { setMsg(e.message || 'Could not create quotation.'); }
           }}>➡ Add to a quotation</button>
         </div>
@@ -330,19 +420,19 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
         </div>
       )}
 
-      {KIND_FIELDS[section] && (
+      {KIND_FIELDS[section ?? ''] && (
         <>
           <div className={card}>
             <h2 className="font-black">Add {SECTIONS.find(([id]) => id === section)?.[1]}</h2>
-            <T l={TITLES[section]} v={title} set={setTitle} />
+            <T l={TITLES[section ?? '']} v={title} set={setTitle} />
             <div className="grid sm:grid-cols-2 gap-3">
-              {KIND_FIELDS[section].map(([k, l, type]) => type === 'textarea'
+              {KIND_FIELDS[section ?? ''].map(([k, l, type]) => type === 'textarea'
                 ? <div key={k} className="sm:col-span-2"><Field l={l}>
                     <textarea className={input} rows={3} value={fields[k] || ''} onChange={(e) => setF(k, e.target.value)} /></Field></div>
                 : <Field key={k} l={l}><input className={input} type={type || 'text'}
                     inputMode={type === 'number' ? 'decimal' : undefined}
                     value={fields[k] || ''} onChange={(e) => setF(k, e.target.value)} /></Field>)}
-              {['timesheet', 'mileage', 'expense'].includes(section) &&
+              {['timesheet', 'mileage', 'expense'].includes(section ?? '') &&
                 <Field l="Date"><input className={input} type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>}
               {section === 'cert' &&
                 <Field l="Expiry date (reminder 30 days before)"><input className={input} type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>}
@@ -350,7 +440,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                 <Field l="Due date"><input className={input} type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>}
               {section === 'expense' && <N l="Amount €" v={amount} set={setAmount} />}
             </div>
-            {PHOTO_KINDS.includes(section) && (
+            {PHOTO_KINDS.includes(section ?? '') && (
               <Field l={section === 'expense' ? 'Receipt photo' : 'Photo'}>
                 <input className={input} type="file" accept="image/*" onChange={async (e) => {
                   const f = e.target.files?.[0]; if (!f) return;
@@ -361,8 +451,8 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
             )}
             {photo && <img src={photo} alt="" className="w-24 h-24 object-cover rounded-xl" />}
             <button className={btn} disabled={busy} onClick={addRecord}>{busy ? 'Saving…' : editingId ? 'Save changes' : 'Save'}</button>
-            {['timesheet', 'mileage', 'expense'].includes(section) &&
-              <button className={btn2} onClick={() => exportCsv(section)}>⬇ Export CSV for accountant</button>}
+            {['timesheet', 'mileage', 'expense'].includes(section ?? '') &&
+              <button className={btn2} onClick={() => exportCsv(section ?? '')}>⬇ Export CSV for accountant</button>}
             {section === 'stock' && lowStock.length > 0 && (
               <button className={btn2} onClick={async () => {
                 const text = 'Reorder list:\n' + lowStock.map((r) =>
@@ -377,7 +467,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                   const n = await toolsService.createDocument('purchase_order',
                     lowStock.map((r) => ({ description: r.title, qty: Math.max(1, num(r.data.minQty) - num(r.data.qty) + 1), unit: 'item', unitPrice: 0, vatRate: 23 })),
                     { user: currentUser, clientName: lowStock[0]?.data.supplier || '', reference: 'Van stock reorder' });
-                  setMsg(`Draft purchase order ${n} created — open Documents to add prices/supplier and send.`); setSection('documents');
+                  setMsg(`Draft purchase order ${n} created — open Documents to add prices/supplier and send.`); openSection('documents');
                 } catch (e: any) { setMsg(e.message || 'Could not create PO.'); }
               }}>➡ Create purchase order</button>
             )}
@@ -443,11 +533,11 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                         const n = await toolsService.createDocument('quotation',
                           [{ description: 'Work as discussed', qty: 1, unit: 'job', unitPrice: 0, vatRate: 13.5 }],
                           { user: currentUser, clientName: rec.title, reference: 'For customer' });
-                        setMsg(`Draft quotation ${n} for ${rec.title} — open Documents to price and send.`); setSection('documents');
+                        setMsg(`Draft quotation ${n} for ${rec.title} — open Documents to price and send.`); openSection('documents');
                       } catch (e: any) { setMsg(e.message || 'Failed.'); }
                     }}>➡ New quotation</button>
-                    <button className={btn2} onClick={() => { setSection('review_request'); setTitle(`Review — ${rec.title}`); setFields({ client: rec.title }); }}>⭐ Request review</button>
-                    <button className={btn2} onClick={() => { setSection('reminder'); setTitle(`Follow up ${rec.title}`); setFields({ customer: rec.title }); }}>🔁 Set reminder</button>
+                    <button className={btn2} onClick={() => { openSection('review_request'); setTitle(`Review — ${rec.title}`); setFields({ client: rec.title }); }}>⭐ Request review</button>
+                    <button className={btn2} onClick={() => { openSection('reminder'); setTitle(`Follow up ${rec.title}`); setFields({ customer: rec.title }); }}>🔁 Set reminder</button>
                   </>}
                   {rec.kind === 'tool' &&
                     <button className={btn2} onClick={async () => {
