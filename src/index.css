@@ -78,3 +78,19 @@ img, video {
     overscroll-behavior: contain;
   }
 }
+
+/* --- Responsive guard: no horizontal overflow at any width
+   (320 / 360 / 390 / 768 / 1024 / 1440) --- */
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #root { max-width: 100%; overflow-x: clip; }
+body { position: relative; }
+img, video, canvas, svg, iframe { max-width: 100%; }
+pre, code { overflow-x: auto; max-width: 100%; }
+@media (max-width: 767px) {
+  /* Wide tables scroll inside their card instead of pushing the page */
+  table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* Modal / overlay panels never wider than the viewport */
+  .fixed.inset-0 > div { max-width: calc(100vw - 1rem); }
+  /* Admin min-width fields shrink on narrow phones */
+  input, select, textarea { max-width: 100%; }
+}

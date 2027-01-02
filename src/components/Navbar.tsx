@@ -231,8 +231,8 @@ export const Navbar: React.FC<NavbarProps> = ({
     >
       {/* Top emergency broadcast ticker if alerts exist */}
       {nearbyAlertsCount > 0 && (
-        <div className="bg-red-600 text-white px-3 py-1 text-xs font-semibold flex items-center justify-between animate-pulse">
-          <div className="flex items-center space-x-2 truncate">
+        <div className="bg-red-600 text-white px-2 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold flex items-center justify-between gap-2 animate-pulse min-w-0 overflow-hidden">
+          <div className="flex items-center space-x-1.5 min-w-0 flex-1">
             <AlertTriangle className="w-4 h-4 shrink-0 text-yellow-300" />
             <span className="truncate">
               RED ALERT: {nearbyAlertsCount} stolen tool/van incident(s) reported within {formatDistance(pack, 50)} of {currentLocation.town}!
@@ -240,14 +240,14 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
           <button
             onClick={onOpenStolenAlerts}
-            className="ml-2 bg-black/30 hover:bg-black/50 text-white px-2 py-0.5 rounded text-[11px] uppercase tracking-wider font-bold shrink-0 transition cursor-pointer"
+            className="bg-black/30 hover:bg-black/50 text-white px-2 py-0.5 rounded text-[11px] uppercase tracking-wider font-bold shrink-0 transition cursor-pointer"
           >
-            View Alerts
+            <span className="sm:hidden">View</span><span className="hidden sm:inline">View Alerts</span>
           </button>
         </div>
       )}
 
-      <div className="w-full max-w-7xl mx-auto px-2 sm:px-4 h-16 flex items-center justify-between gap-1 sm:gap-2">
+      <div className="w-full max-w-7xl mx-auto px-2 sm:px-4 h-16 flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-hidden">
         {/* Brand */}
         <div className="flex items-center space-x-2 shrink-0">
           <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-400 flex items-center justify-center shadow-lg shadow-amber-500/20 text-slate-950 font-black shrink-0">
@@ -268,7 +268,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Center / Location Selector with GPS Auto-detection */}
-        <div className="relative shrink">
+        <div className="relative min-w-0 flex-1 sm:flex-none">
           <button
             type="button"
             aria-label="Change location"
@@ -277,7 +277,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               setShowLocationMenu(!showLocationMenu);
               setShowNotifMenu(false);
             }}
-            className={`flex min-h-[44px] items-center space-x-1 px-2.5 sm:px-3 py-2 rounded-xl border text-xs font-medium transition cursor-pointer max-w-[150px] sm:max-w-none ${
+            className={`flex min-h-[44px] items-center space-x-1 px-2.5 sm:px-3 py-2 rounded-xl border text-xs font-medium transition cursor-pointer w-full sm:w-auto max-w-[118px] min-[400px]:max-w-[150px] sm:max-w-none ${
               isDark
                 ? 'bg-slate-800/80 hover:bg-slate-800 text-slate-200 border-slate-700/60'
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-300'
@@ -293,7 +293,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {currentLocation.town}
             </span>
             <span
-              className={`text-[8px] font-black px-1 py-0.2 rounded uppercase tracking-wider shrink-0 ${
+              className={`hidden min-[400px]:inline-block text-[8px] font-black px-1 py-0.2 rounded uppercase tracking-wider shrink-0 ${
                 isGpsAuto
                   ? 'bg-emerald-500/20 text-emerald-500 border border-emerald-500/40'
                   : isDark
@@ -589,7 +589,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         {/* Right Actions - Compact & Responsive */}
-        <div className="flex items-center space-x-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0 ml-auto">
           {/* Notification Bell with Dropdown */}
           <div className="relative">
             <button
@@ -718,7 +718,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Profile & Account Button */}
           <button
             onClick={onNavigateToProfile}
-            className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl border transition cursor-pointer ${
+            className={`flex h-11 w-11 sm:w-auto items-center justify-center sm:justify-start gap-1.5 px-0 sm:px-2.5 rounded-xl border transition cursor-pointer shrink-0 ${
               isDark
                 ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white'
                 : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-800'
@@ -729,14 +729,14 @@ export const Navbar: React.FC<NavbarProps> = ({
               <img
                 src={currentUser.avatar}
                 alt={currentUser.name}
-                className="w-5 h-5 rounded-md object-cover"
+                className="w-6 h-6 sm:w-5 sm:h-5 rounded-md object-cover shrink-0"
               />
             ) : (
-              <div className="w-5 h-5 rounded-md bg-slate-800 text-amber-500 flex items-center justify-center text-[8px] font-black border border-amber-500/40">
+              <div className="w-6 h-6 sm:w-5 sm:h-5 rounded-md bg-slate-800 shrink-0 text-amber-500 flex items-center justify-center text-[8px] font-black border border-amber-500/40">
                 {currentUser.name ? initialsFor(currentUser.name) : 'U'}
               </div>
             )}
-            <span className="text-xs font-bold truncate max-w-[75px] sm:max-w-[100px]">
+            <span className="hidden sm:inline text-xs font-bold truncate max-w-[100px]">
               {currentUser.name.split(' ')[0]}
             </span>
           </button>
@@ -744,7 +744,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Stolen Gear Red Alert Button */}
           <button
             onClick={onOpenStolenAlerts}
-            className={`relative flex items-center space-x-1 px-2 py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer ${
+            className={`relative flex h-11 items-center gap-1 px-2 rounded-xl text-[11px] font-bold transition cursor-pointer shrink-0 ${
               nearbyAlertsCount > 0
                 ? 'bg-red-600 hover:bg-red-500 text-white shadow-lg'
                 : isDark

@@ -861,11 +861,11 @@ export const FeedTab: React.FC<FeedTabProps> = ({
                 )}
 
                 <div
-                  className={`flex items-center justify-between gap-2 pt-2 border-t text-xs min-w-0 ${
+                  className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pt-2 border-t text-xs min-w-0 ${
                     isDark ? 'border-slate-800 text-slate-400' : 'border-slate-200 text-slate-500'
                   }`}
                 >
-                  <div className="flex items-center gap-3 sm:gap-4 min-w-0 shrink-0">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:gap-4 min-w-0">
                     <button
                       onClick={() => handleLike(post.id)}
                       className={`flex items-center space-x-1.5 transition cursor-pointer whitespace-nowrap shrink-0 ${
