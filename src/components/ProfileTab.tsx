@@ -50,6 +50,7 @@ import { AdCreatorModal } from './AdCreatorModal';
 import { CvPortfolioSection } from './CvPortfolioSection';
 import { AccountDeletionCard } from './AccountDeletionCard';
 import { BillingHistory } from './BillingHistory';
+import { BusinessDocuments } from './BusinessDocuments';
 import { useCountryPack } from '../context/CountryContext';
 import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatusLabel } from '../config/countries';
 import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
@@ -1384,6 +1385,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
             {profileViews && <p className="text-xs font-bold mb-2">👁 Your profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
             <BillingHistory isDark={isDark} />
+            <BusinessDocuments currentUser={user} isDark={isDark} />
             {/* Supplier section */}
             <div className={`rounded-xl p-4 border mb-3 ${isDark ? 'bg-amber-500/10 border-amber-500/40' : 'bg-amber-50 border-amber-300'}`}>
               <div className="text-sm font-black">🏭 Suppliers, manufacturers & wholesalers</div>

@@ -33,6 +33,7 @@ const StolenGearAlertModal = lazy(() => import('./components/StolenGearAlertModa
 const StripeCheckoutModal = lazy(() => import('./components/StripeCheckoutModal').then((m) => ({ default: m.StripeCheckoutModal })));
 const BuildInfoModal = lazy(() => import('./components/BuildInfoModal').then((m) => ({ default: m.BuildInfoModal })));
 const OnboardingFlow = lazy(() => import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow })));
+const PublicDocumentPage = lazy(() => import('./components/BusinessDocuments').then((m) => ({ default: m.PublicDocumentPage })));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
 
 const TabLoadingFallback: React.FC = () => (
@@ -429,7 +430,9 @@ export default function App() {
   // The dashboard itself shows sign-in / access-denied states; the
   // server enforces admin-only access on every /api/admin/* call.
   if (isAdminRoute) {
-    if (authChecking) return <TabLoadingFallback />;
+    const docToken = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('doc') : null;
+  if (docToken) return (<Suspense fallback={<TabLoadingFallback />}><PublicDocumentPage token={docToken} /></Suspense>);
+  if (authChecking) return <TabLoadingFallback />;
     return (
       <>
         {maintenanceBanner}
