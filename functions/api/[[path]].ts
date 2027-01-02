@@ -665,8 +665,10 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
         break;
       case 'invoice_paid_provider': {
         const months = Math.min(24, Math.max(1, Math.trunc(Number(body.months) || 12)));
-        const plan = target.provider_status === 'verified' ? 'provider_public' : 'provider_private';
-        await mustPatch({ provider_plan: plan, provider_billing_method: 'invoice', provider_expires_at: new Date(Date.now() + months * 30 * 86400000).toISOString() });
+        const verified = target.provider_status === 'verified';
+        const plan = verified ? 'provider_public' : 'provider_private';
+        const expiry = new Date(); expiry.setMonth(expiry.getMonth() + months);
+        await mustPatch({ provider_plan: plan, provider_billing_method: 'invoice', provider_expires_at: expiry.toISOString(), ...(verified ? { is_verified: true } : {}) });
         break;
       }
       case 'reject_provider': {

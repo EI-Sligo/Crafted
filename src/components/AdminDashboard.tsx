@@ -546,12 +546,19 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
     setBusy(`provider:${provider.id}:${action}`);
     setProvidersError(null);
     try {
-      await adminService.userAction(provider.id, action);
-      setNotice(
-        action === 'verify_provider'
-          ? `Verified ${provider.name || provider.email || provider.id}.`
-          : action === 'revoke_verification' ? `Verification revoked for ${provider.name || provider.email || provider.id}.` : `Rejected ${provider.name || provider.email || provider.id}.`
-      );
+      const result = await adminService.userAction(provider.id, action);
+      const who = provider.name || provider.email || provider.id;
+      const expiry = (result as { user?: { provider_expires_at?: string | null } } | null)?.user?.provider_expires_at;
+      const messages: Record<typeof action, string> = {
+        verify_provider: `Verified ${who}.`,
+        invoice_paid_provider: `Invoice/PO marked paid for ${who} — provider plan active${expiry ? ` until ${formatDate(expiry)}` : ' for 12 months'}. Verification unchanged.`,
+        reject_provider: `Rejected ${who} as a provider.`,
+        revoke_verification: `Verification revoked for ${who}.`,
+        verify_supplier: `Supplier verified: ${who}.`,
+        reject_supplier: `Supplier rejected: ${who}.`,
+        revoke_supplier_verification: `Supplier verification revoked for ${who}.`,
+      };
+      setNotice(messages[action]);
       await loadProviders();
       setUsers(null);
     } catch (err) {
@@ -765,7 +772,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
       {header}
 
       {notice && (
-        <div role="status" className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 z-[90] shadow-2xl rounded-2xl border border-emerald-500/40 bg-emerald-500/10 backdrop-blur px-4 py-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400 flex items-center justify-between gap-3">
+        <div role="status" className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] left-3 right-3 sm:left-auto sm:right-4 z-[90] shadow-2xl rounded-2xl border border-emerald-500/40 bg-emerald-500/10 backdrop-blur px-4 py-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400 flex items-center justify-between gap-3">
           <span>{notice}</span>
           <button type="button" onClick={() => setNotice(null)} className="min-h-[44px] px-2 font-black cursor-pointer" aria-label="Dismiss">
             ×
@@ -1382,7 +1389,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     {[provider.trade, provider.town, provider.county].filter(Boolean).join(' · ') || 'No profile details'}
                   </div>
                   <div className={`text-[11px] mt-1 ${muted}`}>
-                    {provider.supplier_type ? <>Supplier: {provider.company_name || provider.name} · {humanize(provider.supplier_type)} · Status: {humanize(provider.supplier_status) || 'Pending'}{provider.website ? <> · {provider.website}</> : null} · </> : <>Plan: {planLabel(provider.provider_plan === 'none' ? null : provider.provider_plan)} · Status: {humanize(provider.provider_status) || 'Pending'} · </>}{provider.provider_org_name ? <>Org: {provider.provider_org_name} · {humanize(provider.training_provider_category as string)} · Domain: {provider.provider_email_domain || '—'}{provider.provider_verification_details ? <> · {provider.provider_verification_details}</> : null} · Billing: {humanize(provider.provider_billing_method as string) || 'None'} · </> : null}Applied{' '}
+                    {provider.supplier_type ? <>Supplier: {provider.company_name || provider.name} · {humanize(provider.supplier_type)} · Status: {humanize(provider.supplier_status) || 'Pending'}{provider.website ? <> · {provider.website}</> : null} · </> : <>Plan: {planLabel(provider.provider_plan === 'none' ? null : provider.provider_plan)} · Verification: {humanize(provider.provider_status) || 'Pending'} · {provider.provider_expires_at && new Date(provider.provider_expires_at).getTime() > Date.now() ? <>✅ Plan active until {formatDate(provider.provider_expires_at)}{provider.provider_billing_method ? ` (${humanize(provider.provider_billing_method)})` : ''} · </> : <>Plan not active · </>}</>}{provider.provider_org_name ? <>Org: {provider.provider_org_name} · {humanize(provider.training_provider_category as string)} · Domain: {provider.provider_email_domain || '—'}{provider.provider_verification_details ? <> · {provider.provider_verification_details}</> : null} · Billing: {humanize(provider.provider_billing_method as string) || 'None'} · </> : null}Applied{' '}
                     {formatDate(provider.created_at)}
                   </div>
                   <div className="flex flex-wrap gap-2 mt-3">
@@ -1395,7 +1402,9 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
                         onClick={() => openConfirm({ title: 'Revoke verification?', body: `${provider.name || provider.email || provider.id} will lose the verified badge and return to verification pending. Their provider plan stays active.`, confirmLabel: 'Revoke verification', action: () => runProviderAction(provider, 'revoke_verification') })}
                         className={btn}>Revoke verification</button>
-                      <button type="button" onClick={() => void runProviderAction(provider, 'invoice_paid_provider')} className={primaryBtn}>Mark invoice/PO paid (12 months)</button></>
+                      <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
+                        onClick={() => openConfirm({ title: 'Mark invoice/PO paid?', body: `${provider.name || provider.email || provider.id} gets 12 months of the ${provider.provider_status === 'verified' ? 'reduced public' : 'private'} provider plan from today. Their verification status does not change.`, confirmLabel: 'Mark paid (12 months)', action: () => runProviderAction(provider, 'invoice_paid_provider') })}
+                        className={primaryBtn}>{provider.provider_expires_at && new Date(provider.provider_expires_at).getTime() > Date.now() ? 'Extend invoice/PO paid (+12 months)' : 'Mark invoice/PO paid (12 months)'}</button></>
                     ) : (
                       <>
                     <button type="button" disabled={busy !== null && busy.startsWith(`provider:${provider.id}:`)}
