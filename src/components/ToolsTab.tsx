@@ -126,6 +126,29 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
     } catch (e: any) { setMsg(e.message || 'Could not load tools data.'); }
   };
   useEffect(() => { void load(); }, []);
+  // Notification deep link: open the exact section/record.
+  useEffect(() => {
+    try {
+      const dl = JSON.parse(sessionStorage.getItem('crafted-deep-link') || 'null');
+      if (!dl || Date.now() - dl.at > 5 * 60 * 1000) return;
+      if (String(dl.type).startsWith('document') || dl.linkType === 'document') {
+        setSection('documents');
+        setMsg('Opened from notification — your document is in the list below.');
+      } else if (String(dl.type).startsWith('credit') || String(dl.type).startsWith('billing')
+        || String(dl.type).startsWith('payment') || dl.linkType === 'billing') {
+        setSection('billing');
+      } else if (dl.linkId && records.length) {
+        const rec = records.find((r) => r.id === dl.linkId);
+        if (rec) {
+          setSection(rec.kind === 'job' ? 'job_tracker' : rec.kind);
+          setListSearch(rec.title);
+          setMsg(`Opened from notification: ${rec.title}`);
+          sessionStorage.removeItem('crafted-deep-link');
+        }
+      }
+    } catch { /* ignore */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [records.length]);
 
   // Calculators state
   const [dayRate, setDayRate] = useState('300'); const [days, setDays] = useState('1');

@@ -36,6 +36,7 @@ import { storageService } from '../services/storage';
 import { appendPage, DEFAULT_PAGE_SIZE } from '../utils/pagination';
 import { LoadMoreButton } from './LoadMoreButton';
 import { supabaseService } from '../services/supabaseService';
+import { supabase } from '../services/supabaseClient';
 import { calculateHaversineDistanceKm } from '../utils/calculations';
 import { SortSelect, usePersistentSort } from './SortSelect';
 import { sortItems, ts } from '../utils/sorting';
@@ -327,6 +328,14 @@ export const JobsTab: React.FC<JobsTabProps> = ({
     }
   };
 
+  const [enquiries, setEnquiries] = useState<any[]>([]);
+  useEffect(() => {
+    supabase.from('job_enquiries').select('*').eq('status', 'open')
+      .order('created_at', { ascending: false }).limit(50)
+      .then(({ data }) => setEnquiries(data || []), () => setEnquiries([]));
+  }, []);
+  const isHomeowner = currentUser.accountType === 'homeowner';
+
   return (
     <div className="pb-16 max-w-4xl mx-auto px-3 sm:px-4 py-4 space-y-4">
       {/* Top Banner */}
@@ -348,7 +357,7 @@ export const JobsTab: React.FC<JobsTabProps> = ({
             Advertise for apprentices, qualified and experienced tradespeople, labourers, or subcontract packages {pack.copy.acrossCountry}.
           </p>
 
-          <div className="grid grid-cols-2 gap-2">
+          {!isHomeowner && (<div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => {
                 const next = !showDemandRadar;
@@ -384,8 +393,31 @@ export const JobsTab: React.FC<JobsTabProps> = ({
               <Plus className="w-4 h-4" />
               <span>Post a Job (From {formatMoney(pack, 0.99)})</span>
             </button>
-          </div>
+          </div>)}
         </div>
+      </div>
+
+      {/* Homeowner job enquiries */}
+      <div className="c-card p-4 space-y-3">
+        <h2 className="font-black">Homeowner job enquiries</h2>
+        <p className="text-sm c-muted">{isHomeowner
+          ? 'Post yours from Profile — free. Tradespeople message you here.'
+          : 'Customers looking for a tradesperson. Message them to quote.'}</p>
+        {enquiries.length === 0 && <p className="text-sm c-muted">No open enquiries right now.</p>}
+        {enquiries.map((e) => (
+          <div key={e.id} className="c-surface-2 rounded-xl p-3 text-sm space-y-1">
+            <b>{e.title}</b> <span className="c-muted">· {e.trade} · {e.town}, Co. {e.county}{e.budget ? ` · Budget ${e.budget}` : ''}</span>
+            {e.description && <p className="c-muted">{e.description}</p>}
+            <p className="c-muted text-xs">From {e.homeowner_name || 'a homeowner'} · {new Date(e.created_at).toLocaleDateString('en-IE')}</p>
+            {e.homeowner_id !== currentUser.id && (
+              <button className="c-btn-secondary px-3 py-2 min-h-[44px] text-sm inline-flex items-center gap-1.5"
+                onClick={() => onOpenChatWithJob(storageService.startOrOpenConversationWithUser(
+                  { id: e.homeowner_id, name: e.homeowner_name || 'Homeowner', avatar: '', trade: e.trade } as UserProfile,
+                  { tag: `Job enquiry: ${e.title}`, type: 'general' }))}>
+                <MessageSquare size={15} /> Message homeowner</button>
+            )}
+          </div>
+        ))}
       </div>
 
       {/* Trade Demand and Rate Radar */}

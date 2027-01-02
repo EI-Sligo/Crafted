@@ -47,7 +47,8 @@ interface NavbarProps {
   onNavigateToProfile: () => void;
   onNavigateToMessages?: () => void;
   onNavigateToJobs?: () => void;
-  onNavigateTab?: (tab: 'feed' | 'marketplace' | 'jobs' | 'courses' | 'messages' | 'profile') => void;
+  onNavigateTab?: (tab: 'feed' | 'find' | 'marketplace' | 'jobs' | 'courses' | 'messages' | 'tools' | 'profile') => void;
+  onOpenConversation?: (conversationId: string) => void;
   onLogout: () => void;
 }
 
@@ -59,6 +60,7 @@ interface NotificationItem {
   isRead: boolean;
   type: string;
   linkType?: string;
+  linkId?: string;
   badgeColor: string;
 }
 
@@ -80,6 +82,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onNavigateToMessages,
   onNavigateToJobs,
   onNavigateTab,
+  onOpenConversation,
   onLogout,
 }) => {
   const pack = useCountryPack();
@@ -155,6 +158,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         isRead: n.isRead,
         type: n.type,
         linkType: n.linkType,
+        linkId: n.linkId,
         badgeColor: n.type.startsWith('stolen') ? 'text-red-400'
           : n.type.startsWith('document') ? 'text-emerald-400'
           : n.type === 'message' ? 'text-sky-400' : 'text-amber-400',
@@ -173,16 +177,44 @@ export const Navbar: React.FC<NavbarProps> = ({
     void supabaseService.markNotificationsRead([item.id]);
     setShowNotifMenu(false);
 
-    // Route to destination by notification type / link
-    const go = (tab: 'feed' | 'marketplace' | 'jobs' | 'courses' | 'messages' | 'profile') =>
+    // Deep-link to the exact item, not just its tab. The target screen
+    // reads the stored id on mount and scrolls/highlights/opens it.
+    const store = (key: string, value?: string) => {
+      try {
+        if (value) sessionStorage.setItem(key, value);
+        sessionStorage.setItem('crafted-deep-link', JSON.stringify({
+          type: item.type, linkType: item.linkType || '', linkId: item.linkId || '', at: Date.now(),
+        }));
+      } catch { /* ignore */ }
+    };
+    const go = (tab: 'feed' | 'find' | 'marketplace' | 'jobs' | 'courses' | 'messages' | 'tools' | 'profile') =>
       onNavigateTab ? onNavigateTab(tab) : onNavigateToProfile();
-    if (item.type.startsWith('stolen') || item.linkType === 'stolen') onOpenStolenAlerts();
-    else if (item.type === 'message' || item.linkType === 'conversation') go('messages');
-    else if (item.linkType === 'classified' || item.type.startsWith('classified') || item.type === 'boost_expiry') go('marketplace');
-    else if (item.linkType === 'job' || item.type.startsWith('job')) go('jobs');
-    else if (item.linkType === 'course' || item.type.startsWith('course')) go('courses');
-    else if (item.linkType === 'post' || item.type === 'comment' || item.type === 'like') go('feed');
-    else go('profile'); // documents, billing, credits, verification, follows
+    const t = item.type; const lt = item.linkType || '';
+    if (t === 'review_received' || t === 'review_reported' || lt === 'review') {
+      store('crafted-deep-link-review', item.linkId); go('profile');
+    } else if (t.startsWith('document') || lt === 'document') {
+      store('crafted-deep-link-document', item.linkId); go('profile');
+    } else if (t === 'message' || lt === 'conversation' || lt === 'message') {
+      store('crafted-deep-link-conversation', item.linkId);
+      if (item.linkId && onOpenConversation) onOpenConversation(item.linkId);
+      else go('messages');
+    } else if (t.startsWith('stolen') || lt === 'stolen' || lt === 'stolen_alert') {
+      store('crafted-deep-link-stolen', item.linkId); onOpenStolenAlerts();
+    } else if (lt === 'classified' || t.startsWith('classified') || t === 'boost_expiry' || t === 'listing_expiry') {
+      store('crafted-deep-link-classified', item.linkId); go('marketplace');
+    } else if (lt === 'job' || t.startsWith('job') || t === 'job_application') {
+      store('crafted-deep-link-job', item.linkId); go('jobs');
+    } else if (lt === 'course' || t.startsWith('course')) {
+      store('crafted-deep-link-course', item.linkId); go('courses');
+    } else if (lt === 'tools' || t.startsWith('snag') || t.startsWith('variation') || t.startsWith('tool_') || t === 'cert_expiry') {
+      store('crafted-deep-link-tool', item.linkId); go('profile');
+    } else if (t.startsWith('credit') || t.startsWith('billing') || t.startsWith('payment') || t.startsWith('subscription') || lt === 'billing') {
+      store('crafted-deep-link-billing', item.linkId); go('profile');
+    } else if (lt === 'post' || t === 'comment' || t === 'like' || t === 'follow') {
+      store('crafted-deep-link-post', item.linkId); go(t === 'follow' ? 'find' : 'feed');
+    } else {
+      store('crafted-deep-link-profile', item.linkId); go('profile');
+    }
   };
 
   const handleMarkAllRead = () => {

@@ -54,6 +54,7 @@ import { CvPortfolioSection } from './CvPortfolioSection';
 import { AccountDeletionCard } from './AccountDeletionCard';
 import { ToolsTab } from './ToolsTab';
 import { ProfileReviews } from './ProfileReviews';
+import { HomeownerHome } from './HomeownerHome';
 import { useCountryPack } from '../context/CountryContext';
 import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatusLabel } from '../config/countries';
 import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
@@ -72,6 +73,7 @@ interface ProfileTabProps {
   gpsLoading?: boolean;
   locationMethodDesc?: string;
   onLogout?: () => void;
+  onNavigateFind?: () => void;
 }
 
 export const ProfileTab: React.FC<ProfileTabProps> = ({
@@ -85,6 +87,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   gpsLoading = false,
   locationMethodDesc = '',
   onLogout,
+  onNavigateFind,
 }) => {
   const pack = useCountryPack();
   const { isDark, theme, toggleTheme, setTheme } = useTheme();
@@ -129,6 +132,19 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     return () => unsubscribe();
   }, []);
   const [activeSubTab, setActiveSubTab] = useState<'cv' | 'credentials' | 'groups' | 'tools' | 'settings'>('cv');
+  // Notification deep links: document/tool/billing open Business Tools.
+  useEffect(() => {
+    try {
+      const dl = JSON.parse(sessionStorage.getItem('crafted-deep-link') || 'null');
+      if (dl && Date.now() - dl.at < 5 * 60 * 1000
+        && (String(dl.type).startsWith('document') || dl.linkType === 'document'
+          || dl.linkType === 'tools' || String(dl.type).startsWith('snag')
+          || String(dl.type).startsWith('variation') || String(dl.type).startsWith('credit')
+          || String(dl.type).startsWith('billing') || String(dl.type).startsWith('payment'))) {
+        setActiveSubTab('tools');
+      }
+    } catch { /* ignore */ }
+  }, []);
   const [showAddProjectModal, setShowAddProjectModal] = useState(false);
   const [showNewGroupModal, setShowNewGroupModal] = useState(false);
   const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<string | null>(null);
@@ -306,6 +322,21 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   };
 
   const followedUsers = storageService.getUsers().filter((u) => user.followingUserIds.includes(u.id));
+
+  if (user.accountType === 'homeowner') {
+    return (
+      <div className="pb-16 max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-4">
+        <div className={`rounded-2xl p-4 sm:p-5 border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
+          <h1 className={`text-lg font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>{user.name}</h1>
+          <p className="text-xs c-muted">Homeowner · {formatLocation(pack, user.location)} · {user.email}</p>
+          {onLogout && <button onClick={onLogout} className="c-btn-secondary px-3 py-2 min-h-[44px] text-sm mt-3">Sign out</button>}
+        </div>
+        <HomeownerHome currentUser={user}
+          onFind={() => onNavigateFind?.()}
+          onUpgraded={() => window.location.reload()} />
+      </div>
+    );
+  }
 
   return (
     <div className="pb-16 max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-4">

@@ -66,7 +66,7 @@ export const toolsService = {
   async reviewsFor(ownerId: string): Promise<any[]> {
     if (!ownerId) return [];
     const { data, error } = await supabase.from('tool_reviews')
-      .select('id,record_id,owner_id,rating,reviewer_name,body,created_at')
+      .select('id,record_id,owner_id,rating,reviewer_name,body,created_at,owner_reply,owner_reply_at,is_hidden,reported_at')
       .eq('owner_id', ownerId)
       .order('created_at', { ascending: false }).limit(100);
     if (error) return [];
