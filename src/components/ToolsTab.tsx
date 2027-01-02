@@ -16,7 +16,7 @@ const btn = 'rounded-xl bg-amber-500 text-slate-950 font-bold px-4 py-2.5 min-h-
 const btn2 = 'rounded-xl bg-slate-800 border border-slate-700 text-slate-100 font-bold px-3 py-2 min-h-[44px] text-sm';
 const card = 'rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-3';
 const eur = (n: number) => `€${(Number(n) || 0).toFixed(2)}`;
-const num = (v: string) => parseFloat(v) || 0;
+const num = (v: any) => parseFloat(v) || 0;
 
 function Field({ l, children }: any) { return <div><span className={label}>{l}</span>{children}</div>; }
 function N({ l, v, set, step = 'any' }: any) {
@@ -92,8 +92,8 @@ const PHOTO_KINDS = ['tool', 'snag', 'expense', 'variation'];
 
 export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({ currentUser, currentLocation }) => {
   const [section, setSection] = useState<string | null>(null);
-  const [favourites, setFavourites] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('crafted-tool-favourites') || '[]'); } catch { return []; } });
-  const [recent, setRecent] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('crafted-tool-recent') || '[]'); } catch { return []; } });
+  const [favourites, setFavourites] = useState<string[]>(() => { try { const v = JSON.parse(localStorage.getItem('crafted-tool-favourites') || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } });
+  const [recent, setRecent] = useState<string[]>(() => { try { const v = JSON.parse(localStorage.getItem('crafted-tool-recent') || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } });
   const openSection = (id: string) => {
     setSection(id); setMsg('');
     setRecent((r) => { const next = [id, ...r.filter((x) => x !== id)].slice(0, 4); try { localStorage.setItem('crafted-tool-recent', JSON.stringify(next)); } catch {} return next; });
@@ -133,12 +133,6 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
   const [matPrice, setMatPrice] = useState(''); const [matKind, setMatKind] = useState('plasterboard'); const [matA, setMatA] = useState(''); const [matB, setMatB] = useState('2'); const [waste, setWaste] = useState('10');
   const mat = estimateMaterial(matKind, num(matA), num(matB), num(waste));
 
-  const [convV, setConvV] = useState('1'); const [convFrom, setConvFrom] = useState('ft'); const [convTo, setConvTo] = useState('m');
-  const [ov, setOv] = useState('230'); const [oi, setOi] = useState(''); const [or, setOr] = useState('');
-  const ohm = ohmsLaw(num(ov), num(oi), num(or));
-  const [vdMv, setVdMv] = useState('7.3'); const [vdA, setVdA] = useState('16'); const [vdL, setVdL] = useState('20');
-  const vd = voltageDrop(num(vdMv), num(vdA), num(vdL));
-  const [kw, setKw] = useState('2.3');
 
   // Record form state
   const [editingId, setEditingId] = useState<string | null>(null);
