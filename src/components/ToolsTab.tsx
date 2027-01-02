@@ -483,6 +483,20 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
             )}
             {section === 'review_request' && <p className="text-sm text-slate-400">
               Create after an invoice is paid, share the link — client leaves a star review, you get notified.</p>}
+            {section === 'review_request' && (
+              <div className={card}>
+                <h3 className="font-black">Reviews received{reviews.length > 0 ? ` — ${(reviews.reduce((a, r) => a + Number(r.rating || 0), 0) / reviews.length).toFixed(1)} average from ${reviews.length} review${reviews.length === 1 ? '' : 's'}` : ''}</h3>
+                {reviews.length === 0 && <p className="text-sm c-muted">No reviews yet. Share a review link after a paid job and reviews will appear here and on your profile.</p>}
+                {reviews.map((r) => (
+                  <div key={r.id} className="text-sm space-y-0.5">
+                    <p><span className="text-amber-500 font-black">{'★'.repeat(Math.max(0, Math.min(5, Number(r.rating) || 0)))}{'☆'.repeat(5 - Math.max(0, Math.min(5, Number(r.rating) || 0)))}</span>{' '}
+                      <b>{r.reviewer_name || 'Customer'}</b>{r.created_at ? <span className="c-muted"> · {new Date(r.created_at).toLocaleDateString('en-IE', { day: 'numeric', month: 'short', year: 'numeric' })}</span> : null}</p>
+                    {r.body && <p className="c-muted">{r.body}</p>}
+                  </div>
+                ))}
+                <p className="text-xs c-muted">Also shown on your public profile.</p>
+              </div>
+            )}
           </div>
 
           {section === 'expense' && (() => { const s = expenseSummary(kindRecords); return (
@@ -610,11 +624,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
               </div>
             ))}
           </div>
-          {section === 'review_request' && reviews.length > 0 && (
-            <div className={card}><h3 className="font-black">Reviews received</h3>
-              {reviews.map((r) => <p key={r.id} className="text-sm">{'⭐'.repeat(r.rating)} {r.reviewer_name} — {r.body}</p>)}
-            </div>
-          )}
+
         </>
       )}
     </div>

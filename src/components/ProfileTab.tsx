@@ -53,6 +53,7 @@ import { AdCreatorModal } from './AdCreatorModal';
 import { CvPortfolioSection } from './CvPortfolioSection';
 import { AccountDeletionCard } from './AccountDeletionCard';
 import { ToolsTab } from './ToolsTab';
+import { ProfileReviews } from './ProfileReviews';
 import { useCountryPack } from '../context/CountryContext';
 import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatusLabel } from '../config/countries';
 import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
@@ -514,6 +515,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           </div>
         </div>
       </div>
+
+      <ProfileReviews userId={user.id} isOwner />
 
       {/* FIXED SUBTABS BAR: Responsive 5-column grid on desktop/tablet, smooth horizontal scroll on mobile */}
       {/* Guaranteed to NOT cut off "Tiers & Admin" on any screen size (iOS, Android, or Web) */}
