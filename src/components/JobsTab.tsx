@@ -326,25 +326,25 @@ export const JobsTab: React.FC<JobsTabProps> = ({
   return (
     <div className="pb-16 max-w-4xl mx-auto px-3 sm:px-4 py-4 space-y-4">
       {/* Top Banner */}
-      <div className={`rounded-3xl p-4 sm:p-8 border relative overflow-hidden shadow-xl ${
+      <div className={`rounded-2xl p-3 sm:p-5 border relative overflow-hidden shadow-sm ${
         isDark ? 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/40 border-slate-800' : 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-900 text-white border-slate-800'
       }`}>
         <div className="absolute right-4 top-1/2 -translate-y-1/2 opacity-10 hidden sm:block">
           <Briefcase className="w-48 h-48 text-amber-500" />
         </div>
-        <div className="relative z-10 space-y-3 max-w-2xl">
-          <div className="inline-flex items-center space-x-2 bg-amber-500/20 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider">
+        <div className="relative z-10 space-y-2 max-w-2xl">
+          <div className="hidden sm:inline-flex items-center space-x-2 bg-amber-500/20 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider">
             <Award className="w-3.5 h-3.5" />
             <span>Irish Site Opportunities & Subcontract Hub</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+          <h1 className="text-lg sm:text-2xl font-black tracking-tight text-white">
             Trades & Apprenticeship Jobs
           </h1>
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+          <p className="hidden sm:block text-sm text-slate-300 leading-relaxed">
             Advertise for apprentices, qualified and experienced tradespeople, labourers, or subcontract packages {pack.copy.acrossCountry}.
           </p>
 
-          <div className="flex flex-wrap items-center gap-2 pt-2">
+          <div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => {
                 const next = !showDemandRadar;
@@ -363,19 +363,19 @@ export const JobsTab: React.FC<JobsTabProps> = ({
                   })();
                 }
               }}
-              className={`px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center space-x-1.5 border ${
+              className={`px-2 py-2.5 min-h-[44px] rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center space-x-1.5 border ${
                 showDemandRadar
                   ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-sm'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
               }`}
             >
               <TrendingUp className={`w-4 h-4 ${showDemandRadar ? 'text-slate-950' : 'text-amber-500'}`} />
-              <span>{showDemandRadar ? 'Hide Irish Radar' : 'Irish Demand & Day-Rate Radar'}</span>
+              <span>{showDemandRadar ? 'Hide Radar' : 'Demand Radar'}</span>
             </button>
 
             <button
               onClick={openCreateModal}
-              className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-1.5 shadow-lg"
+              className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-2 py-2.5 min-h-[44px] rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-1.5 shadow-lg"
             >
               <Plus className="w-4 h-4" />
               <span>Post a Job (From {formatMoney(pack, 0.99)})</span>

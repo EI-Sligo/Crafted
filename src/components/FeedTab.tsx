@@ -498,38 +498,38 @@ export const FeedTab: React.FC<FeedTabProps> = ({
             </div>
           )}
       {/* Top Banner */}
-      <div className={`rounded-3xl p-4 sm:p-8 border relative overflow-hidden shadow-xl ${
+      <div className={`rounded-2xl p-3 sm:p-5 border relative overflow-hidden shadow-sm ${
         isDark ? 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/40 border-slate-800' : 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-900 text-white border-slate-800'
       }`}>
         <div className="absolute right-4 top-1/2 -translate-y-1/2 opacity-10 hidden sm:block">
           <Flame className="w-48 h-48 text-amber-500" />
         </div>
-        <div className="relative z-10 space-y-3 max-w-2xl">
-          <div className="inline-flex items-center space-x-2 bg-amber-500/20 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider">
+        <div className="relative z-10 space-y-2 max-w-2xl">
+          <div className="hidden sm:inline-flex items-center space-x-2 bg-amber-500/20 text-amber-400 border border-amber-500/30 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider">
             <Sparkles className="w-3.5 h-3.5" />
             <span>{pack.copy.community}</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-            Site Feed & Updates
+          <h1 className="text-lg sm:text-2xl font-black tracking-tight text-white">
+            Site Feed
           </h1>
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+          <p className="hidden sm:block text-sm text-slate-300 leading-relaxed">
             Real-time updates, photos, and site notes from tradespeople {pack.copy.acrossCountry}.
           </p>
 
-          <div className="pt-1 flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <button
               onClick={() => setShowCreateModal(true)}
               className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-1.5 shadow-lg min-h-[44px]"
             >
               <Plus className="w-4 h-4" />
-              <span>Create Post / Update</span>
+              <span>Create Post</span>
             </button>
             <button
               onClick={() => setShowAdModal(true)}
               className="bg-white/10 hover:bg-white/20 text-amber-300 border border-amber-500/40 font-black px-4 py-2.5 rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-1.5 min-h-[44px]"
             >
               <Sparkles className="w-4 h-4" />
-              <span>Advertise on the Feed</span>
+              <span>Advertise</span>
             </button>
           </div>
           <AdCreatorModal
