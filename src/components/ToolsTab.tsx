@@ -6,6 +6,8 @@ import { useTheme } from '../context/ThemeContext';
 import { Calculator, BookOpen, Wrench, ClipboardList, Users, Clock, Car, Receipt, BadgeCheck, Package, BellRing, Star, HardHat, FileText, CreditCard, Search, ChevronRight, ChevronLeft } from 'lucide-react';
 import { priceJob, estimateMaterial, toCsv, FREE_RECORD_LIMIT } from '../utils/tradesTools';
 import { PriceBook } from './PriceBook';
+import { EXPENSE_CATEGORIES, filterExpenses, expenseSummary, expenseCsvRows, accountantHtml } from '../utils/expenses';
+import { takePhoto, isNativeApp } from '../services/native';
 
 const input = 'w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2.5 text-sm text-slate-100 min-h-[44px]';
 const label = 'block text-xs font-bold text-slate-400 mb-1';
@@ -52,7 +54,7 @@ const KIND_FIELDS: Record<string, [string, string, string?][]> = {
   customer: [['phone', 'Phone'], ['email', 'Email'], ['address', 'Address'], ['notes', 'Notes', 'textarea']],
   timesheet: [['job', 'Job / client'], ['hours', 'Hours', 'number'], ['rate', 'Rate €/hr', 'number']],
   mileage: [['from', 'From'], ['to', 'To'], ['km', 'Kilometres', 'number'], ['ratePerKm', 'Rate €/km', 'number']],
-  expense: [['category', 'Category (fuel, materials…)'], ['supplier', 'Supplier']],
+  expense: [['category', 'Category'], ['supplier', 'Supplier'], ['vatRate', 'VAT % on receipt', 'number']],
   cert: [['number', 'Cert / card number'], ['issuer', 'Issuer (SOLAS, Safe Pass…)']],
   stock: [['qty', 'Qty in van', 'number'], ['minQty', 'Reorder below', 'number'], ['supplier', 'Usual supplier']],
   reminder: [['customer', 'Customer'], ['notes', 'Notes', 'textarea']],
@@ -138,6 +140,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
   // Record form state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [listSearch, setListSearch] = useState('');
+  const [expRange, setExpRange] = useState('all'); const [expMonth, setExpMonth] = useState(''); const [customCat, setCustomCat] = useState('');
   const [matLines, setMatLines] = useState<any[]>([]);
   const [docTab, setDocTab] = useState<'created'|'received'|'all'>('created');
   const [receivedDocs, setReceivedDocs] = useState<any[]>([]);
@@ -145,9 +148,14 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
   const [due, setDue] = useState(''); const [amount, setAmount] = useState(''); const [photo, setPhoto] = useState('');
   const setF = (k: string, v: string) => setFields((f) => ({ ...f, [k]: v }));
 
-  const kindRecords = useMemo(() => records.filter((r) => r.kind === section)
-    .filter((r) => !listSearch || `${r.title} ${JSON.stringify(r.data)}`.toLowerCase().includes(listSearch.toLowerCase())),
-    [records, section, listSearch]);
+  const kindRecords = useMemo(() => {
+    let list = records.filter((r) => r.kind === section)
+      .filter((r) => !listSearch || `${r.title} ${JSON.stringify(r.data)}`.toLowerCase().includes(listSearch.toLowerCase()));
+    if (section === 'expense') list = filterExpenses(list, expRange, expMonth);
+    return list;
+  }, [records, section, listSearch, expRange, expMonth]);
+  const customCategories = records.filter((r) => r.kind === 'expense_category').map((r) => r.title);
+  const expenseCats = [...EXPENSE_CATEGORIES, ...customCategories.filter((c) => !EXPENSE_CATEGORIES.includes(c))];
   const lowStock = records.filter((r) => r.kind === 'stock' && num(r.data.qty) <= num(r.data.minQty));
 
   const addRecord = async () => {
@@ -394,7 +402,14 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
             <h2 className="font-black">Add {SECTIONS.find(([id]) => id === section)?.[1]}</h2>
             <T l={TITLES[section ?? '']} v={title} set={setTitle} />
             <div className="grid sm:grid-cols-2 gap-3">
-              {KIND_FIELDS[section ?? ''].map(([k, l, type]) => type === 'textarea'
+              {KIND_FIELDS[section ?? ''].map(([k, l, type]) => section === 'expense' && k === 'category'
+                ? <Field key={k} l="Category"><select className={input} value={fields.category || 'Other'} onChange={(e) => setF('category', e.target.value)}>
+                    {expenseCats.map((c) => <option key={c}>{c}</option>)}</select>
+                    <span className="flex gap-2 mt-2"><input className={input} placeholder="Add custom category…" value={customCat} onChange={(e) => setCustomCat(e.target.value)} />
+                    <button type="button" className={btn2} onClick={async () => { const c = customCat.trim(); if (!c) return;
+                      try { await toolsService.create('expense_category', c, {}); setF('category', c); setCustomCat(''); await load(); setMsg(`Category "${c}" saved for you.`); }
+                      catch (e: any) { setMsg(e.message || 'Could not save category.'); } }}>+ Add</button></span></Field>
+                : type === 'textarea'
                 ? <div key={k} className="sm:col-span-2"><Field l={l}>
                     <textarea className={input} rows={3} value={fields[k] || ''} onChange={(e) => setF(k, e.target.value)} /></Field></div>
                 : <Field key={k} l={l}><input className={input} type={type || 'text'}
@@ -410,11 +425,21 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
             </div>
             {PHOTO_KINDS.includes(section ?? '') && (
               <Field l={section === 'expense' ? 'Receipt photo' : 'Photo'}>
-                <input className={input} type="file" accept="image/*" onChange={async (e) => {
-                  const f = e.target.files?.[0]; if (!f) return;
-                  try { setPhoto(await toolsService.uploadPhoto(f)); setMsg('Photo uploaded.'); }
-                  catch (err: any) { setMsg(err.message || 'Photo upload failed.'); }
-                }} />
+                <span className="flex flex-wrap gap-2">
+                  <label className={`${btn2} inline-flex items-center cursor-pointer`}>📷 Take photo
+                    <input className="sr-only" type="file" accept="image/*" capture="environment" onChange={async (e) => {
+                      const f = e.target.files?.[0]; if (!f) return;
+                      try { setPhoto(await toolsService.uploadPhoto(f)); setMsg('Photo uploaded.'); }
+                      catch (err: any) { setMsg(err.message || 'Photo upload failed.'); } }} /></label>
+                  <label className={`${btn2} inline-flex items-center cursor-pointer`}>Upload photo
+                    <input className="sr-only" type="file" accept="image/*" onChange={async (e) => {
+                      const f = e.target.files?.[0]; if (!f) return;
+                      try { setPhoto(await toolsService.uploadPhoto(f)); setMsg('Photo uploaded.'); }
+                      catch (err: any) { setMsg(err.message || 'Photo upload failed.'); } }} /></label>
+                  {isNativeApp() && <button type="button" className={btn2} onClick={async () => {
+                    try { const url = await takePhoto(); if (url) { setPhoto(url); setMsg('Photo uploaded.'); } }
+                    catch (err: any) { setMsg(err.message || 'Camera failed.'); } }}>Open camera</button>}
+                </span>
               </Field>
             )}
             {photo && <img src={photo} alt="" className="w-24 h-24 object-cover rounded-xl" />}
@@ -443,6 +468,33 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
               Create after an invoice is paid, share the link — client leaves a star review, you get notified.</p>}
           </div>
 
+          {section === 'expense' && (() => { const s = expenseSummary(kindRecords); return (
+            <div className={card}>
+              <h3 className="font-black">Receipts by timeframe</h3>
+              <div className="flex flex-wrap gap-2">
+                <select className={`${input} w-auto`} value={expRange} onChange={(e) => setExpRange(e.target.value)} aria-label="Timeframe">
+                  <option value="all">All time</option><option value="month">Month…</option>
+                  <option value="lastMonth">Last month</option><option value="quarter">Last 3 months</option>
+                  <option value="year">This year</option></select>
+                {expRange === 'month' && <input className={`${input} w-auto`} type="month" value={expMonth} onChange={(e) => setExpMonth(e.target.value)} aria-label="Month" />}
+              </div>
+              <p className="text-sm">{s.count} receipts · Gross <b>{eur(s.gross)}</b> · VAT {eur(s.vat)} · Net {eur(s.net)}</p>
+              <div className="text-sm space-y-0.5">{Object.entries(s.byCategory).sort((a, b) => b[1].gross - a[1].gross)
+                .map(([c, v]) => <p key={c}>{c}: {v.count} · {eur(v.gross)} (VAT {eur(v.vat)})</p>)}</div>
+              <div className="flex flex-wrap gap-2">
+                <button className={btn} onClick={() => {
+                  const label = expRange === 'month' && expMonth ? expMonth : expRange;
+                  const w = window.open('', '_blank'); if (!w) { setMsg('Allow pop-ups to print the accountant file.'); return; }
+                  w.document.write(accountantHtml(kindRecords, label, currentUser?.companyName || currentUser?.name || ''));
+                  w.document.close(); w.focus(); w.print();
+                }}>🧾 Accountant file (PDF summary + receipt images)</button>
+                <button className={btn2} onClick={() => {
+                  const blob = new Blob([toCsv(expenseCsvRows(kindRecords))], { type: 'text/csv' });
+                  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+                  a.download = 'crafted-expenses.csv'; a.click(); URL.revokeObjectURL(a.href);
+                }}>⬇ Export CSV</button>
+              </div>
+            </div>); })()}
           <input className={input} placeholder={`Search ${section.replace('_',' ')} list…`}
             value={listSearch} onChange={(e) => setListSearch(e.target.value)} aria-label="Search list" />
           <div className="space-y-3">

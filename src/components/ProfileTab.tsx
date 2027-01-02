@@ -377,6 +377,9 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             >
               <Camera className="w-3.5 h-3.5" />
             </label>
+            <input type="file" id="avatar-camera" accept="image/*" capture="environment"
+              onChange={handleAvatarChange} className="sr-only absolute w-px h-px opacity-0" />
+            <label htmlFor="avatar-camera" className="text-[11px] font-bold text-amber-500 cursor-pointer block mt-1">📷 Take photo</label>
             <input
               type="file"
               id="avatar-upload"
@@ -1668,6 +1671,9 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                   isDark ? 'border-slate-700 bg-slate-800/40' : 'border-slate-300 bg-slate-50'
                 }`}
               >
+                <input type="file" id="portfolio-camera" accept="image/*" capture="environment"
+                  onChange={handleProjectImageUpload} className="sr-only absolute w-px h-px opacity-0" />
+                <label htmlFor="portfolio-camera" className="cursor-pointer text-xs text-amber-500 font-semibold hover:underline block mb-1">📷 Take photo</label>
                 <input
                   type="file"
                   id="portfolio-photo-upload"
