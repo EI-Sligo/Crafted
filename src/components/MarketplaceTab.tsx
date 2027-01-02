@@ -471,7 +471,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
 
                   {/* Boosted Gold Badge */}
                   {item.isBoosted && (
-                    <div className="absolute top-2.5 left-2.5 bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full flex items-center space-x-1 shadow-md">
+                    <div className="absolute top-2.5 left-2.5 max-w-[calc(100%-4rem)] bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full flex items-center space-x-1 shadow-md">
                       <Sparkles className="w-3 h-3 fill-slate-950" />
                       <span>BOOSTED — PINNED{item.boostExpiresAt ? ` UNTIL ${new Date(item.boostExpiresAt).toLocaleDateString()}` : ''}</span>
                     </div>
