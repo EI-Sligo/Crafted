@@ -39,7 +39,7 @@ create or replace function public.record_acceptance(p_owner uuid,p_type text,p_i
 returns text language plpgsql security definer set search_path=public as $$
 declare v_hash text;
 begin
- v_hash:=encode(digest(coalesce(p_snapshot::text,'')||'|'||coalesce(p_terms,''),'sha256'),'hex');
+ v_hash:=encode(extensions.digest(coalesce(p_snapshot::text,'')||'|'||coalesce(p_terms,''),'sha256'),'hex');
  insert into public.acceptances(owner_id,subject_type,subject_id,action,signer_name,agreed,terms_snapshot,document_snapshot,version_hash,user_agent,ip_address)
  values(p_owner,p_type,p_id,p_action,trim(p_name),true,p_terms,p_snapshot,v_hash,left(coalesce(p_ua,''),500),nullif(public.acceptance_ip(),''));
  return v_hash;

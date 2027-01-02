@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, User } from 'lucide-react';
+import { X, User, ShieldCheck } from 'lucide-react';
 import { TradeStatus, UserProfile } from '../types';
 import { useCountryPack } from '../context/CountryContext';
 import { tradeStatusOptions } from '../config/countries';
@@ -26,6 +26,9 @@ export const EditGeneralProfileModal: React.FC<EditGeneralProfileModalProps> = (
   const [handle, setHandle] = useState(user.handle);
   const [bio, setBio] = useState(user.bio);
   const [phone, setPhone] = useState(user.phone);
+  const [showPhone, setShowPhone] = useState(Boolean(user.contactPreferences?.showPhone));
+  const [showEmail, setShowEmail] = useState(Boolean(user.contactPreferences?.showEmail));
+  const [allowMessages, setAllowMessages] = useState(user.contactPreferences?.allowMessages !== false);
   const [email, setEmail] = useState(user.email);
   const [yearsExperience, setYearsExperience] = useState(user.yearsExperience);
   const [tradeStatus, setTradeStatus] = useState<TradeStatus>(tradeStatusOf(user));
@@ -45,6 +48,7 @@ export const EditGeneralProfileModal: React.FC<EditGeneralProfileModalProps> = (
       bio: bio.trim(),
       phone: phone.trim(),
       email: email.trim(),
+      contactPreferences: { allowMessages, showPhone, showEmail },
       yearsExperience: Math.max(0, Number(yearsExperience) || 0),
       trainedVia: trainedVia.trim() || undefined,
       companyName: companyName.trim() || undefined, website: website.trim() || undefined,
@@ -127,6 +131,23 @@ export const EditGeneralProfileModal: React.FC<EditGeneralProfileModalProps> = (
                 className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'}`}
               />
             </div>
+          </div>
+
+          <div className={`rounded-2xl border p-3 space-y-2 ${isDark ? 'border-slate-700 bg-slate-800/50' : 'border-slate-200 bg-slate-50'}`}>
+            <p className="text-xs font-black flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-amber-500" /> Privacy — what other people can see</p>
+            <p className="text-[11px] opacity-70">Your phone and email are <b>private by default</b>. They are only shown on your public profile if you switch them on here.</p>
+            <label className="flex items-center justify-between gap-3 min-h-[44px] cursor-pointer">
+              <span>Show my phone number publicly</span>
+              <input type="checkbox" checked={showPhone} onChange={(e) => setShowPhone(e.target.checked)} className="w-5 h-5 accent-amber-500" />
+            </label>
+            <label className="flex items-center justify-between gap-3 min-h-[44px] cursor-pointer">
+              <span>Show my email publicly</span>
+              <input type="checkbox" checked={showEmail} onChange={(e) => setShowEmail(e.target.checked)} className="w-5 h-5 accent-amber-500" />
+            </label>
+            <label className="flex items-center justify-between gap-3 min-h-[44px] cursor-pointer">
+              <span>Allow other members to message me</span>
+              <input type="checkbox" checked={allowMessages} onChange={(e) => setAllowMessages(e.target.checked)} className="w-5 h-5 accent-amber-500" />
+            </label>
           </div>
 
           <div>

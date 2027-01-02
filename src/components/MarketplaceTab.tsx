@@ -38,6 +38,8 @@ import { formatMoney, formatDistance, formatLocation } from '../config/countries
 import { PickerSheet, PickerField, flatPickerGroup } from './PickerSheet';
 import { dedupePreferServer } from '../utils/dedupe';
 import { fetchOfferings, applyOfferings, type Offering } from '../services/pricingService';
+import { SortSelect, usePersistentSort } from './SortSelect';
+import { sortItems, ts } from '../utils/sorting';
 
 interface MarketplaceTabProps {
   currentUser: UserProfile;
@@ -95,6 +97,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   const openDetail = (item: MarketplaceItem) => { setDetailImageIndex(0); setSelectedItemDetail(item); };
   const [editingItem, setEditingItem] = useState<MarketplaceItem | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [sort,setSort]=usePersistentSort('classifieds');
 
   // New item form state
   const [formTitle, setFormTitle] = useState('');
@@ -195,7 +198,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
   // draft copy so a pre-payment listing never shows twice.
   const dedupedItems = dedupePreferServer(items);
 
-  const filteredItems = [...dedupedItems].sort((a,b)=>Number(Boolean(b.isBoosted))-Number(Boolean(a.isBoosted))).filter((item) => {
+  const filteredItemsRaw = dedupedItems.filter((item) => {
     if (item.status === 'draft' && item.sellerId !== currentUser.id) return false;
     if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
     if (maxPrice !== '' && item.price > Number(maxPrice)) return false;
@@ -209,6 +212,8 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
     return true;
   });
 
+  const filteredItems = [...sortItems(filteredItemsRaw, sort, {date:x=>ts(x.createdAt),distanceKm:x=>calculateHaversineDistanceKm({latitude:currentLocation.latitude,longitude:currentLocation.longitude},{latitude:x.location.latitude,longitude:x.location.longitude}),price:x=>x.price,endsAt:x=>ts(x.boostExpiresAt)||undefined})]
+    .sort((a,b)=>Number(Boolean(b.isBoosted))-Number(Boolean(a.isBoosted)));
   const photoLimit = (currentUser.premiumTier === 'master_contractor' || currentUser.businessTier === 'employer_pro' || currentUser.businessTier === 'manufacturer_showcase') ? 10 : 3;
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = Array.from(e.target.files || []);
@@ -427,6 +432,7 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
             </button>
           )}
         </div>
+        <div className="flex justify-end"><SortSelect value={sort} onChange={setSort} isDark={isDark} options={['newest','nearest','price_asc','price_desc','ending_soon']} /></div>
         <PickerSheet
           open={showCategoryPicker}
           onClose={() => setShowCategoryPicker(false)}

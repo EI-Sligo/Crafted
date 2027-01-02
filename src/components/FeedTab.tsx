@@ -28,6 +28,8 @@ import {
   Building2,
   UserPlus,
 } from 'lucide-react';
+import { SortSelect, usePersistentSort } from './SortSelect';
+import { sortItems, ts } from '../utils/sorting';
 import { Post, PostComment, TradeStatus, TradeType, UserProfile, GeoLocation, GENERATION_APPRENTICESHIP_SECTORS } from '../types';
 import { initialsFor } from '../utils/initials';
 import { storageService } from '../services/storage';
@@ -140,7 +142,8 @@ export const FeedTab: React.FC<FeedTabProps> = ({
     }
   };
 
-  const filteredPeople = peopleList.filter((p) => {
+  const [peopleSort,setPeopleSort]=usePersistentSort('people');
+  const filteredPeopleRaw = peopleList.filter((p) => {
     if (p.id === currentUser.id) return false;
     if (
       peopleSelectedTrade !== 'All' &&
@@ -158,6 +161,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
     return true;
   });
 
+  const filteredPeople = sortItems(filteredPeopleRaw, peopleSort, {date:x=>ts((x as any).createdAt),distanceKm:x=>x.location?calculateHaversineDistanceKm({latitude:currentLocation.latitude,longitude:currentLocation.longitude},{latitude:x.location.latitude,longitude:x.location.longitude}):undefined,experience:x=>x.yearsExperience});
   const [posts, setPosts] = useState<Post[]>(storageService.getPosts({ limit: DEFAULT_PAGE_SIZE, offset: 0 }));
   const [hasMorePosts, setHasMorePosts] = useState(false);
   const [isLoadingMorePosts, setIsLoadingMorePosts] = useState(false);
@@ -311,7 +315,8 @@ export const FeedTab: React.FC<FeedTabProps> = ({
   };
 
 
-  const filteredPosts = posts.filter((post) => {
+  const [feedSort,setFeedSort]=usePersistentSort('feed');
+  const filteredPostsRaw = posts.filter((post) => {
     if (feedMode === 'following') {
       const isMe = post.userId === currentUser.id;
       const isFollowed = currentUser.followingUserIds.includes(post.userId);
@@ -343,6 +348,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
     return true;
   });
 
+  const filteredPosts = sortItems(filteredPostsRaw, feedSort, {date:x=>ts(x.createdAt),distanceKm:x=>calculateHaversineDistanceKm({latitude:currentLocation.latitude,longitude:currentLocation.longitude},{latitude:x.location.latitude,longitude:x.location.longitude}),likes:x=>x.likesCount??x.likes});
   const handleLike = async (postId: string) => {
     const before = posts.find((p) => p.id === postId);
     if (!before) return;
@@ -656,6 +662,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
 
       {/* Post List */}
       <div className="space-y-4">
+        <div className="flex justify-end mb-2"><SortSelect value={feedSort} onChange={setFeedSort} isDark={isDark} options={['newest','nearest','most_liked']} /></div>
         {filteredPosts.length === 0 ? (
           <EmptyState
             title={posts.length === 0 ? 'No site updates yet' : 'Nothing matches those filters'}
@@ -1211,7 +1218,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
           {/* Results Header */}
           <div className="flex items-center justify-between px-1">
             <span className={`text-xs font-bold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-              {filteredPeople.length} {filteredPeople.length === 1 ? 'Tradesperson' : 'Tradespeople'} Found
+              {filteredPeople.length} {filteredPeople.length === 1 ? 'Tradesperson' : 'Tradespeople'} Found</span><SortSelect value={peopleSort} onChange={setPeopleSort} isDark={isDark} options={['newest','nearest','most_experienced']} /><span>
             </span>
             {(peopleSelectedTrade !== 'All' || peopleSelectedCounty !== 'All' || peopleSelectedRole !== 'all' || peopleMinExperience > 0 || peopleSelectedCredential !== 'All' || peopleSelectedAvailability !== 'All' || peopleSearchQuery) && (
               <button
