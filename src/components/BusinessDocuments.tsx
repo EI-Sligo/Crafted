@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase,isSupabaseConfigured} from '../services/supabaseClient';
-import {computeTotals,DOC_LABEL,effectiveStatus,IE_VAT_RATES,type DocType,type DocLine} from '../utils/businessDocuments';
+import {computeTotals,normalizeLines,DOC_LABEL,effectiveStatus,IE_VAT_RATES,type DocType,type DocLine} from '../utils/businessDocuments';
 
 type Doc=any;
 const eur=(n:number)=>'€'+(Number(n)||0).toFixed(2);
@@ -10,7 +10,7 @@ const btn='min-h-[44px] px-3 py-2 rounded-xl text-xs font-black cursor-pointer';
 const emptyLine=():DocLine=>({description:'',qty:1,unit:'item',unitPrice:0,vatRate:23});
 
 export function DocumentPrintView({doc,publicMode}:{doc:Doc;publicMode?:boolean}){
- const lines:DocLine[]=Array.isArray(doc.line_items)?doc.line_items:[];
+ const lines:DocLine[]=normalizeLines(doc.line_items);
  const t=computeTotals(lines,{reverseCharge:doc.reverse_charge,rctRate:Number(doc.rct_rate)||0});
  return <div className="bg-white text-slate-900 rounded-2xl p-5 sm:p-8 shadow print:shadow-none print:rounded-none" id="biz-doc-print">
   <style>{`@media print{body *{visibility:hidden}#biz-doc-print,#biz-doc-print *{visibility:visible}#biz-doc-print{position:absolute;inset:0;width:100%}.no-print{display:none!important}}`}</style>
@@ -26,9 +26,9 @@ export function DocumentPrintView({doc,publicMode}:{doc:Doc;publicMode?:boolean}
   <div className="my-4 text-sm"><div className="text-[11px] font-black uppercase opacity-60">{doc.doc_type==='purchase_order'?'Supplier':'Bill to / Client'}</div>
   <div className="font-black">{doc.client_name||'—'}</div>
   <div className="text-xs whitespace-pre-line">{[doc.client_address,doc.client_email,doc.client_phone,doc.client_vat_number?`VAT: ${doc.client_vat_number}`:''].filter(Boolean).join('\n')}</div></div>
-  <div className="overflow-x-auto"><table className="w-full text-sm">
-   <thead><tr className="border-b text-left text-[11px] uppercase"><th className="py-2">Description</th><th>Qty</th><th>Unit</th><th className="text-right">Unit price</th><th className="text-right">VAT</th><th className="text-right">Net</th></tr></thead>
-   <tbody>{lines.map((l,i)=><tr key={i} className="border-b"><td className="py-2 pr-2">{l.description}</td><td>{l.qty}</td><td>{l.unit}</td><td className="text-right">{eur(l.unitPrice)}</td><td className="text-right">{doc.reverse_charge?0:l.vatRate}%</td><td className="text-right font-bold">{eur(l.qty*l.unitPrice)}</td></tr>)}</tbody>
+  <div className="overflow-x-auto -mx-1 px-1"><table className="w-full min-w-[540px] text-[13px] sm:text-sm border-collapse">
+   <thead><tr className="border-b text-left text-[11px] uppercase tracking-wide"><th className="py-2 pr-3">Description</th><th className="py-2 px-2 text-right whitespace-nowrap">Qty</th><th className="py-2 px-2 whitespace-nowrap">Unit</th><th className="py-2 px-2 text-right whitespace-nowrap">Unit price</th><th className="py-2 px-2 text-right whitespace-nowrap">VAT</th><th className="py-2 pl-2 text-right whitespace-nowrap">Net</th></tr></thead>
+   <tbody>{lines.map((l,i)=><tr key={i} className="border-b align-top"><td className="py-2.5 pr-3 min-w-[180px]">{l.description}</td><td className="py-2.5 px-2 text-right whitespace-nowrap">{l.qty}</td><td className="py-2.5 px-2 whitespace-nowrap">{l.unit}</td><td className="py-2.5 px-2 text-right whitespace-nowrap">{eur(l.unitPrice)}</td><td className="py-2.5 px-2 text-right whitespace-nowrap">{doc.reverse_charge?0:l.vatRate}%</td><td className="py-2.5 pl-2 text-right font-bold whitespace-nowrap">{eur(l.qty*l.unitPrice)}</td></tr>)}</tbody>
   </table></div>
   <div className="ml-auto w-full sm:w-72 mt-4 text-sm space-y-1">
    <div className="flex justify-between"><span>Subtotal (ex VAT)</span><b>{eur(t.subtotal)}</b></div>
@@ -72,7 +72,7 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
   client_name:'',client_email:'',client_address:'',line_items:[emptyLine()],reverse_charge:false,rct_rate:0,
   terms:type==='quotation'?'Quotation valid for 30 days.':'Payment due within 14 days of invoice date.'});
  const save=async()=>{setBusy(true);setMsg('');
-  const payload={...edit,owner_id:currentUser.id};delete payload.view_count;delete payload.last_viewed_at;delete payload.created_at;delete payload.updated_at;
+  const payload={...edit,line_items:normalizeLines(edit.line_items),owner_id:currentUser.id};delete payload.view_count;delete payload.last_viewed_at;delete payload.created_at;delete payload.updated_at;
   if(!payload.id)delete payload.id; if(!payload.doc_number)delete payload.doc_number; if(!payload.share_token)delete payload.share_token;
   const res=payload.id?await supabase.from('business_documents').update(payload).eq('id',payload.id).select().single()
                       :await supabase.from('business_documents').insert(payload).select().single();
@@ -93,7 +93,7 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
  const remove=async(d:Doc)=>{if(!confirm(`Delete ${d.doc_number}?`))return;
   const {error}=await supabase.from('business_documents').delete().eq('id',d.id);
   if(error)setMsg(error.message);else await load();};
- const lines:DocLine[]=edit?.line_items||[];
+ const lines:DocLine[]=normalizeLines(edit?.line_items);
  const totals=edit?computeTotals(lines,{reverseCharge:edit.reverse_charge,rctRate:Number(edit.rct_rate)||0}):null;
  const card=`rounded-2xl p-4 border ${isDark?'bg-slate-900 border-slate-800':'bg-white border-slate-200'}`;
  return <div className={`${card} space-y-3`}>
