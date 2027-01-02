@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 
-const input = 'w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm min-h-[44px]';
+const input = 'c-input w-full px-3 py-2.5 text-sm min-h-[44px]';
 
 /** Public, read-only share page: snag sign-off or review. No login. */
 export const PublicToolPage: React.FC<{ token: string }> = ({ token }) => {

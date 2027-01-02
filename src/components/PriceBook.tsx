@@ -3,11 +3,11 @@ import { toolsService, ToolRecord } from '../services/toolsService';
 import { PRICE_BOOK_PRESETS, PRICE_BOOK_TRADES, PRICE_CATEGORIES, PRICE_UNITS, marginPct, searchPriceItems, type PriceItem } from '../utils/priceBook';
 import { IE_VAT_RATES } from '../utils/businessDocuments';
 
-const inp = 'w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2.5 text-sm text-slate-100 min-h-[44px]';
-const lbl = 'block text-xs font-bold text-slate-400 mb-1';
-const btn = 'rounded-xl bg-amber-500 text-slate-950 font-bold px-4 py-2.5 min-h-[44px] text-sm';
-const btn2 = 'rounded-xl bg-slate-800 border border-slate-700 text-slate-100 font-bold px-3 py-2 min-h-[44px] text-sm';
-const card = 'rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-3';
+const inp = 'c-input w-full px-3 py-2.5 text-sm min-h-[44px]';
+const lbl = 'c-label';
+const btn = 'c-btn-primary px-4 py-2.5 min-h-[44px] text-sm';
+const btn2 = 'c-btn-secondary px-3 py-2 min-h-[44px] text-sm';
+const card = 'c-card p-4 sm:p-5 space-y-3';
 const eur = (n: number) => `€${(Number(n) || 0).toFixed(2)}`;
 export const recordToPriceItem = (r: ToolRecord): PriceItem & { id: string } => ({
   id: r.id, name: r.title, category: r.data.category || 'Materials', unit: r.data.unit || 'item',
@@ -61,7 +61,7 @@ export const PriceBook: React.FC = () => {
   return <div className="space-y-4">
     <div className={card}>
       <h2 className="font-black">My Prices &amp; Services</h2>
-      <p className="text-sm text-slate-400">Set your prices once — plasterboard per m², cable per metre, a twin socket each.
+      <p className="text-sm c-muted">Set your prices once — plasterboard per m², cable per metre, a twin socket each.
         Then in any quote, invoice or PO tap <b>Add from Price Book</b>, pick the item and enter the quantity. Prices are ex VAT.</p>
       <div className="flex flex-wrap gap-2 items-end">
         <div className="flex-1 min-w-[160px]"><span className={lbl}>Starter pack by trade (example prices — edit after import)</span>
@@ -93,7 +93,7 @@ export const PriceBook: React.FC = () => {
         <div><span className={lbl}>Notes (private)</span>
           <input className={inp} value={form.notes} onChange={(e) => set('notes', e.target.value)} /></div>
       </div>
-      {form.costPrice && form.price && <p className="text-sm text-slate-300">
+      {form.costPrice && form.price && <p className="text-sm c-muted">
         Margin {marginPct({ price: parseFloat(form.price), costPrice: parseFloat(form.costPrice) })}% on selling price.</p>}
       <div className="flex gap-2">
         <button className={btn} disabled={busy} onClick={() => void save()}>{editId ? 'Save changes' : '+ Add to Price Book'}</button>
@@ -108,12 +108,12 @@ export const PriceBook: React.FC = () => {
         <select className={`${inp} w-auto`} value={cat} onChange={(e) => setCat(e.target.value)}>
           <option>All</option>{PRICE_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select>
       </div>
-      {items.length === 0 && <p className="text-sm text-slate-400">No items yet — import a starter pack above or add your first price.</p>}
+      {items.length === 0 && <p className="text-sm c-muted">No items yet — import a starter pack above or add your first price.</p>}
       {items.map((i) => { const m = marginPct(i); return (
-        <div key={i.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-800 border border-slate-700 p-3">
+        <div key={i.id} className="flex flex-wrap items-center gap-2 c-surface-2 rounded-xl p-3">
           <div className="flex-1 min-w-[180px]">
             <b className="text-sm">{i.name}</b>
-            <p className="text-xs text-slate-400">{i.category} · {eur(i.price)} / {i.unit === 'm2' ? 'm²' : i.unit} ex VAT · VAT {i.vatRate}%
+            <p className="text-xs c-muted">{i.category} · {eur(i.price)} / {i.unit === 'm2' ? 'm²' : i.unit} ex VAT · VAT {i.vatRate}%
               {i.costPrice ? ` · cost ${eur(i.costPrice)} · margin ${m}%` : ''}</p>
           </div>
           <button className={btn2} onClick={() => { setEditId(i.id);
