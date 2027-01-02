@@ -142,7 +142,7 @@ export const authService = {
               name: userName,
               handle: `@${userName.toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
               trade: (data.user.user_metadata?.trade as TradeType) || 'General Contractor',
-              accountType: data.user.user_metadata?.accountType === 'business' ? 'business' : 'personal',
+              accountType: data.user.user_metadata?.accountType === 'homeowner' ? 'homeowner' : data.user.user_metadata?.accountType === 'business' ? 'business' : 'personal',
               hasSafePass: Boolean(data.user.user_metadata?.hasSafePass ?? false),
               safePassExpiry: '',
               hasCifBadge: false, // badges are granted after verification, never from client metadata
@@ -345,7 +345,7 @@ export const authService = {
           data: {
             name: data.name,
             trade: data.trade,
-            accountType: data.accountType === 'business' || data.accountType==='supplier' ? 'business' : 'individual', supplierType: data.supplierType, companyName: data.companyName,
+            accountType: data.accountType === 'homeowner' ? 'homeowner' : data.accountType === 'business' || data.accountType==='supplier' ? 'business' : 'individual', supplierType: data.supplierType, companyName: data.companyName,
             phone: data.phone || '',
             town: healedRegLocation.town,
             county: healedRegLocation.county,

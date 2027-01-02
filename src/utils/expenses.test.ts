@@ -23,3 +23,9 @@ test('csv + accountant html with images', () => {
   const html = accountantHtml(list, 'Jan 2027', 'TEST Biz');
   assert.match(html, /Totals by category/); assert.match(html, /http:\/\/x\/r\.jpg/); assert.match(html, /234\.50/);
 });
+test('quarter/year exclude future-dated receipts', () => {
+  const now = new Date('2027-01-15');
+  const future = [E('2027-03-01', 10, 'Fuel'), E('2026-11-20', 10, 'Fuel'), E('2027-01-10', 10, 'Fuel')];
+  assert.equal(filterExpenses(future, 'quarter', '', now).length, 2);
+  assert.equal(filterExpenses(future, 'year', '', now).length, 1);
+});

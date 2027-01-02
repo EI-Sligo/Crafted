@@ -19,3 +19,11 @@ test('convert + ohms + drop', () => {
   assert.equal(kwToAmps(2.3), 10);
 });
 test('csv escapes', () => { assert.match(toCsv([{ a: 'x"y' }]), /"x""y"/); });
+test('csv union keys + formula injection guard', () => {
+  const csv = toCsv([{ a: '=2+2' }, { b: 'x' }]);
+  assert.match(csv, /"a","b"/); assert.match(csv, /"'=2\+2",""/); assert.match(csv, /"","x"/);
+});
+test('negative pricing/material inputs clamp to zero', () => {
+  assert.equal(priceJob({ dayRate: -300, days: 2, materials: -50, materialsMarkupPct: 20, otherCosts: 0, marginPct: 10, vatRate: 13.5 }).exVat, 0);
+  assert.equal(estimateMaterial('cable', -10, 0, 10).qty, 0);
+});

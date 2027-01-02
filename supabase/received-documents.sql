@@ -10,16 +10,18 @@ returns boolean language plpgsql security definer set search_path=public as $$
 declare r public.business_documents%rowtype; v_email text := lower(coalesce(auth.jwt()->>'email',''));
 begin
   select * into r from public.business_documents where id=p_id;
-  if not found or lower(coalesce(r.client_email,'')) <> v_email or r.status='draft' then
+  if not found or lower(coalesce(r.client_email,'')) <> v_email then
     return false;
   end if;
-  if p_action='accept' and r.doc_type='quotation' then
-    update public.business_documents set status='accepted', updated_at=now() where id=r.id;
+  if p_action='accept' and r.doc_type='quotation' and r.status='sent' then
+    update public.business_documents
+       set status='accepted', accepted_by=v_email, accepted_at=now(), updated_at=now()
+     where id=r.id;
     perform public.notify_user(r.owner_id,'document_accepted',
       'Quotation accepted: '||coalesce(r.doc_number,''),
       v_email||' accepted your quotation.','document',r.id,'doc-accept:'||r.id);
     return true;
-  elsif p_action='paid_claim' and r.doc_type='invoice' then
+  elsif p_action='paid_claim' and r.doc_type='invoice' and r.status in('sent','overdue') then
     perform public.notify_user(r.owner_id,'document_paid_claim',
       'Client says invoice paid: '||coalesce(r.doc_number,''),
       v_email||' says they have paid — check and mark paid.','document',r.id,

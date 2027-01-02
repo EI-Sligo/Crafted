@@ -12,3 +12,8 @@ test('approved variation adds to invoice totals', () => {
   const t = computeTotals([{ description: 'Original job', qty: 1, unit: 'job', unitPrice: 1000, vatRate: 13.5 }, line]);
   assert.equal(t.subtotal, 1260); assert.equal(t.vat, 170.1);
 });
+test('zero-rated variation keeps 0% VAT (not default 13.5)', () => {
+  const line = variationInvoiceLine({ title: 'Omission', amount: -100, data: { priceImpact: -100, vatRate: 0 } });
+  assert.equal(line.vatRate, 0); assert.equal(line.unitPrice, -100);
+  assert.equal(variationInvoiceLine({ title: 'X', amount: 10, data: {} }).vatRate, 13.5);
+});

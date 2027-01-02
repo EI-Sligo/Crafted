@@ -51,6 +51,7 @@ export const JobTracker: React.FC<{ currentUser: any }> = ({ currentUser }) => {
         toolsService.list(),
         supabase.from('business_documents')
           .select('id,doc_type,doc_number,status,client_name,line_items,discount_type,discount_value,due_date,share_token')
+          .eq('owner_id', currentUser.id)
           .order('created_at', { ascending: false }).limit(200),
       ]);
       setRecords(recs);
@@ -59,6 +60,16 @@ export const JobTracker: React.FC<{ currentUser: any }> = ({ currentUser }) => {
     } catch (e: any) { setMsg(e.message || 'Could not load jobs.'); }
   };
   useEffect(() => { void load(); }, []);
+  // Notification deep link: search to the exact job record.
+  useEffect(() => {
+    try {
+      const id = sessionStorage.getItem('crafted-deep-link-job-record');
+      if (!id || !records.length) return;
+      const job = records.find((r) => r.id === id && r.kind === 'job');
+      if (job) { setSearch(job.title); setView('list'); setMsg(`Opened from notification: ${job.title}`); }
+      sessionStorage.removeItem('crafted-deep-link-job-record');
+    } catch { /* ignore */ }
+  }, [records.length]);
 
   const jobs = useMemo(() => records.filter((r) => r.kind === 'job'), [records]);
   const customers = records.filter((r) => r.kind === 'customer');
@@ -102,7 +113,7 @@ export const JobTracker: React.FC<{ currentUser: any }> = ({ currentUser }) => {
     try {
       await toolsService.update(job.id, {
         data: moved.data,
-        due_date: ns.toISOString().slice(0, 10),
+        due_date: `${ns.getFullYear()}-${String(ns.getMonth() + 1).padStart(2, '0')}-${String(ns.getDate()).padStart(2, '0')}`,
         status: job.status === 'accepted' ? 'scheduled' : job.status,
       });
       setMsg(clashes.length
@@ -149,6 +160,7 @@ export const JobTracker: React.FC<{ currentUser: any }> = ({ currentUser }) => {
     try {
       const customer = customers.find((c) => c.id === form.customerId);
       const data = {
+        ...(editing?.data || {}),
         customerId: form.customerId || '',
         customerName: form.customerName || customer?.title || '',
         address: form.address || customer?.data?.address || '',
@@ -182,8 +194,8 @@ export const JobTracker: React.FC<{ currentUser: any }> = ({ currentUser }) => {
       const n = await toolsService.createDocument(type, [{
         description: job.title, qty: 1, unit: 'job',
         unitPrice: Number(job.amount) || 0, vatRate: 13.5,
-      }], { user: currentUser, clientName: job.data?.customerName || '', reference: `Job: ${job.title}` });
-      const { data } = await supabase.from('business_documents').select('id').eq('doc_number', n).maybeSingle();
+      }], { user: currentUser, clientName: job.data?.customerName || '', clientEmail: job.data?.email || '', reference: `Job: ${job.title}` });
+      const { data } = await supabase.from('business_documents').select('id').eq('doc_number', n).eq('owner_id', currentUser.id).maybeSingle();
       await toolsService.update(job.id, {
         data: { ...job.data, [type === 'quotation' ? 'quoteId' : 'invoiceId']: data?.id || '' },
         status: type === 'quotation' && job.status === 'enquiry' ? 'quoted'

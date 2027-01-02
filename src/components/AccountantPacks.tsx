@@ -3,6 +3,7 @@ import { AlertTriangle, Download, FolderArchive, Mail, Send, Share2 } from 'luci
 import { toolsService, type ToolRecord } from '../services/toolsService';
 import { supabase } from '../services/supabaseClient';
 import { toCsv } from '../utils/tradesTools';
+import { computeTotals } from '../utils/businessDocuments';
 
 const input = 'c-input w-full px-3 py-2.5 text-sm min-h-[44px]';
 const btn = 'c-btn-primary px-4 py-2.5 min-h-[44px] text-sm inline-flex items-center justify-center gap-1.5';
@@ -14,7 +15,7 @@ const num = (v: any) => parseFloat(v) || 0;
 type Period = 'month' | 'quarter' | 'year' | 'custom';
 interface PackItem { type: string; id: string; title: string; date: string; amount: number; detail?: string }
 
-const iso = (d: Date) => d.toISOString().slice(0, 10);
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; // local date: toISOString shifts month bounds in IST
 function periodRange(period: Period, anchor: string, from: string, to: string): [string, string, string] {
   const base = anchor ? new Date(`${anchor}-01T12:00:00`) : new Date();
   const y = base.getFullYear(); const m = base.getMonth();
@@ -47,7 +48,7 @@ export const AccountantPacks: React.FC<{ currentUser: any }> = ({ currentUser })
   const [anchor, setAnchor] = useState(iso(new Date()).slice(0, 7));
   const [from, setFrom] = useState(''); const [to, setTo] = useState('');
   const [selected, setSelected] = useState<Record<string, boolean>>({});
-  const [email, setEmail] = useState(() => { try { return localStorage.getItem('crafted-accountant-email') || ''; } catch { return ''; } });
+  const [email, setEmail] = useState(() => { try { return localStorage.getItem(`crafted-accountant-email-${currentUser?.id || ''}`) || ''; } catch { return ''; } });
   const [msg, setMsg] = useState(''); const [busy, setBusy] = useState(false);
   const [openPack, setOpenPack] = useState<string>('');
 
@@ -55,8 +56,10 @@ export const AccountantPacks: React.FC<{ currentUser: any }> = ({ currentUser })
     try {
       const [recs, docRes] = await Promise.all([
         toolsService.list(),
-        supabase.from('business_documents').select('id,doc_type,doc_number,status,client_name,issue_date,line_items,discount_type,discount_value,created_at')
-          .eq('doc_type', 'invoice').order('created_at', { ascending: false }).limit(300),
+        supabase.from('business_documents').select('id,doc_type,doc_number,status,client_name,issue_date,line_items,discount_type,discount_value,reverse_charge,rct_rate,created_at')
+          .eq('owner_id', currentUser.id).eq('doc_type', 'invoice')
+          .in('status', ['sent', 'accepted', 'paid', 'overdue'])
+          .order('created_at', { ascending: false }).limit(300),
       ]);
       setRecords(recs); setDocs(docRes.data || []);
       const saved = recs.find((r) => r.kind === 'accountant_pack' && r.data?.accountantEmail)?.data.accountantEmail;
@@ -68,12 +71,12 @@ export const AccountantPacks: React.FC<{ currentUser: any }> = ({ currentUser })
   const packs = records.filter((r) => r.kind === 'accountant_pack');
   const [rangeFrom, rangeTo, periodLabel] = periodRange(period, anchor, from, to);
   const inRange = (date: string) => date >= rangeFrom && date <= rangeTo;
-  const docTotal = (d: any) => {
-    const sub = (d.line_items || []).reduce((a: number, l: any) => a + num(l.qty ?? l.quantity ?? 1) * num(l.unitPrice ?? l.unit_price ?? l.price), 0);
-    const disc = d.discount_type === 'percent' ? sub * num(d.discount_value) / 100
-      : d.discount_type === 'amount' ? num(d.discount_value) : 0;
-    return Math.max(0, sub - disc);
-  };
+  // Amount actually due: discount (percent/fixed) before VAT, reverse
+  // charge and RCT deduction — same maths as the document itself.
+  const docTotal = (d: any) => computeTotals(d.line_items || [], {
+    reverseCharge: d.reverse_charge, rctRate: num(d.rct_rate),
+    discountType: d.discount_type, discountValue: num(d.discount_value),
+  }).amountDue;
   const candidates: PackItem[] = useMemo(() => {
     const items: PackItem[] = [];
     for (const d of docs) {
@@ -111,7 +114,7 @@ export const AccountantPacks: React.FC<{ currentUser: any }> = ({ currentUser })
     timesheets: chosen.filter((i) => i.type === 'Timesheet').reduce((a, i) => a + i.amount, 0),
   };
 
-  const saveEmail = (v: string) => { setEmail(v); try { localStorage.setItem('crafted-accountant-email', v); } catch { /* ignore */ } };
+  const saveEmail = (v: string) => { setEmail(v); try { localStorage.setItem(`crafted-accountant-email-${currentUser?.id || ''}`, v); } catch { /* ignore */ } };
   const createPack = async (markSent: boolean) => {
     if (!chosen.length) { setMsg('Select at least one item for the pack.'); return; }
     if (markSent && !/.+@.+\..+/.test(email)) { setMsg('Enter your accountant’s email first — it will be saved for next time.'); return; }
@@ -120,14 +123,14 @@ export const AccountantPacks: React.FC<{ currentUser: any }> = ({ currentUser })
       const pack = await toolsService.create('accountant_pack', `Accountant pack — ${periodLabel}`, {
         period, periodLabel, from: rangeFrom, to: rangeTo, items: chosen, totals,
         accountantEmail: email || undefined,
-        sentAt: markSent ? new Date().toISOString() : undefined,
         duplicatesAcknowledged: dupes.map((d) => d.id),
-      }, { status: markSent ? 'sent' : 'draft', amount: totals.invoices - totals.expenses, share_enabled: true });
-      // Jobs in a sent pack move to the final pipeline stage.
+      }, { status: markSent ? 'ready' : 'draft', amount: totals.invoices - totals.expenses, share_enabled: true });
+      // Ready-to-send is NOT sent: jobs queue as ready_for_accountant and
+      // only move to sent_to_accountant when Send is tapped in history.
       if (markSent) for (const i of chosen.filter((x) => x.type === 'Job'))
-        await toolsService.update(i.id.replace('rec:', ''), { status: 'sent_to_accountant' }).catch(() => undefined);
+        await toolsService.update(i.id.replace('rec:', ''), { status: 'ready_for_accountant' }).catch(() => undefined);
       setMsg(markSent
-        ? 'Pack saved and marked sent. Use Send in Pack history to email it — nothing is sent automatically.'
+        ? 'Pack saved and ready. Tap Send in Pack history to email it — nothing is sent automatically.'
         : 'Pack saved to history. Send it manually from Pack history when ready.');
       await load();
     } catch (e: any) { setMsg(e.message || 'Could not save pack.'); }
@@ -149,9 +152,16 @@ export const AccountantPacks: React.FC<{ currentUser: any }> = ({ currentUser })
     URL.revokeObjectURL(a.href);
   };
   const resend = async (p: ToolRecord) => {
-    await toolsService.update(p.id, { status: 'sent', share_enabled: true,
-      data: { ...p.data, accountantEmail: email || p.data?.accountantEmail, sentAt: new Date().toISOString() } }).catch(() => undefined);
-    emailPack(p); await load(); setMsg('Pack marked sent again — email opened with the share link.');
+    const toAddr = email || p.data?.accountantEmail || '';
+    if (!/.+@.+\..+/.test(toAddr)) { setMsg('Enter your accountant’s email first — it will be saved for next time.'); return; }
+    try {
+      await toolsService.update(p.id, { status: 'sent', share_enabled: true,
+        data: { ...p.data, accountantEmail: toAddr, sentAt: new Date().toISOString() } });
+      for (const i of ((p.data?.items || []) as PackItem[]).filter((x) => x.type === 'Job'))
+        await toolsService.update(i.id.replace('rec:', ''), { status: 'sent_to_accountant' }).catch(() => undefined);
+    } catch (e: any) { setMsg(e.message || 'Could not mark pack sent.'); return; }
+    emailPack({ ...p, data: { ...p.data, accountantEmail: toAddr } });
+    await load(); setMsg('Pack marked sent — email opened with the share link. Check it actually sent from your mail app.');
   };
 
   return (
@@ -221,7 +231,7 @@ export const AccountantPacks: React.FC<{ currentUser: any }> = ({ currentUser })
               <span className="block text-[11px] c-muted">
                 {p.data?.from} to {p.data?.to} · {(p.data?.items || []).length} items ·
                 Net {eur((p.data?.totals?.invoices || 0) - (p.data?.totals?.expenses || 0))} ·
-                {p.data?.sentAt ? ` Sent ${new Date(p.data.sentAt).toLocaleDateString('en-IE')}${p.data?.accountantEmail ? ` to ${p.data.accountantEmail}` : ''}` : ' Draft'} ·
+                {p.data?.sentAt ? ` Sent ${new Date(p.data.sentAt).toLocaleDateString('en-IE')}${p.data?.accountantEmail ? ` to ${p.data.accountantEmail}` : ''}` : p.status === 'ready' ? ' Ready to send' : ' Draft'} ·
                 Created {new Date(p.created_at).toLocaleDateString('en-IE')}
               </span>
             </button>

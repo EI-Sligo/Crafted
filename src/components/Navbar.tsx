@@ -202,13 +202,15 @@ export const Navbar: React.FC<NavbarProps> = ({
       store('crafted-deep-link-stolen', item.linkId); onOpenStolenAlerts();
     } else if (lt === 'classified' || t.startsWith('classified') || t === 'boost_expiry' || t === 'listing_expiry') {
       store('crafted-deep-link-classified', item.linkId); go('marketplace');
+    } else if (lt === 'tools' || t.startsWith('snag') || t.startsWith('variation') || t.startsWith('tool_') || t === 'cert_expiry' || t === 'tool_reminder') {
+      // Job Tracker notifications are type job_* but link_type tools:
+      // they must open Business Tools, not the Jobs board.
+      store('crafted-deep-link-tool', item.linkId); go('profile');
     } else if (lt === 'job' || t.startsWith('job') || t === 'job_application') {
       store('crafted-deep-link-job', item.linkId); go('jobs');
     } else if (lt === 'course' || t.startsWith('course')) {
       store('crafted-deep-link-course', item.linkId); go('courses');
-    } else if (lt === 'tools' || t.startsWith('snag') || t.startsWith('variation') || t.startsWith('tool_') || t === 'cert_expiry') {
-      store('crafted-deep-link-tool', item.linkId); go('profile');
-    } else if (t.startsWith('credit') || t.startsWith('billing') || t.startsWith('payment') || t.startsWith('subscription') || lt === 'billing') {
+    } else if (t.startsWith('credit') || t.startsWith('billing') || t.startsWith('payment') || t.startsWith('subscription') || t === 'receipt' || lt === 'billing') {
       store('crafted-deep-link-billing', item.linkId); go('profile');
     } else if (lt === 'post' || t === 'comment' || t === 'like' || t === 'follow') {
       store('crafted-deep-link-post', item.linkId); go(t === 'follow' ? 'find' : 'feed');

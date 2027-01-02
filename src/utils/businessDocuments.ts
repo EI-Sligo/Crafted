@@ -30,7 +30,7 @@ export function computeTotals(rawLines:DocLine[],opts:{reverseCharge?:boolean;rc
  lines.forEach((l,i)=>{const rate=opts.reverseCharge?0:(Number(l.vatRate)||0);
   const v=r2(r2(nets[i]*factor)*rate/100);vat+=v;vatByRate[String(rate)]=r2((vatByRate[String(rate)]||0)+v);});
  vat=r2(vat);const total=r2(discountedSubtotal+vat);
- const rctDeduction=r2(discountedSubtotal*((Number(opts.rctRate)||0)/100));
+ const rctDeduction=r2(discountedSubtotal*(Math.min(100,Math.max(0,Number(opts.rctRate)||0))/100));
  return{subtotal,discount,discountedSubtotal,vat,total,rctDeduction,amountDue:r2(total-rctDeduction),vatByRate};
 }
 export const DOC_LABEL:Record<DocType,string>={quotation:'Quotation',invoice:'Invoice',purchase_order:'Purchase Order'};

@@ -50,7 +50,7 @@ returns jsonb language plpgsql security definer set search_path=public as $$
 declare r public.tool_records%rowtype; v_owner text;
 begin
   select * into r from public.tool_records
-   where share_token=p_token and share_enabled=true and kind in('snag','review_request');
+   where share_token=p_token and share_enabled=true and kind in('snag','review_request','variation');
   if not found then return null; end if;
   update public.tool_records set view_count=view_count+1 where id=r.id;
   select name into v_owner from public.profiles where id=r.owner_id;

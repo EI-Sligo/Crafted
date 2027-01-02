@@ -6,10 +6,11 @@ export interface PricingInput {
   materials: number; materialsMarkupPct: number; otherCosts: number;
   marginPct: number; vatRate: number;
 }
+const nn = (n?: number) => Math.max(0, Number(n) || 0);
 export function priceJob(i: PricingInput) {
-  const labour = round2((i.dayRate || 0) * (i.days || 0) + (i.hourlyRate || 0) * (i.labourHours || 0));
-  const materials = round2((i.materials || 0) * (1 + (i.materialsMarkupPct || 0) / 100));
-  const subtotal = round2(labour + materials + (i.otherCosts || 0));
+  const labour = round2(nn(i.dayRate) * nn(i.days) + nn(i.hourlyRate) * nn(i.labourHours));
+  const materials = round2(nn(i.materials) * (1 + nn(i.materialsMarkupPct) / 100));
+  const subtotal = round2(labour + materials + nn(i.otherCosts));
   const margin = round2(subtotal * (i.marginPct || 0) / 100);
   const exVat = round2(subtotal + margin);
   const vat = round2(exVat * (i.vatRate || 0) / 100);
@@ -18,7 +19,8 @@ export function priceJob(i: PricingInput) {
 
 /** Materials estimator: returns quantity to order incl. waste, rounded up to pack. */
 export function estimateMaterial(kind: string, a: number, b: number, wastePct = 10) {
-  const waste = 1 + wastePct / 100;
+  a = Math.max(0, Number(a) || 0); b = Math.max(0, Number(b) || 0);
+  const waste = 1 + Math.max(0, Number(wastePct) || 0) / 100;
   switch (kind) {
     case 'cable': return { qty: Math.ceil(a * waste), unit: 'm of cable', note: 'Route length incl. drops/terminations allowance via waste %. Estimate only.' };
     case 'pipe': return { qty: Math.ceil(a * waste), unit: 'm of pipe', note: 'Add fittings separately. Estimate only.' };
@@ -58,8 +60,10 @@ export function voltageDrop(mvPerAmpMetre: number, amps: number, lengthM: number
 }
 export function toCsv(rows: Record<string, unknown>[]): string {
   if (!rows.length) return '';
-  const keys = Object.keys(rows[0]);
-  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  return [keys.join(','), ...rows.map((r) => keys.map((k) => esc(r[k])).join(','))].join('\n');
+  const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+  // Quote every cell; prefix spreadsheet-formula leaders so an accountant
+  // opening the CSV cannot execute a crafted title/supplier as a formula.
+  const esc = (v: unknown) => { const s = String(v ?? ''); return `"${(/^[=+\-@\t\r]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"`; };
+  return [keys.map(esc).join(','), ...rows.map((r) => keys.map((k) => esc(r[k])).join(','))].join('\n');
 }
 export const FREE_RECORD_LIMIT = 50;

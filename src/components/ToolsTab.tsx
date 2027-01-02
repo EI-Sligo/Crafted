@@ -136,14 +136,19 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
       if (String(dl.type).startsWith('document') || dl.linkType === 'document') {
         setSection('documents');
         setMsg('Opened from notification — your document is in the list below.');
+        sessionStorage.removeItem('crafted-deep-link');
       } else if (String(dl.type).startsWith('credit') || String(dl.type).startsWith('billing')
-        || String(dl.type).startsWith('payment') || dl.linkType === 'billing') {
+        || String(dl.type).startsWith('payment') || String(dl.type) === 'receipt' || dl.linkType === 'billing') {
         setSection('billing');
+        sessionStorage.removeItem('crafted-deep-link');
       } else if (dl.linkId && records.length) {
         const rec = records.find((r) => r.id === dl.linkId);
         if (rec) {
-          setSection(rec.kind === 'job' ? 'job_tracker' : rec.kind);
-          setListSearch(rec.title);
+          const sectionFor: Record<string, string> = { job: 'job_tracker', price_item: 'pricebook',
+            expense_category: 'expense', accountant_pack: 'accountant' };
+          setSection(sectionFor[rec.kind] || rec.kind);
+          if (rec.kind === 'job') { try { sessionStorage.setItem('crafted-deep-link-job-record', rec.id); } catch {} }
+          else setListSearch(rec.title);
           setMsg(`Opened from notification: ${rec.title}`);
           sessionStorage.removeItem('crafted-deep-link');
         }
@@ -186,7 +191,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
 
   const addRecord = async () => {
     if (!title.trim()) { setMsg('Give it a title first.'); return; }
-    if (!paid && records.length >= FREE_RECORD_LIMIT) {
+    if (!editingId && !paid && records.length >= FREE_RECORD_LIMIT) {
       setMsg(`Free limit of ${FREE_RECORD_LIMIT} tool records reached — paid plans / Tools Unlimited benefit raise it.`); return;
     }
     setBusy(true);
@@ -330,15 +335,13 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                     <p key={i}>{l.description} — {l.qty} × {eur(l.unitPrice ?? l.unit_price ?? 0)}</p>)}</div>
                   <div className="flex flex-wrap gap-2">
                     <a className={btn2} href={`/?doc=${d.share_token}`} target="_blank" rel="noreferrer">View / print</a>
-                    {d.doc_type === 'quotation' && d.status !== 'accepted' &&
+                    {d.doc_type === 'quotation' && d.status === 'sent' &&
+                      <a className={btn} href={`/?doc=${d.share_token}`} target="_blank" rel="noreferrer">Review &amp; accept (two-step)</a>}
+                    {d.doc_type === 'invoice' && ['sent', 'overdue'].includes(d.status) &&
                       <button className={btn} onClick={async () => {
-                        const ok = await toolsService.recipientDocAction(d.id, 'accept');
-                        setMsg(ok ? 'Quotation accepted — sender notified.' : 'Could not accept.'); await load();
-                      }}>Accept quotation</button>}
-                    {d.doc_type === 'invoice' && d.status !== 'paid' &&
-                      <button className={btn} onClick={async () => {
-                        const ok = await toolsService.recipientDocAction(d.id, 'paid_claim');
-                        setMsg(ok ? 'Sender notified you have paid.' : 'Could not notify sender.');
+                        try { const ok = await toolsService.recipientDocAction(d.id, 'paid_claim');
+                          setMsg(ok ? 'Sender notified you have paid.' : 'Could not notify sender.'); }
+                        catch (e: any) { setMsg(e.message || 'Could not notify sender.'); }
                       }}>I've paid</button>}
                   </div>
                 </div>
@@ -485,7 +488,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                       try { setPhoto(await toolsService.uploadPhoto(f)); setMsg('Photo uploaded.'); }
                       catch (err: any) { setMsg(err.message || 'Photo upload failed.'); } }} /></label>
                   {isNativeApp() && <button type="button" className={btn2} onClick={async () => {
-                    try { const url = await takePhoto(); if (url) { setPhoto(url); setMsg('Photo uploaded.'); } }
+                    try { const url = await takePhoto(); if (url) { setPhoto(url); setMsg('Photo uploaded.'); } else setMsg('Camera cancelled or permission denied — use Take photo / Upload photo instead.'); }
                     catch (err: any) { setMsg(err.message || 'Camera failed.'); } }}>Open camera</button>}
                 </span>
               </Field>
@@ -516,12 +519,12 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
               Create after an invoice is paid, share the link — client leaves a star review, you get notified.</p>}
             {section === 'review_request' && (
               <div className={card}>
-                <h3 className="font-black">Reviews received{reviews.length > 0 ? ` — ${(reviews.reduce((a, r) => a + Number(r.rating || 0), 0) / reviews.length).toFixed(1)} average from ${reviews.length} review${reviews.length === 1 ? '' : 's'}` : ''}</h3>
+                <h3 className="font-black">Reviews received{(() => { const vis = reviews.filter((r) => !r.is_hidden); return vis.length > 0 ? ` — ${(vis.reduce((a, r) => a + Number(r.rating || 0), 0) / vis.length).toFixed(1)} average from ${vis.length} review${vis.length === 1 ? '' : 's'}` : ''; })()}</h3>
                 {reviews.length === 0 && <p className="text-sm c-muted">No reviews yet. Share a review link after a paid job and reviews will appear here and on your profile.</p>}
                 {reviews.map((r) => (
                   <div key={r.id} className="text-sm space-y-0.5">
                     <p><span className="text-amber-500 font-black">{'★'.repeat(Math.max(0, Math.min(5, Number(r.rating) || 0)))}{'☆'.repeat(5 - Math.max(0, Math.min(5, Number(r.rating) || 0)))}</span>{' '}
-                      <b>{r.reviewer_name || 'Customer'}</b>{r.created_at ? <span className="c-muted"> · {new Date(r.created_at).toLocaleDateString('en-IE', { day: 'numeric', month: 'short', year: 'numeric' })}</span> : null}</p>
+                      <b>{r.reviewer_name || 'Customer'}</b>{r.is_hidden ? <span className="text-red-400 font-bold"> · hidden by admin</span> : null}{r.created_at ? <span className="c-muted"> · {new Date(r.created_at).toLocaleDateString('en-IE', { day: 'numeric', month: 'short', year: 'numeric' })}</span> : null}</p>
                     {r.body && <p className="c-muted">{r.body}</p>}
                   </div>
                 ))}
@@ -592,22 +595,26 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                   {rec.kind === 'rams' &&
                     <button className={btn2} onClick={() => {
                       const w = window.open('', '_blank'); if (!w) return;
-                      w.document.write(`<title>RAMS — ${rec.title}</title><body style="font-family:sans-serif;padding:24px">
-                        <h1>Risk Assessment & Method Statement</h1><h2>${rec.title}</h2>
-                        <p><b>Job/site:</b> ${rec.data.job || ''}</p><p><b>Hazards:</b><br>${(rec.data.hazards || '').replace(/\n/g, '<br>')}</p>
-                        <p><b>Controls:</b><br>${(rec.data.controls || '').replace(/\n/g, '<br>')}</p>
-                        <p><b>PPE:</b> ${rec.data.ppe || ''}</p><p>Template only — complete for the specific site before work.</p></body>`);
+                      const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+                      w.document.write(`<title>RAMS — ${esc(rec.title)}</title><body style="font-family:sans-serif;padding:24px">
+                        <h1>Risk Assessment &amp; Method Statement</h1><h2>${esc(rec.title)}</h2>
+                        <p><b>Job/site:</b> ${esc(rec.data.job || '')}</p><p><b>Hazards:</b><br>${esc(rec.data.hazards || '').replace(/\n/g, '<br>')}</p>
+                        <p><b>Controls:</b><br>${esc(rec.data.controls || '').replace(/\n/g, '<br>')}</p>
+                        <p><b>PPE:</b> ${esc(rec.data.ppe || '')}</p><p>Template only — complete for the specific site before work.</p></body>`);
                       w.document.close(); w.print();
                     }}>Print RAMS</button>}
                   {rec.kind === 'stock' && <>
                     <button className={btn2} onClick={async () => { await toolsService.update(rec.id, { data: { ...rec.data, qty: String(num(rec.data.qty) + 1) } }); await load(); }}>+1</button>
                     <button className={btn2} onClick={async () => { await toolsService.update(rec.id, { data: { ...rec.data, qty: String(Math.max(0, num(rec.data.qty) - 1)) } }); await load(); }}>−1</button>
                   </>}
-                  {(rec.kind === 'timesheet' || rec.kind === 'expense' || rec.kind === 'mileage') &&
+                  {(rec.kind === 'timesheet' || rec.kind === 'expense' || rec.kind === 'mileage') && rec.status !== 'invoiced' &&
                     <button className={btn2} onClick={async () => {
                       try {
+                        const gross = Number(rec.amount) || 0;
+                        const vatRate = rec.kind === 'expense' ? (Number(rec.data.vatRate) || 0) : 13.5;
+                        const net = rec.kind === 'expense' && vatRate ? Math.round(gross / (1 + vatRate / 100) * 100) / 100 : gross;
                         const n = await toolsService.createDocument('invoice',
-                          [{ description: `${rec.title}${rec.data.job ? ' — ' + rec.data.job : ''}`, qty: 1, unit: 'job', unitPrice: Number(rec.amount) || 0, vatRate: 13.5 }],
+                          [{ description: `${rec.title}${rec.data.job ? ' — ' + rec.data.job : ''}`, qty: 1, unit: 'job', unitPrice: net, vatRate }],
                           { user: currentUser, reference: `From ${rec.kind}` });
                         await toolsService.update(rec.id, { status: 'invoiced' }); await load();
                         setMsg(`Draft invoice ${n} created — open Documents to add the client and send.`);
@@ -616,7 +623,8 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                   {rec.kind === 'variation' && rec.status === 'approved' &&
                     <button className={btn} onClick={async () => {
                       try { const n = await toolsService.createDocument('invoice', [variationInvoiceLine(rec)],
-                        { user: currentUser, clientName: rec.data.customer || '', reference: `Approved variation ${rec.data.originalQuote || ''}` });
+                        { user: currentUser, clientName: rec.data.customer || '', clientEmail: rec.data.customerEmail || '', reference: `Approved variation ${rec.data.originalQuote || ''}` });
+                        await toolsService.update(rec.id, { status: 'invoiced' });
                         setMsg(`Draft invoice ${n} created with the approved variation — open Documents to send.`); openSection('documents'); }
                       catch (e: any) { setMsg(e.message || 'Could not create invoice.'); }
                     }}>Add to invoice</button>}
@@ -627,7 +635,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
                       try {
                         const n = await toolsService.createDocument('quotation',
                           [{ description: 'Work as discussed', qty: 1, unit: 'job', unitPrice: 0, vatRate: 13.5 }],
-                          { user: currentUser, clientName: rec.title, reference: 'For customer' });
+                          { user: currentUser, clientName: rec.title, clientEmail: rec.data.email || '', reference: 'For customer' });
                         setMsg(`Draft quotation ${n} for ${rec.title} — open Documents to price and send.`); openSection('documents');
                       } catch (e: any) { setMsg(e.message || 'Failed.'); }
                     }}>New quotation</button>
