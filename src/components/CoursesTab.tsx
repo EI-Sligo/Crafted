@@ -20,6 +20,8 @@ import { initialsFor } from '../utils/initials';
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 import { APP_CONFIG } from '../config/appConfig';
 import { PROVIDER_PLANS, hasActiveProviderPlan, providerPlanForCategory } from '../utils/providerPricing';
+import { fetchOfferings, type Offering } from '../services/pricingService';
+import { PlanCard } from './PlanCard';
 
 interface CoursesTabProps {
   currentUser: UserProfile;
@@ -92,9 +94,13 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
   const canPublishCourses = APP_CONFIG.IS_DEMO || (hasActiveProviderPlan(currentUser) && currentUser.providerStatus === 'verified');
   const canListCourses = true; // anyone signed in may draft; publishing is gated server-side
   const [showPaywall, setShowPaywall] = useState(false);
+  // Provider plan copy/prices live from admin pricing (single source).
+  const [offerings, setOfferings] = useState<Map<string, Offering>>(new Map());
+  useEffect(() => { let m = true; fetchOfferings().then((o) => { if (m) setOfferings(o); }); return () => { m = false; }; }, []);
   const startProviderCheckout = (planId: keyof typeof PROVIDER_PLANS) => {
     const plan = PROVIDER_PLANS[planId];
-    onTriggerStripeCheckout({ title: `${plan.name} Subscription`, priceEuros: plan.priceEuros, type: 'subscription', productId: planId });
+    const offering = offerings.get(planId);
+    onTriggerStripeCheckout({ title: `${offering?.name || plan.name} Subscription`, priceEuros: offering?.priceEuros ?? plan.priceEuros, type: 'subscription', productId: planId });
   };
   const [formError, setFormError] = useState('');
 
@@ -688,18 +694,21 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
             </p>
             {(Object.keys(PROVIDER_PLANS) as Array<keyof typeof PROVIDER_PLANS>).map((planId) => {
               const plan = PROVIDER_PLANS[planId];
+              const offering = offerings.get(planId);
+              const price = offering?.priceEuros ?? plan.priceEuros;
               const recommended = providerPlanForCategory(currentUser.trainingProviderCategory) === planId;
               return (
-                <div key={planId} className={`rounded-2xl p-4 border space-y-2 ${recommended ? 'border-amber-500 bg-amber-500/10' : isDark ? 'border-slate-700 bg-slate-800/60' : 'border-slate-200 bg-slate-50'}`}>
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-xs font-black text-amber-500">{plan.name}{recommended ? ' · for your provider type' : ''}</span>
-                    <span className="text-lg font-black">{formatMoney(pack, plan.priceEuros)}<span className="text-[10px] font-normal text-slate-400">/month</span></span>
-                  </div>
-                  <p className={`text-[11px] ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{plan.blurb}</p>
-                  <button onClick={() => startProviderCheckout(planId)} className="w-full min-h-[44px] bg-amber-500 hover:bg-amber-400 text-slate-950 font-black py-2.5 rounded-xl text-xs cursor-pointer shadow-sm">
-                    Subscribe via Stripe ({formatMoney(pack, plan.priceEuros)}/mo)
-                  </button>
-                </div>
+                <PlanCard key={planId} isDark={isDark}
+                  name={offering?.name || plan.name}
+                  badge={recommended ? 'for your provider type' : undefined}
+                  tagline={offering?.tagline || ''}
+                  description={offering?.description || plan.blurb}
+                  benefits={offering?.benefits || []}
+                  priceText={formatMoney(pack, price)}
+                  priceSuffix="/ month"
+                  actionLabel={`Subscribe via Stripe (${formatMoney(pack, price)}/mo)`}
+                  onAction={() => startProviderCheckout(planId)}
+                />
               );
             })}
           </div>
