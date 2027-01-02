@@ -3,10 +3,11 @@ import { toolsService, ToolRecord, ToolKind } from '../services/toolsService';
 import { BusinessDocuments } from './BusinessDocuments';
 import { BillingHistory } from './BillingHistory';
 import { useTheme } from '../context/ThemeContext';
-import { Calculator, BookOpen, Wrench, ClipboardList, PlusCircle, Users, Clock, Car, Receipt, BadgeCheck, Package, BellRing, Star, HardHat, FileText, CreditCard, Search, ChevronRight, ChevronLeft, LayoutDashboard } from 'lucide-react';
+import { Calculator, BookOpen, Wrench, ClipboardList, PlusCircle, Users, Clock, Car, Receipt, BadgeCheck, Package, BellRing, Star, HardHat, FileText, CreditCard, Search, ChevronRight, ChevronLeft, LayoutDashboard, FolderArchive } from 'lucide-react';
 import { priceJob, estimateMaterial, toCsv, FREE_RECORD_LIMIT } from '../utils/tradesTools';
 import { PriceBook } from './PriceBook';
 import { JobTracker } from './JobTracker';
+import { AccountantPacks } from './AccountantPacks';
 import { normalizeSnagItems, snagProgress, variationInvoiceLine, type SnagItem } from '../utils/variations';
 import { EXPENSE_CATEGORIES, filterExpenses, expenseSummary, expenseCsvRows, accountantHtml } from '../utils/expenses';
 import { takePhoto, isNativeApp } from '../services/native';
@@ -30,7 +31,7 @@ function T({ l, v, set, ph = '' }: any) {
 const SECTIONS = [
   ['job_tracker', 'Job Tracker & Calendar'],
   ['documents', 'Quotes, Invoices & POs'], ['billing', 'Billing history'],
-  ['calc', 'Money & Pricing'], ['pricebook', 'My Prices & Services'],
+  ['calc', 'Money & Pricing'], ['pricebook', 'My Prices & Services'], ['accountant', 'Accountant packs'],
   ['timesheet', 'Timesheets'], ['mileage', 'Mileage'], ['expense', 'Expenses'],
   ['tool', 'Tool register'], ['snag', 'Snag lists'], ['variation', 'Job Variations / Extras'], ['cert', 'Certs & tickets'],
   ['rams', 'RAMS'], ['stock', 'Van stock'],
@@ -38,7 +39,7 @@ const SECTIONS = [
 ] as const;
 
 const SECTION_ICONS: Record<string, any> = {
-  job_tracker: LayoutDashboard, documents: FileText, billing: CreditCard, calc: Calculator, pricebook: BookOpen, timesheet: Clock, mileage: Car, expense: Receipt,
+  job_tracker: LayoutDashboard, documents: FileText, billing: CreditCard, calc: Calculator, pricebook: BookOpen, accountant: FolderArchive, timesheet: Clock, mileage: Car, expense: Receipt,
   tool: Wrench, snag: ClipboardList, variation: PlusCircle, cert: BadgeCheck, rams: HardHat,
   stock: Package, customer: Users, reminder: BellRing, review_request: Star,
 };
@@ -46,7 +47,7 @@ const SECTION_ICONS: Record<string, any> = {
 const GROUPS: [string, string[]][] = [
   ['Jobs', ['job_tracker']],
   ['Documents', ['documents', 'billing']],
-  ['Money', ['calc', 'pricebook', 'timesheet', 'mileage', 'expense']],
+  ['Money', ['calc', 'pricebook', 'accountant', 'timesheet', 'mileage', 'expense']],
   ['Site', ['tool', 'snag', 'variation', 'cert', 'rams', 'stock']],
   ['Business', ['customer', 'reminder', 'review_request']],
 ];
@@ -73,6 +74,7 @@ const TITLES: Record<string, string> = {
 };
 
 const PURPOSE: Record<string, string> = {
+  accountant: 'Bundle invoices, receipts, jobs and timesheets by month, quarter or year and send one pack to your accountant.',
   job_tracker: 'Every job from enquiry to paid and sent to accountant — pipeline, calendar, profit estimate, overdue alerts.',
   calc: 'Price a job properly, then turn it into a quotation in one tap.',
   pricebook: 'Your saved prices per m, m², each, hour or job — pick them straight into quotes.',
@@ -347,6 +349,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
       )}
       {section === 'billing' && <BillingHistory isDark={isDark} />}
       {section === 'job_tracker' && <JobTracker currentUser={currentUser} />}
+      {section === 'accountant' && <AccountantPacks currentUser={currentUser} />}
       {msg && <div className="c-surface-2 rounded-xl px-3 py-2 text-sm break-words">{msg}</div>}
 
       {section === 'calc' && (

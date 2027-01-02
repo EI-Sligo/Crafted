@@ -17,9 +17,11 @@ export const PublicToolPage: React.FC<{ token: string }> = ({ token }) => {
   const [pendingItem, setPendingItem] = useState<number | null>(null);
 
   useEffect(() => {
-    supabase.rpc('get_shared_tool', { p_token: token }).then(({ data, error }) => {
-      if (error || !data) setErr('This link is not available.');
-      else setDoc(data);
+    supabase.rpc('get_shared_tool', { p_token: token }).then(async ({ data, error }) => {
+      if (!error && data) { setDoc(data); return; }
+      const pack = await supabase.rpc('get_shared_accountant_pack', { p_token: token });
+      if (pack.error || !pack.data) setErr('This link is not available.');
+      else setDoc(pack.data);
     });
   }, [token]);
 
@@ -39,6 +41,24 @@ export const PublicToolPage: React.FC<{ token: string }> = ({ token }) => {
         <p className="text-xs font-bold text-amber-600">CRAFTED</p>
         <h1 className="text-xl font-black">{doc.title}</h1>
         <p className="text-sm text-slate-500">From {doc.ownerName}</p>
+        {doc.kind === 'accountant_pack' && (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-500">Accountant pack · {doc.data?.periodLabel} ({doc.data?.from} to {doc.data?.to}) · read-only</p>
+            <div className="space-y-1.5">
+              {(doc.data?.items || []).map((i: any) => (
+                <p key={i.id} className="text-sm flex justify-between gap-2 border-b border-slate-100 pb-1.5">
+                  <span className="min-w-0"><b>{i.type}</b> · {i.title}<br /><span className="text-slate-500">{i.date}{i.detail ? ` · ${i.detail}` : ''}</span></span>
+                  <span className="font-bold whitespace-nowrap">€{(Number(i.amount) || 0).toFixed(2)}</span>
+                </p>
+              ))}
+            </div>
+            <p className="text-sm">Invoices €{(Number(doc.data?.totals?.invoices) || 0).toFixed(2)} ·
+              Receipts €{(Number(doc.data?.totals?.expenses) || 0).toFixed(2)} ·
+              Jobs €{(Number(doc.data?.totals?.jobs) || 0).toFixed(2)} ·
+              Timesheets €{(Number(doc.data?.totals?.timesheets) || 0).toFixed(2)}<br />
+              <b>Net €{((Number(doc.data?.totals?.invoices) || 0) - (Number(doc.data?.totals?.expenses) || 0)).toFixed(2)}</b></p>
+          </div>
+        )}
         {doc.kind === 'snag' && (
           <>
             {doc.data?.job && <p className="text-sm"><b>Job:</b> {doc.data.job}</p>}
