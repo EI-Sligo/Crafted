@@ -35,6 +35,10 @@ import {
   Wrench,
   Eye,
   Factory,
+  Star,
+  Lock,
+  CreditCard,
+  Receipt,
 } from 'lucide-react';
 import { UserProfile, PortfolioProject, WorkHistoryItem, GeoLocation, CustomUserGroup } from '../types';
 import { initialsFor } from '../utils/initials';
@@ -60,7 +64,9 @@ import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatu
 import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
 import { PROVIDER_PLANS, hasActiveProviderPlan, isPublicProviderCategory, providerPlanForCategory } from '../utils/providerPricing';
 import { fetchOfferings, fetchPricingEuros, priceEuros, type Offering } from '../services/pricingService';
-import { fetchFoundingOffer, foundingBannerText, fetchBenefitPackages, type FoundingOffer, type BenefitPackage } from '../utils/offers';
+import { fetchFoundingOffer, foundingBannerText, type FoundingOffer } from '../utils/offers';
+import { PlanCard } from './PlanCard';
+import { BillingHistory } from './BillingHistory';
 
 interface ProfileTabProps {
   currentUser: UserProfile;
@@ -100,10 +106,9 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
   const [pricing, setPricing] = useState<Map<string, number>>(new Map());
   const [offerings, setOfferings] = useState<Map<string, Offering>>(new Map());
   const [founding, setFounding] = useState<FoundingOffer | null>(null);
-  const [benefitPackages, setBenefitPackages] = useState<BenefitPackage[]>([]);
   const [profileViews, setProfileViews] = useState<{total:number;last30d:number}|null>(null);
   const [billingInterval, setBillingInterval] = useState<'month' | 'year'>('month');
-  useEffect(() => { fetchFoundingOffer().then(setFounding); fetchBenefitPackages().then(setBenefitPackages); import('../services/sessionToken').then(async ({getFreshAccessToken})=>{ const t=await getFreshAccessToken().catch(()=>null); if(t) fetch('/api/my-profile-views',{headers:{authorization:`Bearer ${t}`}}).then(r=>r.ok?r.json():null).then(setProfileViews).catch(()=>{}); }); }, []);
+  useEffect(() => { fetchFoundingOffer().then(setFounding); import('../services/sessionToken').then(async ({getFreshAccessToken})=>{ const t=await getFreshAccessToken().catch(()=>null); if(t) fetch('/api/my-profile-views',{headers:{authorization:`Bearer ${t}`}}).then(r=>r.ok?r.json():null).then(setProfileViews).catch(()=>{}); }); }, []);
   // Refresh plan fields from the server on open (and when Tiers/settings
   // opens): local cache can be stale after Stripe webhook grants, which
   // showed the wrong current plan/price.
@@ -131,17 +136,23 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     });
     return () => unsubscribe();
   }, []);
-  const [activeSubTab, setActiveSubTab] = useState<'cv' | 'credentials' | 'groups' | 'tools' | 'settings'>('cv');
-  // Notification deep links: document/tool/billing open Business Tools.
+  // Profile is split into a home menu + focused pages (subscriptions,
+  // billing, CV, portfolio, status, groups, reputation, supplier, privacy,
+  // account, tools) instead of one long scroll. Every page has back nav.
+  type ProfilePage = 'home' | 'subscriptions' | 'billing' | 'cv' | 'portfolio' | 'status' | 'groups' | 'reputation' | 'supplier' | 'privacy' | 'account' | 'tools';
+  const [page, setPage] = useState<ProfilePage>('home');
+  const openPage = (next: ProfilePage) => { setPage(next); try { window.scrollTo({ top: 0 }); } catch { /* ignore */ } };
+  // Notification deep links land on the exact page: review -> Reputation,
+  // billing/credit/payment -> Billing, document/tool/snag/variation -> Tools.
   useEffect(() => {
     try {
+      if (sessionStorage.getItem('crafted-deep-link-review')) { setPage('reputation'); return; }
       const dl = JSON.parse(sessionStorage.getItem('crafted-deep-link') || 'null');
-      if (dl && Date.now() - dl.at < 5 * 60 * 1000
-        && (String(dl.type).startsWith('document') || dl.linkType === 'document'
-          || dl.linkType === 'tools' || String(dl.type).startsWith('snag')
-          || String(dl.type).startsWith('variation') || String(dl.type).startsWith('credit')
-          || String(dl.type).startsWith('billing') || String(dl.type).startsWith('payment'))) {
-        setActiveSubTab('tools');
+      if (dl && Date.now() - dl.at < 5 * 60 * 1000) {
+        const type = String(dl.type || '');
+        if (type.startsWith('billing') || type.startsWith('credit') || type.startsWith('payment')) setPage('billing');
+        else if (type.startsWith('document') || dl.linkType === 'document' || dl.linkType === 'tools'
+          || type.startsWith('snag') || type.startsWith('variation')) setPage('tools');
       }
     } catch { /* ignore */ }
   }, []);
@@ -216,7 +227,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
       const plan = PROVIDER_PLANS[planId];
       if (!(hasActiveProviderPlan(user) && user.providerPlan === planId)) {
         // No provider type is free: prompt the matching subscription.
-        onTriggerStripeCheckout({ title: `${plan.name} Subscription`, priceEuros: plan.priceEuros, type: 'subscription', productId: planId });
+        onTriggerStripeCheckout({ title: `${offerings.get(planId)?.name || plan.name} Subscription`, priceEuros: priceEuros(pricing, planId, plan.priceEuros), type: 'subscription', productId: planId });
         return;
       }
     }
@@ -323,6 +334,42 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
   const followedUsers = storageService.getUsers().filter((u) => user.followingUserIds.includes(u.id));
 
+
+  // Current plan(s) — names/prices/copy come live from /api/pricing
+  // (admin Prices & offerings), the single source users see everywhere.
+  const PLAN_PRODUCT_IDS = ['bus_tier_2', 'apprentice_sponsor', 'bus_tier_3', 'master_contractor', 'provider_public', 'provider_private'] as const;
+  const PLAN_FALLBACK: Record<string, { name: string; price: number }> = {
+    bus_tier_2: { name: 'Employer Pro', price: 29.99 },
+    apprentice_sponsor: { name: 'Supporter', price: 9.99 },
+    bus_tier_3: { name: 'Manufacturer Showcase', price: 49.99 },
+    master_contractor: { name: 'Master Contractor', price: 19.99 },
+    provider_public: { name: PROVIDER_PLANS.provider_public.name, price: PROVIDER_PLANS.provider_public.priceEuros },
+    provider_private: { name: PROVIDER_PLANS.provider_private.name, price: PROVIDER_PLANS.provider_private.priceEuros },
+  };
+  const isCurrentPlanId = (productId: string) =>
+    (productId === 'bus_tier_2' && user.businessTier === 'employer_pro') ||
+    (productId === 'bus_tier_3' && user.businessTier === 'manufacturer_showcase') ||
+    (productId === 'apprentice_sponsor' && user.premiumTier === 'apprentice_sponsor') ||
+    (productId === 'master_contractor' && user.premiumTier === 'master_contractor') ||
+    (hasActiveProviderPlan(user) && user.providerPlan === productId);
+  const currentPlanIds = PLAN_PRODUCT_IDS.filter(isCurrentPlanId);
+  const planName = (productId: string) => offerings.get(productId)?.name || PLAN_FALLBACK[productId]?.name || productId;
+  const planMonthly = (productId: string) => priceEuros(pricing, productId, PLAN_FALLBACK[productId]?.price ?? 0);
+  const currentPlanSummary = currentPlanIds.length
+    ? currentPlanIds.map((id) => `${planName(id)} (${formatMoney(pack, planMonthly(id))}/mo)`).join(' · ')
+    : 'Free — no subscription';
+  const openBillingPortal = async () => {
+    try { const url = await stripeService.createPortalSession(); window.location.href = url; }
+    catch (e: any) { alert(e?.message || 'Could not open billing portal.'); }
+  };
+  const PAGE_TITLES: Record<Exclude<ProfilePage, 'home'>, string> = {
+    subscriptions: 'Subscriptions', billing: 'Billing & invoices', cv: 'CV', portfolio: 'Portfolio',
+    status: 'Status & tickets', groups: 'Site groups', reputation: 'Reputation',
+    supplier: 'Supplier profile', privacy: 'Privacy & your data', account: 'Account & settings', tools: 'Business Tools',
+  };
+  const menuCard = `rounded-2xl border overflow-hidden ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`;
+  const menuRow = `w-full min-h-[56px] flex items-center gap-3 px-4 py-3 text-left cursor-pointer transition ${isDark ? 'hover:bg-slate-800/70' : 'hover:bg-slate-50'}`;
+
   if (user.accountType === 'homeowner') {
     return (
       <div className="pb-16 max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-4">
@@ -340,6 +387,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
 
   return (
     <div className="pb-16 max-w-3xl mx-auto px-3 sm:px-4 py-4 space-y-4">
+      {page === 'home' && (<>
       {/* Top Banner */}
       <div className={`rounded-3xl p-4 sm:p-8 border relative overflow-hidden shadow-xl ${
         isDark ? 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/40 border-slate-800' : 'bg-gradient-to-r from-slate-900 via-slate-900 to-amber-900 text-white border-slate-800'
@@ -432,7 +480,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 <span className="bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 text-[10px] font-black px-2 py-0.5 rounded-full flex items-center space-x-1 shadow-sm">
                   <Crown className="w-3 h-3 fill-slate-950" />
                   <span>
-                    {user.premiumTier === 'master_contractor' ? 'MASTER CONTRACTOR' : 'SPONSOR'}
+                    {(offerings.get(user.premiumTier)?.name || (user.premiumTier === 'master_contractor' ? 'Master Contractor' : 'Supporter')).toUpperCase()}
                   </span>
                 </span>
               )}
@@ -547,90 +595,81 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         </div>
       </div>
 
-      <ProfileReviews userId={user.id} isOwner testimonials={(user as any).testimonials ?? []} />
 
-      {/* FIXED SUBTABS BAR: Responsive 5-column grid on desktop/tablet, smooth horizontal scroll on mobile */}
-      {/* Guaranteed to NOT cut off "Tiers & Admin" on any screen size (iOS, Android, or Web) */}
-      <div className="relative">
-        <div
-          className={`flex sm:grid sm:grid-cols-5 items-center gap-1.5 p-1 rounded-2xl border pb-1.5 sm:pb-1 overflow-x-auto whitespace-nowrap scrollbar-none no-scrollbar ${
-            isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'
-          }`}
-        >
-          <button
-            onClick={() => setActiveSubTab('cv')}
-            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
-              activeSubTab === 'cv'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
-                : isDark
-                ? 'text-slate-400 hover:text-white bg-slate-800/60 hover:bg-slate-800'
-                : 'text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">CV & Portfolio</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('credentials')}
-            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
-              activeSubTab === 'credentials'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
-                : isDark
-                ? 'text-slate-400 hover:text-white bg-slate-800/60 hover:bg-slate-800'
-                : 'text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200'
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Status & Tickets</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('groups')}
-            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
-              activeSubTab === 'groups'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
-                : isDark
-                ? 'text-slate-400 hover:text-white bg-slate-800/60 hover:bg-slate-800'
-                : 'text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Site Groups ({customGroups.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('tools')}
-            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
-              activeSubTab === 'tools'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
-                : isDark
-                ? 'text-slate-400 hover:text-white bg-slate-800/60 hover:bg-slate-800'
-                : 'text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200'
-            }`}
-          >
-            <Wrench className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Business Tools</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('settings')}
-            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
-              activeSubTab === 'settings'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
-                : isDark
-                ? 'text-slate-400 hover:text-white bg-slate-800/60 hover:bg-slate-800'
-                : 'text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200'
-            }`}
-          >
-            <Database className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Plan & Account</span>
-          </button>
+      {/* Current plan summary — full plan list lives on its own page */}
+      <div className={`rounded-2xl p-4 sm:p-5 border shadow-sm ${isDark ? 'bg-slate-900 border-amber-500/40' : 'bg-white border-amber-300'}`}>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-amber-500 flex items-center gap-1.5"><Crown className="w-4 h-4" /> Your current plan</div>
+            <div className={`text-lg font-black mt-1 break-words ${isDark ? 'text-white' : 'text-slate-900'}`}>{currentPlanSummary}</div>
+            {currentPlanIds.map((id) => offerings.get(id)?.tagline ? (
+              <p key={id} className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{offerings.get(id)!.tagline}</p>
+            ) : null)}
+            {hasActiveProviderPlan(user) && (
+              <p className="text-xs font-bold text-amber-500 mt-1">
+                {user.providerStatus === 'pending_verification' ? 'Verification pending' : user.providerStatus === 'verified' ? 'Verified provider' : ''}
+                {user.providerExpiresAt ? ` · renews/expires ${new Date(user.providerExpiresAt).toLocaleDateString()}` : ''}
+              </p>
+            )}
+            {profileViews && <p className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
+          </div>
+          <div className="flex flex-col gap-2 shrink-0">
+            <button type="button" onClick={() => openPage('subscriptions')} className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer shadow-sm">View plans</button>
+            <button type="button" onClick={() => openPage('billing')} className={`font-bold px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>Billing &amp; invoices</button>
+          </div>
         </div>
       </div>
 
-      {/* SUBTAB 1: WORK PORTFOLIO */}
-      {activeSubTab === 'cv' && (
+      {/* Profile menu — each area is its own page */}
+      <nav aria-label="Profile sections" className={menuCard}>
+        {([
+          { id: 'cv', icon: <FileText className="w-5 h-5 text-amber-500" />, title: 'CV', sub: 'Experience, qualifications and references' },
+          { id: 'portfolio', icon: <FolderKanban className="w-5 h-5 text-amber-500" />, title: 'Portfolio', sub: `${user.portfolio.length} project${user.portfolio.length === 1 ? '' : 's'} shown on your profile` },
+          { id: 'status', icon: <ShieldCheck className="w-5 h-5 text-amber-500" />, title: 'Status & tickets', sub: tradeStatusLabel(pack, tradeStatus) },
+          { id: 'reputation', icon: <Star className="w-5 h-5 text-amber-500" />, title: 'Reputation', sub: 'Reviews, references and testimonials' },
+          { id: 'groups', icon: <Users className="w-5 h-5 text-amber-500" />, title: 'Site groups', sub: `${customGroups.length} group${customGroups.length === 1 ? '' : 's'} · ${followedUsers.length} following` },
+          { id: 'tools', icon: <Wrench className="w-5 h-5 text-amber-500" />, title: 'Business Tools', sub: 'Quotes, invoices, POs, receipts and job tracker' },
+          { id: 'subscriptions', icon: <Crown className="w-5 h-5 text-amber-500" />, title: 'Subscriptions', sub: currentPlanSummary },
+          { id: 'billing', icon: <Receipt className="w-5 h-5 text-amber-500" />, title: 'Billing & invoices', sub: 'Payment method, invoices and receipts' },
+          { id: 'supplier', icon: <Factory className="w-5 h-5 text-amber-500" />, title: 'Supplier profile', sub: user.supplierType ? `${user.companyName || user.name} · ${user.supplierStatus === 'verified' ? 'verified' : 'verification pending'}` : 'Suppliers, manufacturers & wholesalers' },
+          { id: 'privacy', icon: <Lock className="w-5 h-5 text-amber-500" />, title: 'Privacy & your data', sub: 'Contact visibility, privacy policy, delete account' },
+          { id: 'account', icon: <User className="w-5 h-5 text-amber-500" />, title: 'Account & settings', sub: 'Account type, theme, location, sign out' },
+        ] as { id: ProfilePage; icon: React.ReactNode; title: string; sub: string }[]).map((item, i, arr) => (
+          <button key={item.id} type="button" onClick={() => openPage(item.id)}
+            className={`${menuRow} ${i < arr.length - 1 ? (isDark ? 'border-b border-slate-800' : 'border-b border-slate-100') : ''}`}>
+            <span className="shrink-0">{item.icon}</span>
+            <span className="flex-1 min-w-0">
+              <span className={`block text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>{item.title}</span>
+              <span className={`block text-xs truncate ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{item.sub}</span>
+            </span>
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+          </button>
+        ))}
+      </nav>
+      </>)}
+
+      {page !== 'home' && (
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => openPage('home')} aria-label="Back to profile"
+            className={`inline-flex items-center gap-1 min-h-[44px] px-3 py-2 rounded-xl text-xs font-black border cursor-pointer ${isDark ? 'bg-slate-900 border-slate-800 text-slate-200' : 'bg-white border-slate-200 text-slate-800 shadow-sm'}`}>
+            <ChevronLeft className="w-4 h-4" /> Profile
+          </button>
+          <h2 className={`text-base font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>{PAGE_TITLES[page]}</h2>
+        </div>
+      )}
+
+      {/* SUBTAB 2: CV & PORTFOLIO */}
+      {page === 'cv' && (
+        <CvPortfolioSection
+          profile={user}
+          isOwner
+          onEditCv={() => setShowEditCvModal(true)}
+          onAddProject={() => { setPage('portfolio'); setShowAddProjectModal(true); }}
+        />
+      )}
+
+      {/* PAGE: WORK PORTFOLIO */}
+      {page === 'portfolio' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
@@ -679,18 +718,8 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         </div>
       )}
 
-      {/* SUBTAB 2: CV & PORTFOLIO */}
-      {activeSubTab === 'cv' && (
-        <CvPortfolioSection
-          profile={user}
-          isOwner
-          onEditCv={() => setShowEditCvModal(true)}
-          onAddProject={() => { setActiveSubTab('cv'); setShowAddProjectModal(true); }}
-        />
-      )}
-
       {/* SUBTAB 3: CERTIFICATIONS */}
-      {activeSubTab === 'credentials' && (
+      {page === 'status' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
@@ -778,7 +807,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
                 </p>
               </div>
             </div>
-            <button type="button" onClick={() => setActiveSubTab('cv')} className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3.5 py-1.5 rounded-xl text-xs transition cursor-pointer shadow-sm">
+            <button type="button" onClick={() => setPage('cv')} className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3.5 py-1.5 rounded-xl text-xs transition cursor-pointer shadow-sm">
               Open CV & Portfolio
             </button>
           </div>
@@ -855,7 +884,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
       )}
 
       {/* SUBTAB 4: SITE GROUPS & NETWORK */}
-      {activeSubTab === 'groups' && (
+      {page === 'groups' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <div>
@@ -1040,525 +1069,511 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
         </div>
       )}
 
-      {activeSubTab === 'tools' && (
+      {page === 'tools' && (
         <ToolsTab currentUser={user} currentLocation={currentLocation} />
       )}
 
-      {/* SUBTAB 5: SETTINGS */}
-      {activeSubTab === 'settings' && (
+
+      {/* PAGE: SUBSCRIPTIONS — plan copy is live from admin pricing */}
+      {page === 'subscriptions' && (
         <div className="space-y-4">
-          {/* ADMIN DASHBOARD (admins only; server also enforces 403) */}
-          {user.is_admin && (
-            <div
-              className={`rounded-2xl p-5 border shadow-sm flex items-center justify-between flex-wrap gap-3 ${
-                isDark ? 'bg-slate-900 border-amber-500/50' : 'bg-amber-50 border-amber-300'
-              }`}
-            >
-              <div>
-                <h3 className={`text-sm font-bold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  <ShieldCheck className="w-4 h-4 text-amber-500" />
-                  <span>Admin Dashboard</span>
-                </h3>
-                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Overview, prices, users, content moderation and system controls.
-                </p>
-              </div>
-              <a
-                href="/admin"
-                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2 rounded-xl text-xs transition cursor-pointer shadow-sm shrink-0 min-h-[44px] inline-flex items-center"
-              >
-                Open admin
-              </a>
+          {foundingBannerText(founding) && (
+            <div className="rounded-xl p-4 border border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-sm font-black">
+              {foundingBannerText(founding)}
             </div>
           )}
-
-          {/* ACCOUNT SECURITY & SIGN OUT */}
-          {onLogout && (
-            <div
-              className={`rounded-2xl p-5 border shadow-sm flex items-center justify-between flex-wrap gap-3 ${
-                isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
-              }`}
-            >
-              <div>
-                <h3 className={`text-sm font-bold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  <ShieldCheck className="w-4 h-4 text-amber-500" />
-                  <span>Account Session & Security</span>
-                </h3>
-                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Currently signed in as <strong>{user.email}</strong>. Sign out to switch trade personas.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onLogout}
-                className="bg-red-600 hover:bg-red-500 text-white font-bold px-4 py-2 rounded-xl text-xs transition cursor-pointer shadow-sm shrink-0 min-h-[44px]"
-              >
-                Sign Out / Switch Account
+          <div className={`rounded-2xl p-4 sm:p-5 border shadow-sm ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+            <div className="text-xs font-bold text-amber-500">Your current plan</div>
+            <div className={`text-xl font-black mt-1 break-words ${isDark ? 'text-white' : 'text-slate-900'}`}>{currentPlanSummary}</div>
+            <p className={`text-[11px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Prices include VAT where applicable. Monthly or annual (2 months free) — renews until cancelled.</p>
+            <div className="flex gap-2 flex-wrap mt-3">
+              <button type="button" onClick={() => openPage('billing')} className="bg-slate-700 hover:bg-slate-600 text-white font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer">Manage subscription</button>
+              <button type="button" onClick={() => openPage('billing')} className={`font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>Invoices &amp; receipts</button>
+            </div>
+            {profileViews && <p className="text-xs font-bold mt-3">Your profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
+          </div>
+          <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Billing period">
+            {(['month', 'year'] as const).map((iv) => (
+              <button key={iv} type="button" aria-pressed={billingInterval === iv} onClick={() => setBillingInterval(iv)}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-black border cursor-pointer ${billingInterval === iv ? 'bg-amber-500 text-slate-950 border-amber-500' : isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>
+                {iv === 'month' ? 'Monthly' : 'Annual — 2 months free'}
               </button>
+            ))}
+            <span className="text-[11px] opacity-70">Annual = pay for 10 months. Credits still arrive monthly.</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {PLAN_PRODUCT_IDS.map((productId) => {
+              const offering = offerings.get(productId);
+              const current = isCurrentPlanId(productId);
+              const monthlyPrice = planMonthly(productId);
+              const annualAvailable = offering ? offering.annualEnabled : true;
+              const showAnnual = billingInterval === 'year' && annualAvailable;
+              const displayPrice = showAnnual ? (offering?.annualPriceEuros ?? monthlyPrice * 10) : monthlyPrice;
+              return (
+                <PlanCard key={productId} isDark={isDark}
+                  name={planName(productId)}
+                  tagline={offering?.tagline || ''}
+                  description={offering?.description || ''}
+                  benefits={offering?.benefits || []}
+                  priceText={formatMoney(pack, displayPrice)}
+                  priceSuffix={`/ ${showAnnual ? 'year' : 'month'}${showAnnual ? ` (${offering?.annualMonthsFree ?? 2} months free)` : ''}`}
+                  current={current}
+                  actionLabel={current ? '✓ Current plan' : `Upgrade via Stripe (${formatMoney(pack, displayPrice)}/${showAnnual ? 'yr' : 'mo'})`}
+                  actionDisabled={current}
+                  onAction={() => onTriggerStripeCheckout({ title: `${planName(productId)} Subscription (${showAnnual ? 'Annual' : 'Monthly'})`, priceEuros: displayPrice, type: 'subscription', productId, billingInterval: showAnnual ? 'year' : 'month' })}
+                />
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* PAGE: BILLING */}
+      {page === 'billing' && (
+        <div className="space-y-4">
+          <div className={`rounded-2xl p-4 sm:p-5 border shadow-sm ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+            <div className="text-xs font-bold text-amber-500 flex items-center gap-1.5"><CreditCard className="w-4 h-4" /> Subscription billing</div>
+            <div className={`text-lg font-black mt-1 break-words ${isDark ? 'text-white' : 'text-slate-900'}`}>{currentPlanSummary}</div>
+            <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Your invoices and receipts are below. To update your card or cancel, use the secure Stripe billing portal — cancelling stops future renewals and your plan stays active until the end of the period you have paid for. Prices include VAT where applicable.</p>
+            <div className="flex gap-2 flex-wrap mt-3">
+              <button type="button" onClick={openBillingPortal} className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer shadow-sm"><ExternalLink className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Open Stripe billing portal (external)</button>
+              <button type="button" onClick={() => openPage('subscriptions')} className={`font-bold px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>View plans</button>
             </div>
-          )}
+          </div>
+          <BillingHistory isDark={isDark} />
+        </div>
+      )}
 
-          {/* PRIVACY / TERMS / ACCOUNT DELETION (store requirement) */}
-          <AccountDeletionCard isDark={isDark} onDeleted={() => onLogout?.()} />
+      {/* PAGE: REPUTATION */}
+      {page === 'reputation' && (
+        <ProfileReviews userId={user.id} isOwner testimonials={(user as any).testimonials ?? []} />
+      )}
 
-          {/* THEME & APPEARANCE SELECTOR: Fulfilling user request for Light Theme */}
+      {/* PAGE: SUPPLIER */}
+      {page === 'supplier' && (
+        <div className="space-y-4">
+          <div className={`rounded-2xl p-4 sm:p-5 border ${isDark ? 'bg-amber-500/10 border-amber-500/40' : 'bg-amber-50 border-amber-300'}`}>
+            <div className={`text-sm font-black flex items-center gap-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}><Factory className="w-4 h-4 text-amber-500" /> Suppliers, manufacturers &amp; wholesalers</div>
+            <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>Free supplier profile to start, with <strong>1 free Standard feed ad credit</strong> on signup. List classifieds, run feed ads, appear in the Suppliers directory, and get a verified badge after admin approval. Upgrade to <strong>{planName('bus_tier_3')} {formatMoney(pack, planMonthly('bus_tier_3'))}/mo</strong> for monthly ad credits and search priority — founding discount applies automatically at checkout while places last.</p>
+            {user.supplierType ? <p className="text-xs font-bold mt-2">Your account: {user.companyName || user.name} · {user.supplierType} · {user.supplierStatus === 'verified' ? '✓ verified supplier' : 'verification pending'}</p>
+            : <p className="text-xs mt-2">Not a supplier yet? Set your account type to Supplier / Wholesaler in Account &amp; settings, or ask admin to convert this account (Admin → Users → Supplier type).</p>}
+            <div className="flex gap-2 flex-wrap mt-3">
+              <button type="button" onClick={() => openPage('subscriptions')} className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer shadow-sm">View {planName('bus_tier_3')}</button>
+              <button type="button" onClick={() => openPage('account')} className={`font-bold px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>Account type</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PAGE: PRIVACY */}
+      {page === 'privacy' && (
+        <div className="space-y-4">
+          <div className={`rounded-2xl p-4 sm:p-5 border shadow-sm ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
+            <h3 className={`text-sm font-bold flex items-center gap-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}><Lock className="w-4 h-4 text-amber-500" /> What other people can see</h3>
+            <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Your phone and email are <strong>private by default</strong> — they only appear on your public profile if you switch them on. Messages, documents and billing records are private to you.</p>
+            <button type="button" onClick={() => setShowEditGeneralModal(true)} className="mt-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer shadow-sm">Contact visibility settings</button>
+          </div>
+        {/* PRIVACY / TERMS / ACCOUNT DELETION (store requirement) */}
+        <AccountDeletionCard isDark={isDark} onDeleted={() => onLogout?.()} />
+
+
+      </div>
+      )}
+
+      {/* PAGE: ACCOUNT & SETTINGS */}
+      {page === 'account' && (
+        <div className="space-y-4">
+        {/* ADMIN DASHBOARD (admins only; server also enforces 403) */}
+        {user.is_admin && (
           <div
-            className={`rounded-2xl p-5 border shadow-sm space-y-3 ${
+            className={`rounded-2xl p-5 border shadow-sm flex items-center justify-between flex-wrap gap-3 ${
+              isDark ? 'bg-slate-900 border-amber-500/50' : 'bg-amber-50 border-amber-300'
+            }`}
+          >
+            <div>
+              <h3 className={`text-sm font-bold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                <ShieldCheck className="w-4 h-4 text-amber-500" />
+                <span>Admin Dashboard</span>
+              </h3>
+              <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Overview, prices, users, content moderation and system controls.
+              </p>
+            </div>
+            <a
+              href="/admin"
+              className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2 rounded-xl text-xs transition cursor-pointer shadow-sm shrink-0 min-h-[44px] inline-flex items-center"
+            >
+              Open admin
+            </a>
+          </div>
+        )}
+
+        {/* ACCOUNT SECURITY & SIGN OUT */}
+        {onLogout && (
+          <div
+            className={`rounded-2xl p-5 border shadow-sm flex items-center justify-between flex-wrap gap-3 ${
               isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
             }`}
           >
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className={`text-sm font-bold flex items-center space-x-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  <Sun className="w-4 h-4 text-amber-500" />
-                  <span>Color Theme & Jobsite Sunlight Mode</span>
-                </h3>
-                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Switch between Light Theme for bright on-site outdoor glare and Dark Theme for evening reading.
-                </p>
-              </div>
+            <div>
+              <h3 className={`text-sm font-bold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                <ShieldCheck className="w-4 h-4 text-amber-500" />
+                <span>Account Session & Security</span>
+              </h3>
+              <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Currently signed in as <strong>{user.email}</strong>. Sign out to switch trade personas.
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="bg-red-600 hover:bg-red-500 text-white font-bold px-4 py-2 rounded-xl text-xs transition cursor-pointer shadow-sm shrink-0 min-h-[44px]"
+            >
+              Sign Out / Switch Account
+            </button>
+          </div>
+        )}
 
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <button
-                onClick={() => setTheme('light')}
-                className={`p-3.5 rounded-xl border text-left transition cursor-pointer flex items-center space-x-3 ${
-                  theme === 'light'
-                    ? 'bg-amber-500/15 border-amber-500 ring-2 ring-amber-500/40 text-slate-900'
-                    : isDark
-                    ? 'bg-slate-800/60 border-slate-700 text-slate-300 hover:border-slate-600'
-                    : 'bg-slate-100 border-slate-300 text-slate-700 hover:border-slate-400'
-                }`}
-              >
-                <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-600 flex items-center justify-center shrink-0">
-                  <Sun className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="text-xs font-black">Light Theme</div>
-                  <div className="text-[10px] text-slate-500">High-contrast daytime view</div>
-                </div>
-              </button>
-
-              <button
-                onClick={() => setTheme('dark')}
-                className={`p-3.5 rounded-xl border text-left transition cursor-pointer flex items-center space-x-3 ${
-                  theme === 'dark'
-                    ? 'bg-amber-500/15 border-amber-500 ring-2 ring-amber-500/40 text-white'
-                    : isDark
-                    ? 'bg-slate-800/60 border-slate-700 text-slate-300 hover:border-slate-600'
-                    : 'bg-slate-100 border-slate-300 text-slate-700 hover:border-slate-400'
-                }`}
-              >
-                <div className="w-9 h-9 rounded-xl bg-slate-800 text-amber-400 flex items-center justify-center shrink-0 border border-slate-700">
-                  <Moon className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className={`text-xs font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>Dark Theme</div>
-                  <div className="text-[10px] text-slate-500">Low-glare night workshop view</div>
-                </div>
-              </button>
+        {/* THEME & APPEARANCE SELECTOR: Fulfilling user request for Light Theme */}
+        <div
+          className={`rounded-2xl p-5 border shadow-sm space-y-3 ${
+            isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className={`text-sm font-bold flex items-center space-x-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                <Sun className="w-4 h-4 text-amber-500" />
+                <span>Color Theme & Jobsite Sunlight Mode</span>
+              </h3>
+              <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Switch between Light Theme for bright on-site outdoor glare and Dark Theme for evening reading.
+              </p>
             </div>
           </div>
 
-          {/* LOCATION DETECTION & GPS SETTINGS */}
-          <div
-            className={`rounded-2xl p-5 border shadow-sm space-y-3 ${
-              isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
-            }`}
-          >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="grid grid-cols-2 gap-3 pt-1">
+            <button
+              onClick={() => setTheme('light')}
+              className={`p-3.5 rounded-xl border text-left transition cursor-pointer flex items-center space-x-3 ${
+                theme === 'light'
+                  ? 'bg-amber-500/15 border-amber-500 ring-2 ring-amber-500/40 text-slate-900'
+                  : isDark
+                  ? 'bg-slate-800/60 border-slate-700 text-slate-300 hover:border-slate-600'
+                  : 'bg-slate-100 border-slate-300 text-slate-700 hover:border-slate-400'
+              }`}
+            >
+              <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-600 flex items-center justify-center shrink-0">
+                <Sun className="w-5 h-5" />
+              </div>
               <div>
-                <h3 className={`text-sm font-bold flex items-center space-x-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  <Navigation className="w-4 h-4 text-emerald-500" />
-                  <span>Automatic GPS Geolocation & Radius</span>
-                </h3>
-                <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Current town: <strong>{formatLocation(pack, currentLocation)}</strong> •{' '}
-                  <span className={`font-semibold ${isGpsAuto ? 'text-emerald-400' : 'text-amber-500'}`}>
-                    {isGpsAuto ? 'Auto-Detected (Active)' : 'Manually Set'}
-                  </span>
+                <div className="text-xs font-black">Light Theme</div>
+                <div className="text-[10px] text-slate-500">High-contrast daytime view</div>
+              </div>
+            </button>
+
+            <button
+              onClick={() => setTheme('dark')}
+              className={`p-3.5 rounded-xl border text-left transition cursor-pointer flex items-center space-x-3 ${
+                theme === 'dark'
+                  ? 'bg-amber-500/15 border-amber-500 ring-2 ring-amber-500/40 text-white'
+                  : isDark
+                  ? 'bg-slate-800/60 border-slate-700 text-slate-300 hover:border-slate-600'
+                  : 'bg-slate-100 border-slate-300 text-slate-700 hover:border-slate-400'
+              }`}
+            >
+              <div className="w-9 h-9 rounded-xl bg-slate-800 text-amber-400 flex items-center justify-center shrink-0 border border-slate-700">
+                <Moon className="w-5 h-5" />
+              </div>
+              <div>
+                <div className={`text-xs font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>Dark Theme</div>
+                <div className="text-[10px] text-slate-500">Low-glare night workshop view</div>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        {/* LOCATION DETECTION & GPS SETTINGS */}
+        <div
+          className={`rounded-2xl p-5 border shadow-sm space-y-3 ${
+            isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className={`text-sm font-bold flex items-center space-x-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                <Navigation className="w-4 h-4 text-emerald-500" />
+                <span>Automatic GPS Geolocation & Radius</span>
+              </h3>
+              <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Current town: <strong>{formatLocation(pack, currentLocation)}</strong> •{' '}
+                <span className={`font-semibold ${isGpsAuto ? 'text-emerald-400' : 'text-amber-500'}`}>
+                  {isGpsAuto ? 'Auto-Detected (Active)' : 'Manually Set'}
+                </span>
+              </p>
+              {locationMethodDesc && (
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Source: {locationMethodDesc} • {currentLocation.latitude.toFixed(3)}°N, {currentLocation.longitude.toFixed(3)}°W
                 </p>
-                {locationMethodDesc && (
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    Source: {locationMethodDesc} • {currentLocation.latitude.toFixed(3)}°N, {currentLocation.longitude.toFixed(3)}°W
-                  </p>
+              )}
+            </div>
+
+            {onDetectGpsLocation && (
+              <button
+                onClick={onDetectGpsLocation}
+                disabled={gpsLoading}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-2 rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-1.5 shadow-sm disabled:opacity-50 shrink-0"
+              >
+                {gpsLoading ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Detecting Coordinates...</span>
+                  </>
+                ) : (
+                  <>
+                    <Navigation className="w-3.5 h-3.5" />
+                    <span>Auto-Detect Location (GPS & IP)</span>
+                  </>
                 )}
-              </div>
-
-              {onDetectGpsLocation && (
-                <button
-                  onClick={onDetectGpsLocation}
-                  disabled={gpsLoading}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-2 rounded-xl text-xs transition cursor-pointer flex items-center justify-center space-x-1.5 shadow-sm disabled:opacity-50 shrink-0"
-                >
-                  {gpsLoading ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Detecting Coordinates...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Navigation className="w-3.5 h-3.5" />
-                      <span>Auto-Detect Location (GPS & IP)</span>
-                    </>
-                  )}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* ACCOUNT TYPE & BUSINESS PROFILE CONFIGURATION */}
-          <div
-            className={`rounded-2xl p-5 border shadow-sm space-y-4 ${
-              isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
-            }`}
-          >
-            <div>
-              <h3 className={`text-sm font-bold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                <Briefcase className="w-4 h-4 text-amber-500" />
-                <span>Account Persona & Business Profile Type</span>
-              </h3>
-              <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Choose a personal trade profile — apprentice, qualified, experienced, self-taught, labourer, retired — or a business profile.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setAccountType('personal')}
-                  className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col space-y-1 ${
-                    accountType === 'personal'
-                      ? 'border-amber-500 bg-amber-500/10 text-amber-500 ring-1 ring-amber-500/40'
-                      : isDark
-                      ? 'border-slate-700 bg-slate-800/60 text-slate-300'
-                      : 'border-slate-300 bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  <span className="font-bold text-xs">Personal Profile</span>
-                  <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    Apprentice, qualified, experienced, self-taught, labourer or retired
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setAccountType('business')}
-                  className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col space-y-1 ${
-                    accountType === 'business'
-                      ? 'border-amber-500 bg-amber-500/10 text-amber-500 ring-1 ring-amber-500/40'
-                      : isDark
-                      ? 'border-slate-700 bg-slate-800/60 text-slate-300'
-                      : 'border-slate-300 bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  <span className="font-bold text-xs">Business Profile</span>
-                  <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    Employer, Contractor or Manufacturer/Supplier
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setAccountType('supplier')}
-                  className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col space-y-1 ${
-                    accountType === 'supplier'
-                      ? 'border-amber-500 bg-amber-500/10 text-amber-500 ring-1 ring-amber-500/40'
-                      : isDark
-                      ? 'border-slate-700 bg-slate-800/60 text-slate-300'
-                      : 'border-slate-300 bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  <span className="font-bold text-xs">Supplier / Wholesaler</span><span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Free profile + 1 free ad credit</span></button><button type="button" onClick={() => setAccountType('training_provider')} className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col space-y-1 ${accountType === 'training_provider' ? 'border-amber-500 bg-amber-500/10 text-amber-500 ring-1 ring-amber-500/40' : isDark ? 'border-slate-700 bg-slate-800/60 text-slate-300' : 'border-slate-300 bg-slate-50 text-slate-700'}`}><span className="font-bold text-xs">Training Provider</span>
-                  <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    {(credentialById(pack, 'apprenticeship_authority')?.shortLabel ?? '')}, college, university, or private provider
-                  </span>
-                </button>
-              </div>
-
-              {(accountType === 'business' || accountType === 'supplier') && (
-                <div className="space-y-3 pt-2 border-t border-slate-700/40 animate-fadeIn">
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Business Category</label>
-                    <select
-                      value={businessCategory}
-                      onChange={(e) => setBusinessCategory(e.target.value as any)}
-                      className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
-                        isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
-                      }`}
-                    >
-                      <option value="contractor_employer">Contractor & Employer (Hiring site crews)</option>
-                      <option value="tool_manufacturer">Tool Manufacturer (Power tools, hand tools & gear)</option>
-                      <option value="material_supplier">Material Supplier (Building supplies, cables & fittings)</option><option value="wholesaler">Wholesaler (e.g. electrical wholesaler)</option><option value="supplier">Supplier / merchant</option><option value="manufacturer">Manufacturer / brand</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Business Profile Tier</label>
-                    <select
-                      value={businessTier}
-                      onChange={(e) => setBusinessTier(e.target.value as any)}
-                      className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
-                        isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
-                      }`}
-                    >
-                      <option value="standard">Standard Business Profile (Free)</option>
-                      <option value="employer_pro">Employer Pro Subscription ({formatMoney(pack, 19.99)}/mo)</option>
-                      <option value="manufacturer_showcase">Tool & Material Manufacturer Showcase ({formatMoney(pack, 49.99)}/mo)</option>
-                    </select>
-                  </div>
-                </div>
-              )}
-
-              {accountType === 'training_provider' && (
-                <div className="space-y-3 pt-2 border-t border-slate-700/40 animate-fadeIn">
-                  <div>
-                    <label className="block text-xs font-semibold mb-1">Training Provider Category</label>
-                    <select
-                      value={trainingProviderCategory}
-                      onChange={(e) => setTrainingProviderCategory(e.target.value as any)}
-                      className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
-                        isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
-                      }`}
-                    >
-                      <option value="government_nonprofit">Government Non-Profit Agency ({(credentialById(pack, 'apprenticeship_authority')?.shortLabel ?? '')} — {formatMoney(pack, PROVIDER_PLANS.provider_public.priceEuros)}/mo reduced rate)</option>
-                      <option value="etb">ETB / Education and Training Board ({formatMoney(pack, PROVIDER_PLANS.provider_public.priceEuros)}/mo reduced rate)</option>
-                      <option value="technological_university">Technological University / College ({formatMoney(pack, PROVIDER_PLANS.provider_public.priceEuros)}/mo reduced rate)</option>
-                      <option value="private_provider">Private Training Provider ({formatMoney(pack, PROVIDER_PLANS.provider_private.priceEuros)}/mo)</option>
-                    </select>
-                  </div>
-                  <div className="text-[11px] text-amber-400/90 bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-xl space-y-1">
-                    <p>Training providers need an active provider subscription to list courses: {formatMoney(pack, PROVIDER_PLANS.provider_public.priceEuros)}/mo reduced rate for state agencies, ETBs and technological universities/colleges; {formatMoney(pack, PROVIDER_PLANS.provider_private.priceEuros)}/mo for private providers. Prices include VAT where applicable.</p>
-                    {isPublicProviderCategory(trainingProviderCategory) && user.providerStatus !== 'verified' && (
-                      <p><strong>Verification pending:</strong> state/ETB/TU identity is verified manually before any verified badge is shown. Your provider name is self-declared until then.</p>
-                    )}
-                    {user.providerStatus === 'verified' && <p><strong>Verified provider.</strong></p>}
-                    {hasActiveProviderPlan(user) && (
-                      <p>Current provider plan: <strong>{PROVIDER_PLANS[user.providerPlan as keyof typeof PROVIDER_PLANS]?.name}</strong>{user.providerExpiresAt ? ` (renews/expires ${new Date(user.providerExpiresAt).toLocaleDateString()})` : ''}.</p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={handleSaveAccountType}
-                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs transition cursor-pointer shadow-sm"
-              >
-                Save Account Type & Persona
               </button>
-            </div>
-          </div>
-
-          {/* BUSINESS ADVERTISEMENT MANAGER */}
-          {(
-            <div
-              className={`rounded-2xl p-5 border shadow-sm space-y-4 ${
-                isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
-              }`}
-            >
-              <div>
-                <h3 className={`text-sm font-bold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  <Sparkles className="w-4 h-4 text-amber-500" />
-                  <span>Business Feed Advertisements Manager</span>
-                </h3>
-                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  As a registered business profile, you can purchase and instantly broadcast sponsored advertisements, special tool offers, or recruitment drives directly to the {pack.copy.allCountry} Trade Feed.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowAdModal(true)}
-                className="bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md flex items-center space-x-2"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>Advertise — Create Sponsored Feed Ad</span>
-              </button>
-            </div>
-          )}
-
-          {/* Stripe SaaS Subscriptions */}
-          <div
-            className={`rounded-2xl p-5 border shadow-sm space-y-4 ${
-              isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
-            }`}
-          >
-            <div>
-              <h3 className={`text-sm font-bold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                <Crown className="w-4 h-4 text-amber-500" />
-                <span>TradeNet Pro & Contractor SaaS Plans</span>
-              </h3>
-              <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                Unlock unlimited subcontract direct messaging, priority apprentice applications, and permanent top placements.
-              </p>
-            </div>
-
-{foundingBannerText(founding) && (
-              <div className="rounded-xl p-4 border border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-400 text-sm font-black">
-                {foundingBannerText(founding)}
-              </div>
             )}
-            {/* Current plan — same for every account type */}
-            <div className={`rounded-xl p-4 border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
-              <div className="text-xs font-bold text-amber-500">Your current plan</div>
-              <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                {(() => {
-                  const active: string[] = [];
-                  if (user.businessTier === 'employer_pro') active.push(`Employer Pro (${formatMoney(pack, priceEuros(pricing, 'bus_tier_2', 29.99))}/mo)`);
-                  if (user.businessTier === 'manufacturer_showcase') active.push(`Manufacturer Showcase (${formatMoney(pack, priceEuros(pricing, 'bus_tier_3', 49.99))}/mo)`);
-                  if (user.premiumTier === 'apprentice_sponsor') active.push(`Supporter (${formatMoney(pack, priceEuros(pricing, 'apprentice_sponsor', 9.99))}/mo)`);
-                  if (user.premiumTier === 'master_contractor') active.push(`Master Contractor (${formatMoney(pack, priceEuros(pricing, 'master_contractor', 19.99))}/mo)`);
-                  return active.length ? active.join(' · ') : 'Free';
-                })()}
-                {(!user.premiumTier || user.premiumTier === 'none') && (!user.businessTier || user.businessTier === 'standard' || String(user.businessTier).startsWith('provider_')) && !hasActiveProviderPlan(user) && (
-                  <span className="text-xs font-normal text-slate-400"> — no subscription</span>
-                )}
-                {hasActiveProviderPlan(user) && (
-                  <div className="text-xs font-bold text-amber-500 mt-1">
-                    Provider plan: {PROVIDER_PLANS[user.providerPlan as keyof typeof PROVIDER_PLANS]?.name}
-                    {user.providerStatus === 'pending_verification' ? ' · verification pending' : user.providerStatus === 'verified' ? ' · verified provider' : ''}
-                  </div>
-                )}
-              </div>
-              <p className={`text-[11px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Prices include VAT where applicable. Monthly or annual (2 months free) — renews until cancelled. Invoices/receipts below.</p>
-              <button type="button" onClick={async () => { try { const url = await stripeService.createPortalSession(); window.location.href = url; } catch (e:any) { alert(e?.message || 'Could not open billing portal.'); } }} className="mt-3 bg-slate-700 hover:bg-slate-600 text-white font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer">Manage subscription / billing portal</button>
+          </div>
+        </div>
+
+        {/* ACCOUNT TYPE & BUSINESS PROFILE CONFIGURATION */}
+        <div
+          className={`rounded-2xl p-5 border shadow-sm space-y-4 ${
+            isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div>
+            <h3 className={`text-sm font-bold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+              <Briefcase className="w-4 h-4 text-amber-500" />
+              <span>Account Persona & Business Profile Type</span>
+            </h3>
+            <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              Choose a personal trade profile — apprentice, qualified, experienced, self-taught, labourer, retired — or a business profile.
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <button
+                type="button"
+                onClick={() => setAccountType('personal')}
+                className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col space-y-1 ${
+                  accountType === 'personal'
+                    ? 'border-amber-500 bg-amber-500/10 text-amber-500 ring-1 ring-amber-500/40'
+                    : isDark
+                    ? 'border-slate-700 bg-slate-800/60 text-slate-300'
+                    : 'border-slate-300 bg-slate-50 text-slate-700'
+                }`}
+              >
+                <span className="font-bold text-xs">Personal Profile</span>
+                <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  Apprentice, qualified, experienced, self-taught, labourer or retired
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAccountType('business')}
+                className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col space-y-1 ${
+                  accountType === 'business'
+                    ? 'border-amber-500 bg-amber-500/10 text-amber-500 ring-1 ring-amber-500/40'
+                    : isDark
+                    ? 'border-slate-700 bg-slate-800/60 text-slate-300'
+                    : 'border-slate-300 bg-slate-50 text-slate-700'
+                }`}
+              >
+                <span className="font-bold text-xs">Business Profile</span>
+                <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  Employer, Contractor or Manufacturer/Supplier
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAccountType('supplier')}
+                className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col space-y-1 ${
+                  accountType === 'supplier'
+                    ? 'border-amber-500 bg-amber-500/10 text-amber-500 ring-1 ring-amber-500/40'
+                    : isDark
+                    ? 'border-slate-700 bg-slate-800/60 text-slate-300'
+                    : 'border-slate-300 bg-slate-50 text-slate-700'
+                }`}
+              >
+                <span className="font-bold text-xs">Supplier / Wholesaler</span><span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Free profile + 1 free ad credit</span></button><button type="button" onClick={() => setAccountType('training_provider')} className={`p-3 rounded-xl border text-left transition cursor-pointer flex flex-col space-y-1 ${accountType === 'training_provider' ? 'border-amber-500 bg-amber-500/10 text-amber-500 ring-1 ring-amber-500/40' : isDark ? 'border-slate-700 bg-slate-800/60 text-slate-300' : 'border-slate-300 bg-slate-50 text-slate-700'}`}><span className="font-bold text-xs">Training Provider</span>
+                <span className={`text-[10px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  {(credentialById(pack, 'apprenticeship_authority')?.shortLabel ?? '')}, college, university, or private provider
+                </span>
+              </button>
             </div>
 
-            {profileViews && <p className="text-xs font-bold mb-2">Your profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
-            <div className={`rounded-xl p-4 border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
-              <div className="text-sm font-black">Quotations, invoices, POs & billing</div>
-              <p className="text-xs mt-1">Moved to the <strong>Business Tools</strong> tab above — documents, billing history, calculators, tool register, timesheets and more, all in one hub.</p>
-            </div>
-            {/* Supplier section */}
-            <div className={`rounded-xl p-4 border mb-3 ${isDark ? 'bg-amber-500/10 border-amber-500/40' : 'bg-amber-50 border-amber-300'}`}>
-              <div className="text-sm font-black">Suppliers, manufacturers & wholesalers</div>
-              <p className="text-xs mt-1">Free supplier profile to start, with <strong>1 free Standard feed ad credit</strong> on signup. List classifieds, run feed ads, appear in the Suppliers directory, and get a verified badge after admin approval. Upgrade to <strong>Manufacturer Showcase {formatMoney(pack, priceEuros(pricing, 'bus_tier_3', 49.99))}/mo</strong> for monthly ad credits and search priority — founding discount applies automatically at checkout while places last.</p>
-              {user.supplierType ? <p className="text-xs font-bold mt-2">Your account: {user.companyName || user.name} · {user.supplierType} · {user.supplierStatus === 'verified' ? '✓ verified supplier' : 'verification pending'}</p>
-              : <p className="text-xs mt-2">Not a supplier yet? Register a supplier account, or ask admin to convert this account (Admin → Users → Supplier type).</p>}
-            </div>
-            {/* Subscription plans — prices/productIds mirror the server
-                catalogue in functions/_lib.ts exactly. */}
-            <div className="flex items-center gap-2" role="group" aria-label="Billing period">
-              {(['month', 'year'] as const).map((iv) => (
-                <button key={iv} type="button" aria-pressed={billingInterval === iv} onClick={() => setBillingInterval(iv)}
-                  className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-black border cursor-pointer ${billingInterval === iv ? 'bg-amber-500 text-slate-950 border-amber-500' : isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>
-                  {iv === 'month' ? 'Monthly' : 'Annual — 2 months free'}
-                </button>
-              ))}
-              <span className="text-[11px] opacity-70">Annual = pay for 10 months. Credits still arrive monthly.</span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {[
-                { productId: 'bus_tier_2', name: 'Employer Pro', price: 29.99, blurb: 'Featured hiring badge, priority job listings, apprentice candidate dispatch.' },
-                { productId: 'apprentice_sponsor', name: 'Supporter', price: 9.99, blurb: '1 free classified boost/month, search priority and profile view count — all tracked.' },
-                { productId: 'bus_tier_3', name: 'Manufacturer Showcase', price: 49.99, blurb: 'Manufacturer badge, pinned product showcase, direct lead generation.' },
-                { productId: 'master_contractor', name: 'Master Contractor', price: 19.99, blurb: 'Priority placement on Classifieds & Feed, subcontractor dispatch, team accounts.' },
-                { productId: 'provider_public', name: PROVIDER_PLANS.provider_public.name, price: PROVIDER_PLANS.provider_public.priceEuros, blurb: PROVIDER_PLANS.provider_public.blurb },
-                { productId: 'provider_private', name: PROVIDER_PLANS.provider_private.name, price: PROVIDER_PLANS.provider_private.priceEuros, blurb: PROVIDER_PLANS.provider_private.blurb },
-              ].map((plan) => {
-                const isCurrentPlan =
-                  (plan.productId === 'bus_tier_2' && user.businessTier === 'employer_pro') ||
-                  (plan.productId === 'bus_tier_3' && user.businessTier === 'manufacturer_showcase') ||
-                  (plan.productId === 'apprentice_sponsor' && user.premiumTier === 'apprentice_sponsor') ||
-                  (plan.productId === 'master_contractor' && user.premiumTier === 'master_contractor') ||
-                  (hasActiveProviderPlan(user) && user.providerPlan === plan.productId);
-                const offering = offerings.get(plan.productId);
-                const monthlyPrice = priceEuros(pricing, plan.productId, plan.price);
-                const annualAvailable = offering ? offering.annualEnabled : true;
-                const showAnnual = billingInterval === 'year' && annualAvailable;
-                const displayPrice = showAnnual ? (offering?.annualPriceEuros ?? monthlyPrice * 10) : monthlyPrice;
-                return (
-                <div key={plan.productId} className={`rounded-xl p-4 flex flex-col justify-between border ${isCurrentPlan ? 'border-emerald-500/60' : ''} ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
-                  <div>
-                    <div className="text-xs font-bold text-amber-500">{offerings.get(plan.productId)?.name || plan.name}</div>
-                    <div className={`text-xl font-black mt-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                      {formatMoney(pack, displayPrice)} <span className="text-xs font-normal text-slate-400">/ {showAnnual ? 'year' : 'month'}{showAnnual ? ` (${offering?.annualMonthsFree ?? 2} months free)` : ''}</span>
-                    </div>
-                    <p className={`text-[11px] mt-2 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{offerings.get(plan.productId)?.tagline || plan.blurb}</p>
-                    {((offerings.get(plan.productId)?.benefits?.length ?? 0) > 0 || benefitPackages.some((pkg) => pkg.applies_to?.includes(plan.productId))) && (
-                      <ul className={`text-[11px] mt-2 space-y-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
-                        {benefitPackages.filter((pkg) => pkg.applies_to?.includes(plan.productId)).map((pkg) => <li key={pkg.slug}>{pkg.description || pkg.name}</li>)}
-                      </ul>
-                    )}
-                  </div>
-                  <button
-                    disabled={isCurrentPlan}
-                    onClick={() => onTriggerStripeCheckout({ title: `${plan.name} Subscription (${showAnnual ? 'Annual' : 'Monthly'})`, priceEuros: displayPrice, type: 'subscription', productId: plan.productId, billingInterval: showAnnual ? 'year' : 'month' })}
-                    className={`mt-4 w-full font-bold py-2 rounded-xl text-xs transition shadow-sm min-h-[44px] ${isCurrentPlan ? 'bg-emerald-500/20 text-emerald-500 cursor-default' : 'bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer'}`}
+            {(accountType === 'business' || accountType === 'supplier') && (
+              <div className="space-y-3 pt-2 border-t border-slate-700/40 animate-fadeIn">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Business Category</label>
+                  <select
+                    value={businessCategory}
+                    onChange={(e) => setBusinessCategory(e.target.value as any)}
+                    className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
+                      isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
+                    }`}
                   >
-                    {isCurrentPlan
-                      ? '✓ Current plan'
-                      : `Upgrade via Stripe (${formatMoney(pack, displayPrice)}/${showAnnual ? 'yr' : 'mo'})`}
-                  </button>
+                    <option value="contractor_employer">Contractor & Employer (Hiring site crews)</option>
+                    <option value="tool_manufacturer">Tool Manufacturer (Power tools, hand tools & gear)</option>
+                    <option value="material_supplier">Material Supplier (Building supplies, cables & fittings)</option><option value="wholesaler">Wholesaler (e.g. electrical wholesaler)</option><option value="supplier">Supplier / merchant</option><option value="manufacturer">Manufacturer / brand</option>
+                  </select>
                 </div>
-                );
-              })}
-            </div>
-          </div>
 
-          {/* Dev audit tooling: demo edition only, never for ordinary live users */}
-          {APP_CONFIG.IS_DEMO && (
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Business Profile Tier</label>
+                  <select
+                    value={businessTier}
+                    onChange={(e) => setBusinessTier(e.target.value as any)}
+                    className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
+                      isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
+                    }`}
+                  >
+                    <option value="standard">Standard Business Profile (Free)</option>
+                    <option value="employer_pro">Employer Pro Subscription ({formatMoney(pack, 19.99)}/mo)</option>
+                    <option value="manufacturer_showcase">Tool & Material Manufacturer Showcase ({formatMoney(pack, 49.99)}/mo)</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {accountType === 'training_provider' && (
+              <div className="space-y-3 pt-2 border-t border-slate-700/40 animate-fadeIn">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Training Provider Category</label>
+                  <select
+                    value={trainingProviderCategory}
+                    onChange={(e) => setTrainingProviderCategory(e.target.value as any)}
+                    className={`w-full border rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-amber-500 ${
+                      isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-slate-100 border-slate-300 text-slate-900'
+                    }`}
+                  >
+                    <option value="government_nonprofit">Government Non-Profit Agency ({(credentialById(pack, 'apprenticeship_authority')?.shortLabel ?? '')} — {formatMoney(pack, PROVIDER_PLANS.provider_public.priceEuros)}/mo reduced rate)</option>
+                    <option value="etb">ETB / Education and Training Board ({formatMoney(pack, PROVIDER_PLANS.provider_public.priceEuros)}/mo reduced rate)</option>
+                    <option value="technological_university">Technological University / College ({formatMoney(pack, PROVIDER_PLANS.provider_public.priceEuros)}/mo reduced rate)</option>
+                    <option value="private_provider">Private Training Provider ({formatMoney(pack, PROVIDER_PLANS.provider_private.priceEuros)}/mo)</option>
+                  </select>
+                </div>
+                <div className="text-[11px] text-amber-400/90 bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-xl space-y-1">
+                  <p>Training providers need an active provider subscription to list courses: {formatMoney(pack, PROVIDER_PLANS.provider_public.priceEuros)}/mo reduced rate for state agencies, ETBs and technological universities/colleges; {formatMoney(pack, PROVIDER_PLANS.provider_private.priceEuros)}/mo for private providers. Prices include VAT where applicable.</p>
+                  {isPublicProviderCategory(trainingProviderCategory) && user.providerStatus !== 'verified' && (
+                    <p><strong>Verification pending:</strong> state/ETB/TU identity is verified manually before any verified badge is shown. Your provider name is self-declared until then.</p>
+                  )}
+                  {user.providerStatus === 'verified' && <p><strong>Verified provider.</strong></p>}
+                  {hasActiveProviderPlan(user) && (
+                    <p>Current provider plan: <strong>{PROVIDER_PLANS[user.providerPlan as keyof typeof PROVIDER_PLANS]?.name}</strong>{user.providerExpiresAt ? ` (renews/expires ${new Date(user.providerExpiresAt).toLocaleDateString()})` : ''}.</p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleSaveAccountType}
+              className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs transition cursor-pointer shadow-sm"
+            >
+              Save Account Type & Persona
+            </button>
+          </div>
+        </div>
+
+        {/* BUSINESS ADVERTISEMENT MANAGER */}
+        {(
           <div
-            className={`rounded-2xl p-5 border shadow-sm space-y-3 ${
+            className={`rounded-2xl p-5 border shadow-sm space-y-4 ${
               isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
             }`}
           >
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div>
-                <h3 className={`text-sm font-bold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  <Database className="w-4 h-4 text-emerald-500" />
-                  <span>Phase 1: Relational Integrity & Cascade Audit</span>
-                </h3>
-                <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Verify that foreign keys cascade cleanly without constraint violations or orphaned records.
-                </p>
-              </div>
-              <button
-                onClick={runDatabaseAudit}
-                className={`border text-xs font-semibold px-3 py-1.5 rounded-xl transition cursor-pointer flex items-center space-x-1 ${
-                  isDark
-                    ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
-                }`}
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Run Audit</span>
-              </button>
+            <div>
+              <h3 className={`text-sm font-bold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                <Sparkles className="w-4 h-4 text-amber-500" />
+                <span>Business Feed Advertisements Manager</span>
+              </h3>
+              <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                As a registered business profile, you can purchase and instantly broadcast sponsored advertisements, special tool offers, or recruitment drives directly to the {pack.copy.allCountry} Trade Feed.
+              </p>
             </div>
 
-            {auditResult && (
-              <div
-                className={`p-3.5 rounded-xl border text-xs space-y-1 ${
-                  auditResult.isValid
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
-                    : 'bg-red-500/15 border-red-500/40 text-red-600 dark:text-red-400'
-                }`}
-              >
-                <div className="font-bold flex items-center space-x-1">
-                  <CheckCircle className="w-4 h-4" />
-                  <span>Integrity Audit Passed: Zero Orphaned Records</span>
-                </div>
-                <p className="text-[11px] opacity-90">
-                  Orphaned Comments: {auditResult.orphanedComments} • Orphaned Posts: {auditResult.orphanedPosts} • Orphaned Marketplace Items: {auditResult.orphanedItems}
-                </p>
-              </div>
-            )}
-
-            {APP_CONFIG.IS_DEMO && (
-              <button
-                onClick={() => {
-                  storageService.resetToDefaultSeed();
-                  window.location.reload();
-                }}
-                className="text-xs text-slate-500 hover:text-slate-400 underline cursor-pointer"
-              >
-                Reset Database to Initial Seed
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setShowAdModal(true)}
+              className="bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition cursor-pointer shadow-md flex items-center space-x-2"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>Advertise — Create Sponsored Feed Ad</span>
+            </button>
           </div>
+        )}
+
+        {/* Dev audit tooling: demo edition only, never for ordinary live users */}
+        {APP_CONFIG.IS_DEMO && (
+        <div
+          className={`rounded-2xl p-5 border shadow-sm space-y-3 ${
+            isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'
+          }`}
+        >
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <h3 className={`text-sm font-bold flex items-center space-x-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                <Database className="w-4 h-4 text-emerald-500" />
+                <span>Phase 1: Relational Integrity & Cascade Audit</span>
+              </h3>
+              <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Verify that foreign keys cascade cleanly without constraint violations or orphaned records.
+              </p>
+            </div>
+            <button
+              onClick={runDatabaseAudit}
+              className={`border text-xs font-semibold px-3 py-1.5 rounded-xl transition cursor-pointer flex items-center space-x-1 ${
+                isDark
+                  ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+              }`}
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Run Audit</span>
+            </button>
+          </div>
+
+          {auditResult && (
+            <div
+              className={`p-3.5 rounded-xl border text-xs space-y-1 ${
+                auditResult.isValid
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-red-500/15 border-red-500/40 text-red-600 dark:text-red-400'
+              }`}
+            >
+              <div className="font-bold flex items-center space-x-1">
+                <CheckCircle className="w-4 h-4" />
+                <span>Integrity Audit Passed: Zero Orphaned Records</span>
+              </div>
+              <p className="text-[11px] opacity-90">
+                Orphaned Comments: {auditResult.orphanedComments} • Orphaned Posts: {auditResult.orphanedPosts} • Orphaned Marketplace Items: {auditResult.orphanedItems}
+              </p>
+            </div>
           )}
+
+          {APP_CONFIG.IS_DEMO && (
+            <button
+              onClick={() => {
+                storageService.resetToDefaultSeed();
+                window.location.reload();
+              }}
+              className="text-xs text-slate-500 hover:text-slate-400 underline cursor-pointer"
+            >
+              Reset Database to Initial Seed
+            </button>
+          )}
+        </div>
+        )}
+
         </div>
       )}
 

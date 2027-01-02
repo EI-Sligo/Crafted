@@ -20,6 +20,8 @@ import {
   Users,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import { PlanCard } from './PlanCard';
+import { AutoGrowTextarea } from './AutoGrowTextarea';
 import { supabase } from '../services/supabaseClient';
 import { SessionExpiredError } from '../services/sessionToken';
 import {
@@ -65,7 +67,7 @@ const CONTENT_TYPES: { id: AdminContentType; label: string }[] = [
 // business_tier, Provider = provider_plan (course listing).
 const PLAN_GROUPS: { label: string; action: 'grant_premium' | 'grant_business' | 'grant_provider'; plans: { value: string; label: string }[] }[] = [
   { label: 'Premium plans', action: 'grant_premium', plans: [
-    { value: 'apprentice_sponsor', label: 'Apprentice Sponsor' },
+    { value: 'apprentice_sponsor', label: 'Supporter' },
     { value: 'master_contractor', label: 'Master Contractor' },
   ] },
   { label: 'Business plans', action: 'grant_business', plans: [
@@ -81,10 +83,35 @@ const ALL_GRANT_PLANS = PLAN_GROUPS.flatMap((g) => g.plans);
 const OFFER_PRODUCT_OPTIONS = [
   { id: 'bus_tier_2', label: 'Employer Pro' }, { id: 'bus_tier_3', label: 'Manufacturer Showcase' },
   { id: 'provider_public', label: 'Provider — Public/Reduced' }, { id: 'provider_private', label: 'Provider — Private' },
-  { id: 'apprentice_sponsor', label: 'Apprentice Sponsor' }, { id: 'master_contractor', label: 'Master Contractor' },
+  { id: 'apprentice_sponsor', label: 'Supporter' }, { id: 'master_contractor', label: 'Master Contractor' },
 ];
 const planLabel = (value: string | null | undefined): string =>
   ALL_GRANT_PLANS.find((p) => p.value === value)?.label || (value ? value.replace(/_/g, ' ') : 'none');
+
+// Professional names for tracked benefit types — internal codes
+// (job_basic, class_boost, badge…) are never shown in admin or the app.
+const BENEFIT_TYPE_LABELS: Record<string, string> = {
+  job_basic: 'Free Basic job postings',
+  job_priority: 'Free Priority job listings',
+  ad_standard: 'Free Standard feed ads',
+  ad_featured: 'Free Featured feed ads',
+  class_boost: 'Free classified boosts',
+  course_unlimited: 'Unlimited course listings',
+  course_monthly: 'Course listings per month',
+  stolen_regional: 'Free regional stolen-gear alerts',
+  search_priority: 'Featured placement in people search (days)',
+  extra_photos: 'Extra photos per classified listing',
+  profile_views: 'Profile view count',
+  verified_badge: 'Verified badge after admin verification',
+  badge: 'Profile badge',
+  none: 'No tracked benefit',
+};
+const benefitTypeLabel = (type: string | null | undefined): string =>
+  BENEFIT_TYPE_LABELS[type || ''] || 'Included benefit';
+const benefitRuleText = (type: string, quantity: number, period: string): string =>
+  ['course_unlimited', 'profile_views', 'verified_badge', 'badge', 'none'].includes(type)
+    ? benefitTypeLabel(type)
+    : `${quantity} × ${benefitTypeLabel(type).toLowerCase()} per ${period === 'year' ? 'year' : period === 'once' ? 'once' : 'month'}`;
 const humanize = (value: string | null | undefined): string =>
   value ? value.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : '';
 
@@ -117,6 +144,8 @@ function textValue(value: unknown): string {
 /** Editable price row: amount kept as a euro string while typing. */
 interface PriceRow extends AdminPricingItem {
   amountEuros: string;
+  /** Benefit lines as typed (one per line) — exactly what users see. */
+  benefitsText: string;
 }
 
 interface ConfirmState {
@@ -231,6 +260,12 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
 
   // Prices
   const [priceRows, setPriceRows] = useState<PriceRow[] | null>(null);
+  // Plan names come from the pricing table (what users see); static labels
+  // are only a fallback before prices load.
+  const livePlanLabel = (value: string | null | undefined): string => {
+    const productId = value === 'employer_pro' ? 'bus_tier_2' : value === 'manufacturer_showcase' ? 'bus_tier_3' : value;
+    return (priceRows || []).find((r) => r.product_id === productId)?.label || planLabel(value);
+  };
   const [pricesLoading, setPricesLoading] = useState(false);
   const [pricesError, setPricesError] = useState<string | null>(null);
 
@@ -299,7 +334,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
   const [auditQuery, setAuditQuery] = useState('');
   const [health, setHealth] = useState<any>(null);
   const [verifyFilter, setVerifyFilter] = useState('pending');
-  const [showPricePreview, setShowPricePreview] = useState(false);
+  const [showPricePreview, setShowPricePreview] = useState(true);
 
   const card = `rounded-2xl border p-4 sm:p-5 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`;
   const inputBase = `min-h-[44px] px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:border-amber-500 ${
@@ -368,7 +403,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
     setPricesError(null);
     try {
       const pricing = await adminService.getPricing();
-      setPriceRows(pricing.map((p) => ({ ...p, amountEuros: (p.amount_cents / 100).toFixed(2) })));
+      setPriceRows(pricing.map((p) => ({ ...p, amountEuros: (p.amount_cents / 100).toFixed(2), benefitsText: (p.benefits || []).join('\n') })));
     } catch (err) {
       setPricesError(errMessage(err));
     } finally {
@@ -487,8 +522,9 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
         amount_cents: Math.round(euros * 100),
         active: row.active,
         tagline: row.tagline || '',
+        description: row.description || '',
         duration_text: row.duration_text || '',
-        benefits: (row.benefits || []).map(b => b.trim()).filter(Boolean),
+        benefits: row.benefitsText.split('\n').map(b => b.trim()).filter(Boolean),
         tracked_benefits: row.tracked_benefits || [],
         annual_months_free: row.annual_months_free ?? 2,
         annual_enabled: row.annual_enabled !== false,
@@ -524,9 +560,9 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
 
   const userSummary = (user: AdminUser): string => {
     const parts: string[] = [];
-    if (user.business_tier && user.business_tier !== 'standard') parts.push(`${planLabel(user.business_tier)} (business)`);
-    if (user.premium_tier && user.premium_tier !== 'none') parts.push(`${planLabel(user.premium_tier)} (premium)`);
-    if (user.provider_plan && user.provider_plan !== 'none') parts.push(`${planLabel(user.provider_plan)}${user.provider_status === 'verified' ? ' (verified)' : ' (verification pending)'}`);
+    if (user.business_tier && user.business_tier !== 'standard') parts.push(`${livePlanLabel(user.business_tier)} (business)`);
+    if (user.premium_tier && user.premium_tier !== 'none') parts.push(`${livePlanLabel(user.premium_tier)} (premium)`);
+    if (user.provider_plan && user.provider_plan !== 'none') parts.push(`${livePlanLabel(user.provider_plan)}${user.provider_status === 'verified' ? ' (verified)' : ' (verification pending)'}`);
     if (user.supplier_type) parts.push(`${user.company_name || user.name || 'Supplier'} — ${user.supplier_type}${user.supplier_status==='verified'?' (verified supplier)':' (supplier verification pending)'}`);
     if (user.is_founding) parts.push('Founding member');
     return parts.length ? parts.join(' + ') : 'Free user';
@@ -855,7 +891,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                 </div>
               )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <Breakdown title="Active plans by type" items={(overview.kpis?.activePlans || []).map(x => ({ label: planLabel(x.label), count: x.count }))} />
+                <Breakdown title="Active plans by type" items={(overview.kpis?.activePlans || []).map(x => ({ label: livePlanLabel(x.label), count: x.count }))} />
                 <div className={card}>
                   <h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-3">Recent activity</h3>
                   {(overview.recentActivity || []).length === 0 ? <p className={`text-xs ${muted}`}>No activity yet.</p> : (
@@ -914,7 +950,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             <div>
               <h2 className="text-base font-black">Prices &amp; offerings</h2>
               <p className={`text-xs ${muted}`}>
-                Name, price, duration, tagline and benefits are what users see on Tiers, the ad creator and job/classified forms. Price changes apply to new purchases only — existing subscriptions keep their current price.
+                Name, price, tagline, description and benefit lines are exactly what users see — on the Subscriptions page, Courses provider cards, ad/job/classified pickers and checkout. This is the single source for plan copy. Price changes apply to new purchases only — existing subscriptions keep their current price.
               </p>
             </div>
             <button type="button" onClick={() => void loadPrices()} disabled={pricesLoading} className={btn}>
@@ -926,17 +962,23 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             <input value={priceQuery} onChange={(e) => setPriceQuery(e.target.value)} placeholder="Search prices…" aria-label="Search prices" className={`${input} flex-1 min-w-[min(180px,100%)]`} />
             <button type="button" className={btn} aria-expanded={showPricePreview} onClick={() => setShowPricePreview(!showPricePreview)}>{showPricePreview ? 'Hide user preview' : '👁 Preview as user sees it'}</button>
           </div>
-          <p className={`text-[11px] ${muted}`}>How it works: edit name/price/tagline, Save, and users see it immediately on Tiers and checkout. Inactive = cannot be bought. Annual = monthly × (12 − months free). Tracked benefits are granted automatically on payment/renewal — see System → Benefit packages for package-style benefits. Offers/discounts live in System and never stack with promo codes.</p>
+          <p className={`text-[11px] ${muted}`}>How it works: edit name/tagline/description/benefits, Save, and users see the new wording immediately — the preview below is the exact card from the app, updating as you type. Benefit lines (one per line) should match the tracked benefits/packages actually granted. Inactive = cannot be bought. Annual = monthly × (12 − months free). Offers/discounts live in System and never stack with promo codes.</p>
           {showPricePreview && (
-            <div className={card}><h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-3">User preview — subscriptions</h3>
+            <div className={card}><h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-1">Preview as user sees it — Subscriptions page</h3>
+              <p className={`text-[11px] mb-3 ${muted}`}>The exact plan cards from Profile → Subscriptions, using your unsaved edits. Save to publish.</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {(priceRows || []).filter(r => priceCategory(r.product_id) === 'Subscriptions').map(r => (
-                  <div key={r.product_id} className={`rounded-2xl border p-4 ${isDark ? 'border-slate-800 bg-slate-800/40' : 'border-slate-200 bg-slate-50'}`}>
-                    <div className="font-black">{r.label}{!r.active && <span className="text-red-500 text-[10px]"> INACTIVE</span>}</div>
-                    <div className="text-xl font-black text-amber-500 mt-1">€{(Number(r.amountEuros)||0).toFixed(2)}<span className={`text-xs ${muted}`}>/month{r.annual_enabled !== false ? ` · €${((Number(r.amountEuros)||0)*(12-(r.annual_months_free??2))).toFixed(2)}/year` : ''}</span></div>
-                    {r.tagline && <p className={`text-xs mt-1 ${muted}`}>{r.tagline}</p>}
-                    <ul className="text-xs mt-2 space-y-1">{(r.tracked_benefits||[]).filter(b=>b.benefit_type!=='none').map((b,i)=><li key={i}>🎁 {['course_unlimited','profile_views','verified_badge','badge'].includes(b.benefit_type) ? b.benefit_type.replace(/_/g,' ') : `${b.quantity} × ${b.benefit_type.replace(/_/g,' ')} / ${b.period}`}</li>)}</ul>
-                  </div>))}
+                  <PlanCard key={r.product_id} isDark={isDark}
+                    name={r.label}
+                    tagline={r.tagline || ''}
+                    description={r.description || ''}
+                    benefits={r.benefitsText.split('\n').map(b => b.trim()).filter(Boolean)}
+                    priceText={`€${(Number(r.amountEuros) || 0).toFixed(2)}`}
+                    priceSuffix={`/ month${r.annual_enabled !== false ? ` · €${((Number(r.amountEuros) || 0) * (12 - (r.annual_months_free ?? 2))).toFixed(2)}/year (${r.annual_months_free ?? 2} months free)` : ''}`}
+                    inactive={!r.active}
+                    actionLabel={`Upgrade via Stripe (€${(Number(r.amountEuros) || 0).toFixed(2)}/mo)`}
+                    actionDisabled
+                  />))}
               </div></div>
           )}
           {pricesLoading && priceRows === null ? (
@@ -967,7 +1009,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                   <div className="grid grid-cols-1 sm:grid-cols-[1fr_160px_auto_auto] gap-3 items-end">
                     <label className="block">
                       <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Name shown to users</span>
-                      <textarea rows={2} onFocus={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} onInput={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}}
+                      <AutoGrowTextarea
                         value={row.label}
                         onChange={(e) =>
                           setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, label: e.target.value } : r)))
@@ -1016,8 +1058,15 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       <input value={row.duration_text || ''} placeholder="e.g. Per month / 7 days"
                         onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, duration_text: e.target.value } : r)))} className={input} /></label>
                     <label className="block"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Tagline</span>
-                      <textarea rows={2} onFocus={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} onInput={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} value={row.tagline || ''} placeholder="One line explaining who it's for"
+                      <AutoGrowTextarea value={row.tagline || ''} placeholder="One line explaining who it's for"
                         onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, tagline: e.target.value } : r)))} className={input} /></label>
+                    <label className="block sm:col-span-2"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Internal description (not shown on plan cards)</span>
+                      <AutoGrowTextarea value={row.description || ''} placeholder="A sentence or two explaining the plan, exactly as users read it"
+                        onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, description: e.target.value } : r)))} className={input} /></label>
+                    <label className="block sm:col-span-2"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Benefit lines shown to users (one per line)</span>
+                      <AutoGrowTextarea value={row.benefitsText} placeholder={"e.g. 1 free classified boost every month\nSee how many times your profile was viewed"}
+                        onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, benefitsText: e.target.value } : r)))} className={input} />
+                      <span className={`block text-[11px] mt-1 ${muted}`}>Shown verbatim with a tick on the plan card. Keep them matching the tracked benefits / benefit packages actually granted below.</span></label>
                     {priceCategory(row.product_id) === 'Subscriptions' && (
                       <div className="sm:col-span-2 flex flex-wrap items-end gap-3">
                         <label className="block">
@@ -1044,8 +1093,8 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                             <option value="ad_standard">Free Standard feed ads</option>
                             <option value="class_boost">Free classified boosts</option>
                             <option value="course_unlimited">Unlimited course listings</option><option value="course_monthly">Course listings per month</option>
-                            <option value="stolen_regional">Free regional stolen alerts</option><option value="job_priority">Free Priority jobs</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Search priority (days)</option><option value="extra_photos">Extra photos (limit)</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge</option><option value="badge">Badge only</option>
-                            <option value="none">None</option>
+                            <option value="stolen_regional">Free regional stolen-gear alerts</option><option value="job_priority">Free Priority job listings</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Featured placement in people search (days)</option><option value="extra_photos">Extra photos per classified listing</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge after admin verification</option><option value="badge">Profile badge</option>
+                            <option value="none">No tracked benefit</option>
                           </select>
                           {!['course_unlimited','profile_views','verified_badge','badge','none'].includes(tb.benefit_type) && <input type="number" min={0} max={1000} value={tb.quantity} aria-label="Quantity per period" className={`${input} w-24`}
                             onChange={(e)=>setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,tracked_benefits:(r.tracked_benefits||[]).map((x,j)=>j===i?{...x,quantity:Number(e.target.value)||0}:x)}:r))} />}
@@ -1171,7 +1220,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                         <div className="mt-3 space-y-3">
                           <p className={`text-[11px] ${muted}`}>Set plans directly — free, no Stripe charge. Save applies all three.</p>
                           <div className="flex flex-wrap gap-3">
-                            {sel('Premium plan', draft.premium_tier, (v) => setDraft({ premium_tier: v }), [['none','None'],['apprentice_sponsor','Apprentice Sponsor'],['master_contractor','Master Contractor']])}
+                            {sel('Premium plan', draft.premium_tier, (v) => setDraft({ premium_tier: v }), [['none','None'],['apprentice_sponsor','Supporter'],['master_contractor','Master Contractor']])}
                             {sel('Business plan', draft.business_tier === 'provider_public' || draft.business_tier === 'provider_private' ? 'standard' : draft.business_tier, (v) => setDraft({ business_tier: v }), [['standard','Standard'],['employer_pro','Employer Pro'],['manufacturer_showcase','Manufacturer Showcase']])}
                             {sel('Provider plan', draft.provider_plan, (v) => setDraft({ provider_plan: v }), [['none','None'],['provider_public','Public / Reduced Rate'],['provider_private','Private']])}
                             {sel('Supplier type', draft.supplier_type, (v) => setDraft({ supplier_type: v }), [['none','Not a supplier'],['supplier','Supplier'],['manufacturer','Manufacturer'],['wholesaler','Wholesaler']])}
@@ -1189,7 +1238,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                             <button type="button" disabled={userBusy} onClick={async () => { setBusy(`user:${user.id}:founding`); try { await adminService.setFounding(user.id, !user.is_founding); setNotice(user.is_founding ? 'Founding removed.' : 'Marked founding — place reserved.'); await loadUsers(userQuery); } catch (e) { setUsersError(errMessage(e)); } finally { setBusy(null); } }} className={btn}>{user.is_founding ? 'Remove founding' : 'Mark founding (reserve place)'}</button>
                             <div className="w-full mt-2">
                               <p className={`text-[11px] font-bold uppercase mb-1 ${muted}`}>Included credits left vs plan rules</p>
-                              <p className={`text-[11px] mb-1 ${muted}`}>{(() => { const ids = [user.business_tier==='employer_pro'?'bus_tier_2':user.business_tier==='manufacturer_showcase'?'bus_tier_3':null, user.premium_tier, user.provider_plan].filter(Boolean); const rules = planBenefits.filter(b=>ids.includes(b.product_id||'')); return rules.length ? 'Plan grants: ' + rules.map(r=>`${r.benefit_type==='course_unlimited'?'unlimited courses':r.benefit_type==='badge'?'badge':`${r.quantity} × ${r.benefit_type.replace(/_/g,' ')}`}/${r.period}`).join(', ') : 'No tracked benefit rules for current plans.'; })()}</p>
+                              <p className={`text-[11px] mb-1 ${muted}`}>{(() => { const ids = [user.business_tier==='employer_pro'?'bus_tier_2':user.business_tier==='manufacturer_showcase'?'bus_tier_3':null, user.premium_tier, user.provider_plan].filter(Boolean); const rules = planBenefits.filter(b=>ids.includes(b.product_id||'')); return rules.length ? 'Plan grants: ' + rules.map(r=>benefitRuleText(r.benefit_type, r.quantity, r.period)).join(', ') : 'No tracked benefit rules for current plans.'; })()}</p>
                               {([['job_basic','Basic job postings'],['job_priority','Priority jobs'],['ad_standard','Standard feed ads'],['ad_featured','Featured ads'],['class_boost','Classified boosts'],['stolen_regional','Regional stolen alerts']] as const).map(([type,label]) => (
                                 <div key={type} className="flex items-center gap-2 py-1">
                                   <span className="text-xs font-bold flex-1">{label}: {(user.credits as any)?.[type] ?? 0}</span>
@@ -1438,7 +1487,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     {[provider.trade, provider.town, provider.county].filter(Boolean).join(' · ') || 'No profile details'}
                   </div>
                   <div className={`text-[11px] mt-1 ${muted}`}>
-                    {provider.supplier_type ? <>Supplier: {provider.company_name || provider.name} · {humanize(provider.supplier_type)} · Status: {humanize(provider.supplier_status) || 'Pending'}{provider.website ? <> · {provider.website}</> : null} · </> : <>Plan: {planLabel(provider.provider_plan === 'none' ? null : provider.provider_plan)} · Verification: {humanize(provider.provider_status) || 'Pending'} · {provider.provider_expires_at && new Date(provider.provider_expires_at).getTime() > Date.now() ? <>✅ Plan active until {formatDate(provider.provider_expires_at)}{provider.provider_billing_method ? ` (${humanize(provider.provider_billing_method)})` : ''} · </> : <>Plan not active · </>}</>}{provider.provider_org_name ? <>Org: {provider.provider_org_name} · {humanize(provider.training_provider_category as string)} · Domain: {provider.provider_email_domain || '—'}{provider.provider_verification_details ? <> · {provider.provider_verification_details}</> : null} · Billing: {humanize(provider.provider_billing_method as string) || 'None'} · </> : null}Applied{' '}
+                    {provider.supplier_type ? <>Supplier: {provider.company_name || provider.name} · {humanize(provider.supplier_type)} · Status: {humanize(provider.supplier_status) || 'Pending'}{provider.website ? <> · {provider.website}</> : null} · </> : <>Plan: {livePlanLabel(provider.provider_plan === 'none' ? null : provider.provider_plan)} · Verification: {humanize(provider.provider_status) || 'Pending'} · {provider.provider_expires_at && new Date(provider.provider_expires_at).getTime() > Date.now() ? <>✅ Plan active until {formatDate(provider.provider_expires_at)}{provider.provider_billing_method ? ` (${humanize(provider.provider_billing_method)})` : ''} · </> : <>Plan not active · </>}</>}{provider.provider_org_name ? <>Org: {provider.provider_org_name} · {humanize(provider.training_provider_category as string)} · Domain: {provider.provider_email_domain || '—'}{provider.provider_verification_details ? <> · {provider.provider_verification_details}</> : null} · Billing: {humanize(provider.provider_billing_method as string) || 'None'} · </> : null}Applied{' '}
                     {formatDate(provider.created_at)}
                   </div>
                   <div className="flex flex-wrap gap-2 mt-3">
@@ -1676,20 +1725,20 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
 
               <div className={card}>
                 <h3 className="text-sm font-black">4 · Benefit packages</h3>
-                <p className={`text-xs mt-1 ${muted}`}>Included extras for subscribers — e.g. free job postings. Create a package, pick <strong>who gets it</strong> (plans), how many, how often and for how long. <strong>Several packages can apply at once and their credits add up.</strong> Granted automatically when a subscription pays/renews.</p>
+                <p className={`text-xs mt-1 ${muted}`}>Included extras for subscribers — e.g. free job postings. Create a package, pick <strong>who gets it</strong> (plans), how many, how often and for how long. <strong>Several packages can apply at once and their credits add up.</strong> Granted automatically when a subscription pays/renews. The wording users read on plan cards is edited in <strong>Prices → Benefit lines</strong> (single source) — keep the two matching when you add or change a package.</p>
                 {(offers.benefitPackages || []).map((pkg: any) => (
                   <div key={pkg.slug} className={`mt-4 rounded-xl border p-3 ${isDark ? 'border-slate-700' : 'border-slate-200'}`}>
                     <div className="flex items-center gap-2 flex-wrap"><strong className="text-sm">{pkg.name}</strong>
                       <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${pkg.active ? 'bg-emerald-500/15 text-emerald-500' : 'bg-slate-500/15 text-slate-400'}`}>{pkg.active ? 'ON' : 'OFF'}</span>
-                      <span className={`text-xs ${muted}`}>{['course_unlimited','profile_views','verified_badge','badge','none'].includes(pkg.credit_type) ? String(pkg.credit_type).replace(/_/g,' ') : `${pkg.quantity} × ${String(pkg.credit_type).replace(/_/g,' ')} / ${pkg.period}`}{pkg.duration_months ? ` for ${pkg.duration_months} months` : ''}</span></div>
+                      <span className={`text-xs ${muted}`}>{benefitRuleText(String(pkg.credit_type), Number(pkg.quantity) || 0, String(pkg.period))}{pkg.duration_months ? ` for ${pkg.duration_months} months` : ''}</span></div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
-                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Package name</span><textarea rows={2} onFocus={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} onInput={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} defaultValue={pkg.name} id={`pkg-${pkg.slug}-name`} className={input} /></label>
-                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Description shown to users</span><textarea rows={2} onFocus={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} onInput={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} defaultValue={pkg.description || ''} id={`pkg-${pkg.slug}-desc`} className={input} /></label>
+                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Package name</span><AutoGrowTextarea defaultValue={pkg.name} id={`pkg-${pkg.slug}-name`} className={input} /></label>
+                      <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Internal description (not shown on plan cards)</span><AutoGrowTextarea defaultValue={pkg.description || ''} id={`pkg-${pkg.slug}-desc`} className={input} /></label>
                       <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Benefit type</span>
                         <select defaultValue={pkg.credit_type} id={`pkg-${pkg.slug}-type`} className={`${inputBase} w-full min-h-[48px]`} onChange={(e)=>{const q=document.getElementById(`pkg-${pkg.slug}-qty-wrap`); if(q) q.style.display=['course_unlimited','profile_views','verified_badge','badge','none'].includes(e.target.value)?'none':'block';}}>
                           <option value="job_basic">Free Basic job postings</option><option value="ad_standard">Free Standard feed ads</option>
                           <option value="class_boost">Free classified boosts</option><option value="course_unlimited">Unlimited course listings</option><option value="course_monthly">Course listings per month</option>
-                          <option value="stolen_regional">Free regional stolen alerts</option><option value="job_priority">Free Priority jobs</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Search priority (days)</option><option value="extra_photos">Extra photos (limit)</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge</option><option value="badge">Badge only</option><option value="none">None</option></select></label>
+                          <option value="stolen_regional">Free regional stolen-gear alerts</option><option value="job_priority">Free Priority job listings</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Featured placement in people search (days)</option><option value="extra_photos">Extra photos per classified listing</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge after admin verification</option><option value="badge">Profile badge</option><option value="none">No tracked benefit</option></select></label>
                       <label className="block" id={`pkg-${pkg.slug}-qty-wrap`} style={{display:['course_unlimited','profile_views','verified_badge','badge','none'].includes(pkg.credit_type)?'none':'block'}}><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Quantity</span><input type="number" defaultValue={pkg.quantity} id={`pkg-${pkg.slug}-qty`} className={input} /></label>
                       <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>How often</span>
                         <select defaultValue={pkg.period} id={`pkg-${pkg.slug}-period`} className={`${inputBase} w-full min-h-[48px]`}><option value="month">Per month</option><option value="once">Once</option></select></label>
@@ -1712,13 +1761,13 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                 <div className={`mt-4 rounded-xl border border-dashed p-3 ${isDark ? 'border-slate-700' : 'border-slate-300'}`}>
                   <h4 className="text-xs font-black">Create a benefit package</h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
-                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Package name</span><textarea rows={2} onFocus={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} onInput={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} value={newPkg.name} onChange={e=>setNewPkg({...newPkg,name:e.target.value})} placeholder="e.g. Launch job credits" className={input} /></label>
-                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Description shown to users</span><textarea rows={2} onFocus={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} onInput={(e)=>{e.currentTarget.style.height='auto';e.currentTarget.style.height=e.currentTarget.scrollHeight+'px';}} value={newPkg.description} onChange={e=>setNewPkg({...newPkg,description:e.target.value})} placeholder="e.g. 2 extra free job postings every month" className={input} /></label>
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Package name</span><AutoGrowTextarea value={newPkg.name} onChange={e=>setNewPkg({...newPkg,name:e.target.value})} placeholder="e.g. Launch job credits" className={input} /></label>
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Internal description (not shown on plan cards)</span><AutoGrowTextarea value={newPkg.description} onChange={e=>setNewPkg({...newPkg,description:e.target.value})} placeholder="e.g. 2 extra free job postings every month" className={input} /></label>
                     <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Benefit type</span>
                       <select value={newPkg.credit_type} onChange={e=>setNewPkg({...newPkg,credit_type:e.target.value})} className={`${inputBase} w-full min-h-[48px]`}>
                         <option value="job_basic">Free Basic job postings</option><option value="ad_standard">Free Standard feed ads</option>
                         <option value="class_boost">Free classified boosts</option><option value="course_unlimited">Unlimited course listings</option><option value="course_monthly">Course listings per month</option>
-                        <option value="stolen_regional">Free regional stolen alerts</option><option value="job_priority">Free Priority jobs</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Search priority (days)</option><option value="extra_photos">Extra photos (limit)</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge</option><option value="badge">Badge only</option><option value="none">None</option></select></label>
+                        <option value="stolen_regional">Free regional stolen-gear alerts</option><option value="job_priority">Free Priority job listings</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Featured placement in people search (days)</option><option value="extra_photos">Extra photos per classified listing</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge after admin verification</option><option value="badge">Profile badge</option><option value="none">No tracked benefit</option></select></label>
                     {!['course_unlimited','profile_views','verified_badge','badge','none'].includes(newPkg.credit_type) && <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Quantity</span><input type="number" value={newPkg.quantity} onChange={e=>setNewPkg({...newPkg,quantity:e.target.value})} className={input} /></label>}
                     <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>How often</span>
                       <select value={newPkg.period} onChange={e=>setNewPkg({...newPkg,period:e.target.value})} className={`${inputBase} w-full min-h-[48px]`}><option value="month">Per month</option><option value="once">Once</option></select></label>

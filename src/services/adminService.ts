@@ -61,6 +61,7 @@ export interface AdminPricingItem {
   active: boolean;
   vat_inclusive: boolean;
   tagline?: string;
+  description?: string;
   duration_text?: string;
   benefits?: string[];
   tracked_benefits?: TrackedBenefit[];
@@ -246,6 +247,7 @@ export const adminService = {
     amount_cents: number;
     active: boolean;
     tagline?: string;
+    description?: string;
     duration_text?: string;
     benefits?: string[];
     tracked_benefits?: TrackedBenefit[];

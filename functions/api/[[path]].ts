@@ -3,7 +3,7 @@
 // No JSON-file database: content lives in Supabase, media in R2.
 // Security invariants (PR #1): JWT-verified user id, server price catalogue,
 // webhook-only entitlements, owner checks, fixed APP_ORIGIN redirects.
-import { PRICE_CATALOGUE, validateUpload, rateLimit, verifyStripeSignature, formEncode, cataloguePricingRows, validatePricingInput, annualAmountCents, type PricingRow } from '../_lib';
+import { PRICE_CATALOGUE, validateUpload, rateLimit, verifyStripeSignature, formEncode, cataloguePricingRows, validatePricingInput, OFFERING_DEFAULTS, annualAmountCents, type PricingRow } from '../_lib';
 
 type Env = Record<string, any>;
 const rl = new Map<string, { count: number; reset: number }>();
@@ -218,11 +218,16 @@ async function profileFlags(env: Env, id: string): Promise<{ is_admin: boolean; 
   return { is_admin: rows[0].is_admin === true, is_suspended: rows[0].is_suspended === true };
 }
 async function fetchPricing(env: Env): Promise<PricingRow[]> {
-  const rows = await sbRows(env, 'pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,updated_at,tagline,duration_text,benefits,annual_months_free,annual_enabled&order=product_id.asc')
+  const rows = await sbRows(env, 'pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,updated_at,tagline,description,duration_text,benefits,annual_months_free,annual_enabled&order=product_id.asc')
+    || await sbRows(env, 'pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,updated_at,tagline,duration_text,benefits,annual_months_free,annual_enabled&order=product_id.asc')
     || await sbRows(env, 'pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,updated_at,tagline,duration_text,benefits&order=product_id.asc')
     || await sbRows(env, 'pricing?select=product_id,label,amount_cents,currency,interval,active,vat_inclusive,updated_at&order=product_id.asc');
   const fallback = cataloguePricingRows();
   if (!rows?.length) return fallback;
+  for (const r of rows) { const d = OFFERING_DEFAULTS[r.product_id]; if (!d) continue;
+    if (r.description === undefined) r.description = d.description;
+    if (r.tagline === undefined) r.tagline = d.tagline;
+    if (r.benefits === undefined) r.benefits = d.benefits; }
   const seen = new Set(rows.map(r => r.product_id));
   // Surface catalogue products the table does not have yet (e.g. provider
   // plans seeded after the table was created) so they stay editable.
@@ -521,11 +526,11 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
       product_id: check.product_id, label: check.label, amount_cents: check.amount_cents,
       currency: 'eur', interval: product.mode === 'subscription' ? 'month' : 'one_time',
       active: check.active, vat_inclusive: true, updated_at: new Date().toISOString(),
-      tagline: check.tagline, duration_text: check.duration_text, benefits: check.benefits,
+      tagline: check.tagline, description: check.description, duration_text: check.duration_text, benefits: check.benefits,
       annual_months_free: check.annual_months_free, annual_enabled: check.annual_enabled,
     };
     let rows = await sbRows(env, 'pricing?on_conflict=product_id', { method: 'POST', body: JSON.stringify(row) });
-    if (!rows) { const { annual_months_free, annual_enabled, ...legacy } = row as any; rows = await sbRows(env, 'pricing?on_conflict=product_id', { method: 'POST', body: JSON.stringify(legacy) }); }
+    if (!rows) { const { annual_months_free, annual_enabled, description, ...legacy } = row as any; rows = await sbRows(env, 'pricing?on_conflict=product_id', { method: 'POST', body: JSON.stringify(legacy) }); }
     if (!rows) return json({ error: 'Could not save pricing. Has supabase/admin-dashboard.sql (§19) been run?' }, 500);
     if (body.tracked_benefits !== undefined) {
       await sb(env, `plan_benefits?product_id=eq.${encodeURIComponent(row.product_id)}`, { method: 'DELETE' });
@@ -1039,7 +1044,7 @@ export async function onRequest(context: { request: Request; env: Env; params: a
     if ((path === 'pricing' || path === 'pricing/') && req.method === 'GET') {
       let pricing = cataloguePricingRows();
       try { if (env.SUPABASE_SERVICE_ROLE_KEY) pricing = await fetchPricing(env); } catch { /* catalogue */ }
-      return json({ pricing: pricing.filter(p => p.active !== false).map(p => ({ product_id: p.product_id, label: p.label, amount_cents: p.amount_cents, currency: p.currency, interval: p.interval, tagline: p.tagline || '', duration_text: p.duration_text || '', benefits: p.benefits || [], annual_months_free: p.annual_months_free ?? 2, annual_enabled: p.annual_enabled !== false, annual_amount_cents: annualAmountCents(p.amount_cents, p.annual_months_free ?? 2) })) });
+      return json({ pricing: pricing.filter(p => p.active !== false).map(p => ({ product_id: p.product_id, label: p.label, amount_cents: p.amount_cents, currency: p.currency, interval: p.interval, tagline: p.tagline || '', description: p.description || '', duration_text: p.duration_text || '', benefits: p.benefits || [], annual_months_free: p.annual_months_free ?? 2, annual_enabled: p.annual_enabled !== false, annual_amount_cents: annualAmountCents(p.amount_cents, p.annual_months_free ?? 2) })) });
     }
     if (path === 'profile-view' && req.method === 'POST') {
       const viewer = await authUser(env, req); const body = await readJson(req).catch(() => ({}));
