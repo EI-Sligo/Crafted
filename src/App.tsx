@@ -35,6 +35,7 @@ const BuildInfoModal = lazy(() => import('./components/BuildInfoModal').then((m)
 const OnboardingFlow = lazy(() => import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow })));
 const PublicDocumentPage = lazy(() => import('./components/BusinessDocuments').then((m) => ({ default: m.PublicDocumentPage })));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const ToolsTab = lazy(() => import('./components/ToolsTab').then((m) => ({ default: m.ToolsTab })));
 
 const TabLoadingFallback: React.FC = () => (
   <div className="flex-1 w-full flex flex-col items-center justify-center min-h-[50vh] p-8 space-y-3">
@@ -587,6 +588,8 @@ export default function App() {
             onSelectConversation={(id) => setActiveChatConvId(id)}
           />
         );
+      case 'tools':
+        return <ToolsTab currentUser={currentUser} currentLocation={currentLocation} />;
       case 'profile':
         return (
           <ProfileTab
