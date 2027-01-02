@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { toolsService, ToolRecord, ToolKind } from '../services/toolsService';
+import { BusinessDocuments } from './BusinessDocuments';
+import { BillingHistory } from './BillingHistory';
+import { useTheme } from '../context/ThemeContext';
 import { priceJob, estimateMaterial, convertLength, CONVERSIONS, ohmsLaw, voltageDrop, kwToAmps, ampsToKw, toCsv, FREE_RECORD_LIMIT } from '../utils/tradesTools';
 
 const input = 'w-full rounded-xl bg-slate-800 border border-slate-700 px-3 py-2.5 text-sm text-slate-100 min-h-[44px]';
@@ -24,6 +27,7 @@ const SECTIONS = [
   ['timesheet', '🕐 Timesheets'], ['mileage', '🚐 Mileage'], ['expense', '🧾 Expenses'],
   ['cert', '🎫 Certs'], ['stock', '📦 Van stock'], ['reminder', '🔁 Reminders'],
   ['review_request', '⭐ Reviews'], ['rams', '🦺 RAMS'],
+  ['documents', '🧾 Quotes / Invoices / POs'], ['billing', '💳 Billing history'],
 ] as const;
 
 const KIND_FIELDS: Record<string, [string, string, string?][]> = {
@@ -48,6 +52,8 @@ const PHOTO_KINDS = ['tool', 'snag', 'expense'];
 
 export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({ currentUser, currentLocation }) => {
   const [section, setSection] = useState<string>('calc');
+  const [hubSearch, setHubSearch] = useState('');
+  const { isDark } = useTheme();
   const [records, setRecords] = useState<ToolRecord[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
   const [msg, setMsg] = useState('');
@@ -128,16 +134,20 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
 
   return (
     <div className="w-full max-w-3xl mx-auto px-3 py-4 space-y-4">
-      <h1 className="text-xl font-black">🛠 Trades Tools</h1>
-      <p className="text-sm text-slate-400">Free core tools. Your records are private to you. Calculator results are estimates — always verify on site.</p>
-      <div className="flex gap-2 overflow-x-auto pb-1 -mx-3 px-3">
-        {SECTIONS.map(([id, labelText]) => (
+      <h1 className="text-xl font-black">🛠 Business Tools</h1>
+      <p className="text-sm text-slate-400">Quotes, invoices, calculators, register, timesheets and more. Records are private to you. Calculator results are estimates — always verify on site.</p>
+      <input className={input} placeholder="Search tools… (invoice, snag, Safe Pass, stock)"
+        value={hubSearch} onChange={(e) => setHubSearch(e.target.value)} aria-label="Search business tools" />
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        {SECTIONS.filter(([, labelText]) => labelText.toLowerCase().includes(hubSearch.trim().toLowerCase())).map(([id, labelText]) => (
           <button key={id} onClick={() => { setSection(id); setMsg(''); }}
-            className={`shrink-0 rounded-full px-3 py-2 text-sm font-bold min-h-[44px] ${section === id ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-200'}`}>
+            className={`rounded-2xl px-3 py-3 text-sm font-bold min-h-[56px] text-left ${section === id ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 border border-slate-800 text-slate-200'}`}>
             {labelText}
           </button>
         ))}
       </div>
+      {section === 'documents' && <BusinessDocuments currentUser={currentUser} isDark={isDark} />}
+      {section === 'billing' && <BillingHistory isDark={isDark} />}
       {msg && <div className="rounded-xl bg-slate-800 border border-slate-700 px-3 py-2 text-sm break-words">{msg}</div>}
 
       {section === 'calc' && (

@@ -431,12 +431,14 @@ export default function App() {
   // /admin renders the lazy admin dashboard instead of the main app.
   // The dashboard itself shows sign-in / access-denied states; the
   // server enforces admin-only access on every /api/admin/* call.
-  if (isAdminRoute) {
-    const docToken = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('doc') : null;
+  // Public share links (documents, snag sign-off, reviews): no login.
+  const docToken = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('doc') : null;
   if (docToken) return (<Suspense fallback={<TabLoadingFallback />}><PublicDocumentPage token={docToken} /></Suspense>);
   const toolToken = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tool') : null;
   if (toolToken) return (<Suspense fallback={<TabLoadingFallback />}><PublicToolPage token={toolToken} /></Suspense>);
-  if (authChecking) return <TabLoadingFallback />;
+
+  if (isAdminRoute) {
+    if (authChecking) return <TabLoadingFallback />;
     return (
       <>
         {maintenanceBanner}
