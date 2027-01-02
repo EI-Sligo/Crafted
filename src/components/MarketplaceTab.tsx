@@ -431,8 +431,9 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
               Clear
             </button>
           )}
+          <SortSelect value={sort} onChange={setSort} isDark={isDark} options={['newest','nearest','price_asc','price_desc','ending_soon']} />
         </div>
-        <div className="flex justify-end"><SortSelect value={sort} onChange={setSort} isDark={isDark} options={['newest','nearest','price_asc','price_desc','ending_soon']} /></div>
+        <span className="c-result-count">{filteredItems.length} listing{filteredItems.length === 1 ? '' : 's'}</span>
         <PickerSheet
           open={showCategoryPicker}
           onClose={() => setShowCategoryPicker(false)}

@@ -298,7 +298,7 @@ export const ToolsTab: React.FC<{ currentUser: any; currentLocation: any }> = ({
             <ChevronLeft size={20} />
           </button>
           <div className="min-w-0">
-            <h1 className={`text-lg font-black leading-tight truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>{sectionLabel(section)}</h1>
+            <h1 className={`text-lg font-black leading-tight break-words ${isDark ? 'text-white' : 'text-slate-900'}`}>{sectionLabel(section)}</h1>
             {PURPOSE[section] && <p className={`text-[13px] leading-snug ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{PURPOSE[section]}</p>}
           </div>
         </div>

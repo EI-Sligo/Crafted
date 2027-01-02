@@ -596,7 +596,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
               onClick={() => setFeedMode(feedMode === 'all' ? 'following' : 'all')}
               className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-xs font-bold transition cursor-pointer whitespace-nowrap flex items-center ${
                 feedMode === 'following'
-                  ? 'bg-amber-500 text-slate-950 border-amber-500'
+                  ? 'c-chip-active'
                   : isDark ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-200 text-slate-700'
               }`}
               title="Toggle All vs Following"
@@ -608,7 +608,7 @@ export const FeedTab: React.FC<FeedTabProps> = ({
               onClick={() => setPicker('feedTrades')}
               className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-bold transition flex items-center space-x-1 cursor-pointer ${
                 !selectedTrades.includes('All')
-                  ? 'bg-amber-500 text-slate-950 border-amber-500'
+                  ? 'c-chip-active'
                   : isDark ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-200 text-slate-700'
               }`}
               title="Filter Trades"
@@ -662,7 +662,10 @@ export const FeedTab: React.FC<FeedTabProps> = ({
 
       {/* Post List */}
       <div className="space-y-4">
-        <div className="flex justify-end mb-2"><SortSelect value={feedSort} onChange={setFeedSort} isDark={isDark} options={['newest','nearest','most_liked']} /></div>
+        <div className="c-toolbar justify-between px-0.5">
+          <span className="c-result-count">{filteredPosts.length} update{filteredPosts.length === 1 ? '' : 's'}</span>
+          <SortSelect value={feedSort} onChange={setFeedSort} isDark={isDark} options={['newest','nearest','most_liked']} />
+        </div>
         {filteredPosts.length === 0 ? (
           <EmptyState
             title={posts.length === 0 ? 'No site updates yet' : 'Nothing matches those filters'}

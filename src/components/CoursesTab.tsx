@@ -348,7 +348,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
             }`}
           />
         </div>
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="c-chip-row">
           {([
             { id: 'all', label: 'All courses' },
             { id: 'free', label: 'Free' },
@@ -360,7 +360,7 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
               onClick={() => setSelectedPricing(p.id)}
               className={`min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
                 selectedPricing === p.id
-                  ? 'bg-amber-500 text-slate-950 shadow-sm'
+                  ? 'c-chip-active'
                   : isDark ? 'bg-slate-800 text-slate-300 hover:bg-slate-700' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
             >
@@ -401,8 +401,11 @@ export const CoursesTab: React.FC<CoursesTabProps> = ({
       </div>
 
       {/* Courses Grid */}
+      <div className="c-toolbar justify-between px-0.5">
+        <span className="c-result-count">{filteredCourses.length} course{filteredCourses.length === 1 ? '' : 's'}</span>
+        <SortSelect value={sort} onChange={setSort} isDark={isDark} options={['newest','nearest','price_asc','price_desc','ending_soon']} />
+      </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="flex justify-end"><SortSelect value={sort} onChange={setSort} isDark={isDark} options={['newest','nearest','price_asc','price_desc','ending_soon']} /></div>
         {filteredCourses.length === 0 ? (
           <div className="col-span-full">
             <EmptyState
