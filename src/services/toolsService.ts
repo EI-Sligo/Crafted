@@ -1,7 +1,7 @@
 import { supabase, isSupabaseConfigured } from './supabaseClient';
 import { uploadImageFile } from './mediaUpload';
 
-export type ToolKind = 'tool'|'snag'|'customer'|'timesheet'|'mileage'|'expense'|'cert'|'stock'|'reminder'|'review_request'|'rams'|'price_item'|'expense_category'|'variation'|'job';
+export type ToolKind = 'tool'|'snag'|'customer'|'timesheet'|'mileage'|'expense'|'cert'|'stock'|'reminder'|'review_request'|'rams'|'price_item'|'expense_category'|'variation'|'job'|'accountant_pack';
 export interface ToolRecord {
   id: string; owner_id: string; kind: ToolKind; title: string;
   data: Record<string, any>; status: string; due_date: string | null;

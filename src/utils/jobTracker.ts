@@ -9,7 +9,8 @@ export const JOB_STAGES = [
   ['invoiced', 'Invoiced'],
   ['paid', 'Paid'],
   ['review_requested', 'Review requested'],
-  ['sent_to_accountant', 'Sent to accountant'],
+  ['ready_for_accountant', 'Ready for accountant'],
+  ['sent_to_accountant', 'Sent to accountant (in pack)'],
 ] as const;
 
 export type JobStage = (typeof JOB_STAGES)[number][0];
