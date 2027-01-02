@@ -61,11 +61,12 @@ export const stripeService = {
     productId: string;
     itemId?: string;
     promoCode?: string;
-  }): Promise<{ sessionId?: string; url?: string; free?: boolean; offerNote?: string }> {
+    billingInterval?: 'month' | 'year';
+  }): Promise<{ sessionId?: string; url?: string; free?: boolean; offerNote?: string; billingInterval?: string; amountCents?: number }> {
     const res = await fetch('/api/stripe/create-checkout-session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-      body: JSON.stringify({ productId: params.productId, itemId: params.itemId, promoCode: params.promoCode || undefined }),
+      body: JSON.stringify({ productId: params.productId, itemId: params.itemId, promoCode: params.promoCode || undefined, billingInterval: params.billingInterval || undefined }),
     });
 
     if (!res.ok) {
@@ -77,7 +78,7 @@ export const stripeService = {
     return res.json();
   },
 
-  async redirectToCheckout(params: { productId: string; itemId?: string; promoCode?: string }): Promise<{ free?: boolean; offerNote?: string }> {
+  async redirectToCheckout(params: { productId: string; itemId?: string; promoCode?: string; billingInterval?: 'month' | 'year' }): Promise<{ free?: boolean; offerNote?: string }> {
     const result = await this.createCheckoutSession(params);
     if (result.free) return result;
     if (result.url) {
@@ -120,4 +121,43 @@ export const stripeService = {
     }
     return res.json();
   },
+
+  async getBillingDetails(): Promise<{ billing: BillingDetails; hasBillingAccount: boolean }> {
+    const res = await fetch('/api/billing/details', { headers: await authHeaders(), cache: 'no-store' });
+    if (!res.ok) { const e = await res.json().catch(() => ({})); throwIfSessionExpired(res.status, e.error); throw new Error(e.error || 'Could not load billing details'); }
+    return res.json();
+  },
+
+  async saveBillingDetails(billing: BillingDetails): Promise<{ billing: BillingDetails; syncedToStripe: boolean }> {
+    const res = await fetch('/api/billing/details', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', ...(await authHeaders()) }, body: JSON.stringify(billing),
+    });
+    if (!res.ok) { const e = await res.json().catch(() => ({})); throwIfSessionExpired(res.status, e.error); throw new Error(e.error || 'Could not save billing details'); }
+    return res.json();
+  },
+
+  async getInvoices(): Promise<{ invoices: BillingInvoice[]; billing: BillingDetails }> {
+    const res = await fetch('/api/billing/invoices', { headers: await authHeaders(), cache: 'no-store' });
+    if (!res.ok) { const e = await res.json().catch(() => ({})); throwIfSessionExpired(res.status, e.error); throw new Error(e.error || 'Could not load invoices'); }
+    return res.json();
+  },
+
+  async emailInvoice(invoiceId: string, email?: string): Promise<{ email: string; method: string; message: string }> {
+    const res = await fetch(`/api/billing/invoices/${encodeURIComponent(invoiceId)}/email`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+      body: JSON.stringify(email ? { email } : {}),
+    });
+    if (!res.ok) { const e = await res.json().catch(() => ({})); throwIfSessionExpired(res.status, e.error); throw new Error(e.error || 'Could not email invoice'); }
+    return res.json();
+  },
 };
+
+export interface BillingDetails {
+  name: string; email: string; addressLine1: string; addressLine2: string;
+  city: string; postcode: string; country: string; vatNumber: string;
+}
+export interface BillingInvoice {
+  id: string; number: string | null; date: string | null; amountCents: number;
+  currency: string; status: string; description: string;
+  pdfUrl: string | null; hostedUrl: string | null; receiptUrl: string | null;
+}

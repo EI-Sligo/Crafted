@@ -89,6 +89,7 @@ export default function App() {
     type: 'boost' | 'subscription' | 'job' | 'stolen';
     itemId?: string;
     productId?: string;
+    billingInterval?: 'month' | 'year';
   } | null>(null);
 
   // Stolen radar alerts: derived from LIVE server alerts, never stale cache.

@@ -18,6 +18,7 @@ interface StripeCheckoutModalProps {
     type: 'boost' | 'subscription' | 'job' | 'stolen';
     itemId?: string;
     productId?: string;
+    billingInterval?: 'month' | 'year';
   } | null;
   onSuccess: () => void;
 }
@@ -50,7 +51,7 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
     setStripeError(null);
     try {
       if (!item.productId) throw new Error('This item is not available for checkout.');
-      const result = await stripeService.redirectToCheckout({ productId: item.productId, itemId: item.itemId, promoCode: promoCode.trim() || undefined });
+      const result = await stripeService.redirectToCheckout({ productId: item.productId, itemId: item.itemId, promoCode: promoCode.trim() || undefined, billingInterval: item.billingInterval });
       if (result.free) { setIsRedirecting(false); if (result.offerNote) alert(result.offerNote); onSuccess(); onClose(); }
     } catch (err: any) {
       console.error('[Stripe Checkout Error]', err);
@@ -144,11 +145,11 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
                     : item.type === 'boost'
                     ? 'Classified placement'
                     : item.productId === 'provider_public'
-                    ? 'Training provider subscription — reduced rate (state/ETB/TU), monthly'
+                    ? `Training provider subscription — reduced rate (state/ETB/TU), ${item.billingInterval === 'year' ? 'annual (2 months free)' : 'monthly'}`
                     : item.productId === 'provider_private'
-                    ? 'Training provider subscription — private provider, monthly'
+                    ? `Training provider subscription — private provider, ${item.billingInterval === 'year' ? 'annual (2 months free)' : 'monthly'}`
                     : item.type === 'subscription'
-                    ? 'Monthly subscription'
+                    ? (item.billingInterval === 'year' ? 'Annual subscription — 2 months free, credits granted monthly, invoice/receipt emailed' : 'Monthly subscription — invoice/receipt emailed')
                     : item.type === 'job'
                     ? 'Trade Job Placement'
                     : 'Immediate Incident Broadcast'}
@@ -192,7 +193,7 @@ export const StripeCheckoutModal: React.FC<StripeCheckoutModalProps> = ({
               <ExternalLink className="w-3.5 h-3.5 opacity-80" />
             </button>
             <p className={`text-[11px] text-center ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              Price includes VAT where applicable. Activates once Stripe confirms payment.
+              Price includes VAT where applicable. Activates once Stripe confirms payment. Invoice/receipt emailed and saved in Profile → Billing history.
             </p>
 
             {APP_CONFIG.IS_DEMO && (<>

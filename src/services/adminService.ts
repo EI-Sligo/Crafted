@@ -58,9 +58,12 @@ export interface AdminPricingItem {
   duration_text?: string;
   benefits?: string[];
   tracked_benefits?: TrackedBenefit[];
+  annual_months_free?: number;
+  annual_enabled?: boolean;
 }
 export interface TrackedBenefit { product_id?: string; benefit_type: string; quantity: number; period: string; sort_order?: number; }
 
+export interface AdminInvoice { id: string; number: string | null; date: string | null; amountCents: number; currency: string; status: string; description: string; pdfUrl: string | null; hostedUrl: string | null; receiptUrl: string | null; }
 export interface AdminUser {
   id: string;
   name: string | null;
@@ -213,6 +216,12 @@ export const adminService = {
   adjustCredits(userId: string, creditType: string, delta: number): Promise<{ left: number }> {
     return adminRequest(`/api/admin/users/${encodeURIComponent(userId)}/action`, { method: 'POST', body: { action: 'adjust_credits', credit_type: creditType, delta } });
   },
+  getUserInvoices(userId: string): Promise<{ invoices: AdminInvoice[]; billing: Record<string, string> }> {
+    return adminRequest(`/api/admin/users/${encodeURIComponent(userId)}/invoices`);
+  },
+  resendInvoice(userId: string, invoiceId: string, email?: string): Promise<{ email: string; method: string }> {
+    return adminRequest(`/api/admin/users/${encodeURIComponent(userId)}/invoices/${encodeURIComponent(invoiceId)}/resend`, { method: 'POST', body: email ? { email } : {} });
+  },
   setFounding(userId: string, founding: boolean): Promise<unknown> {
     return adminRequest(`/api/admin/users/${encodeURIComponent(userId)}/action`, { method: 'POST', body: { action: 'set_founding', founding } });
   },
@@ -234,6 +243,8 @@ export const adminService = {
     duration_text?: string;
     benefits?: string[];
     tracked_benefits?: TrackedBenefit[];
+    annual_months_free?: number;
+    annual_enabled?: boolean;
   }): Promise<unknown> {
     return adminRequest('/api/admin/pricing', { method: 'PUT', body: item });
   },
