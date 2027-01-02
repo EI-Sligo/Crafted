@@ -1047,6 +1047,60 @@ export const storageService = {
     return newMsg;
   },
 
+  editMessage(conversationId: string, messageId: string, text: string): void {
+    const key = this.getAppMode() === 'live' ? STORAGE_KEYS.LIVE_MESSAGES : STORAGE_KEYS.MESSAGES;
+    try {
+      const map = JSON.parse(localStorage.getItem(key) || '{}');
+      const list: ChatMessage[] = map[conversationId] || [];
+      const m = list.find((x) => x.id === messageId);
+      if (m && !m.deletedAt) { m.text = text; m.editedAt = new Date().toISOString(); }
+      map[conversationId] = list;
+      localStorage.setItem(key, JSON.stringify(map));
+    } catch {}
+    notifyStoreChange();
+  },
+
+  deleteMessage(conversationId: string, messageId: string): void {
+    const key = this.getAppMode() === 'live' ? STORAGE_KEYS.LIVE_MESSAGES : STORAGE_KEYS.MESSAGES;
+    try {
+      const map = JSON.parse(localStorage.getItem(key) || '{}');
+      const list: ChatMessage[] = map[conversationId] || [];
+      const m = list.find((x) => x.id === messageId);
+      if (m) { m.text = 'This message was deleted'; m.deletedAt = new Date().toISOString(); }
+      map[conversationId] = list;
+      localStorage.setItem(key, JSON.stringify(map));
+    } catch {}
+    notifyStoreChange();
+  },
+
+  deleteConversation(conversationId: string): void {
+    const convsKey = this.getAppMode() === 'live' ? STORAGE_KEYS.LIVE_CONVERSATIONS : STORAGE_KEYS.CONVERSATIONS;
+    const msgsKey = this.getAppMode() === 'live' ? STORAGE_KEYS.LIVE_MESSAGES : STORAGE_KEYS.MESSAGES;
+    localStorage.setItem(convsKey, JSON.stringify(this.getConversations().filter((c) => c.id !== conversationId)));
+    try {
+      const map = JSON.parse(localStorage.getItem(msgsKey) || '{}');
+      delete map[conversationId];
+      localStorage.setItem(msgsKey, JSON.stringify(map));
+    } catch {}
+    notifyStoreChange();
+  },
+
+  rekeyConversation(oldId: string, newId: string): void {
+    if (oldId === newId) return;
+    const convsKey = this.getAppMode() === 'live' ? STORAGE_KEYS.LIVE_CONVERSATIONS : STORAGE_KEYS.CONVERSATIONS;
+    const msgsKey = this.getAppMode() === 'live' ? STORAGE_KEYS.LIVE_MESSAGES : STORAGE_KEYS.MESSAGES;
+    const convs = this.getConversations().filter((c) => c.id !== newId);
+    const conv = convs.find((c) => c.id === oldId);
+    if (conv) conv.id = newId;
+    localStorage.setItem(convsKey, JSON.stringify(convs));
+    try {
+      const map = JSON.parse(localStorage.getItem(msgsKey) || '{}');
+      if (map[oldId]) { map[newId] = map[oldId].map((m: ChatMessage) => ({ ...m, conversationId: newId })); delete map[oldId]; }
+      localStorage.setItem(msgsKey, JSON.stringify(map));
+    } catch {}
+    notifyStoreChange();
+  },
+
   startOrOpenConversationWithUser(targetUser: UserProfile, context?: { tag: string; type: 'general' | 'job' | 'marketplace' }): string {
     const currentUser = this.getCurrentUser();
     const convs = this.getConversations();

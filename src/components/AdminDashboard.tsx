@@ -756,6 +756,9 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
       if (typeof v === 'string' && v.trim()) parts.push(v);
     }
     if (item.is_boosted === true) parts.push('Boosted');
+    if (typeof item.sightings_count === 'number') parts.push(`👀 ${item.sightings_count} sighting${item.sightings_count === 1 ? '' : 's'}`);
+    if (typeof item.notified_count === 'number') parts.push(`${item.notified_count} notified`);
+    if (typeof item.theft_location_town === 'string' && item.theft_location_town) parts.push(item.theft_location_town);
     parts.push(`ID ${String(item.id)}`);
     return [...new Set(parts)];
   };

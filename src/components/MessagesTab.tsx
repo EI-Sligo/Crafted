@@ -10,6 +10,9 @@ import {
   X,
   ShieldCheck,
   Sparkles,
+  MoreVertical,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import { Conversation, ChatMessage, UserProfile } from '../types';
 import { initialsFor } from '../utils/initials';
@@ -73,6 +76,12 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
   const [isLoadingMoreCandidates, setIsLoadingMoreCandidates] = useState(false);
   const [candidateOffset, setCandidateOffset] = useState(0);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [menuMsgId, setMenuMsgId] = useState<string | null>(null);
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
+  const [confirmDeleteConv, setConfirmDeleteConv] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const longPressRef = useRef<number | null>(null);
   const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState(false);
   const [messagesOffset, setMessagesOffset] = useState(0);
 
@@ -143,6 +152,18 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
   };
 
   useEffect(() => {
+    let cancelled = false;
+    supabaseService.getConversations(currentUser.id).then((server) => {
+      if (cancelled || !server.length) return;
+      setConversations((local) => {
+        const serverIds = new Set(server.map((c) => c.id));
+        return [...server, ...local.filter((c) => !serverIds.has(c.id))];
+      });
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [currentUser.id]);
+
+  useEffect(() => {
     if (initialConversationId) {
       setSelectedConvId(initialConversationId);
     }
@@ -201,10 +222,12 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
     const text = (textToSend || inputText).trim();
     if (!text || !selectedConvId) return;
 
-    const sent = storageService.sendMessage(selectedConvId, currentUser.id, text);
     setInputText('');
-    setMessages((prev) => appendPage(prev, [sent]));
-    refreshConvList();
+    void supabaseService.sendMessage(selectedConvId, currentUser.id, text).then((sent) => {
+      setMessages((prev) => appendPage(prev.filter((m) => m.id !== sent.id), [sent]));
+      if (sent.conversationId !== selectedConvId) setSelectedConvId(sent.conversationId);
+      refreshConvList();
+    }).catch((e: any) => setChatError(e?.message || 'Message could not be sent.'));
 
     setTimeout(() => {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -228,6 +251,32 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
         }, 50);
       }, 1200);
     }
+  };
+
+  const handleEditMessage = async (msg: ChatMessage) => {
+    const text = editText.trim();
+    if (!text || !selectedConvId) return;
+    setMessages((prev) => prev.map((m) => m.id === msg.id ? { ...m, text, editedAt: new Date().toISOString() } : m));
+    setEditingMsgId(null); setMenuMsgId(null);
+    try { await supabaseService.editMessage(selectedConvId, msg.id, text); }
+    catch (e: any) { setChatError(e?.message || 'Edit failed.'); }
+  };
+  const handleDeleteMessage = async (msg: ChatMessage) => {
+    if (!selectedConvId) return;
+    setMessages((prev) => prev.map((m) => m.id === msg.id ? { ...m, text: 'This message was deleted', deletedAt: new Date().toISOString() } : m));
+    setMenuMsgId(null);
+    try { await supabaseService.deleteMessage(selectedConvId, msg.id); }
+    catch (e: any) { setChatError(e?.message || 'Delete failed.'); }
+  };
+  const handleDeleteConversation = async () => {
+    if (!selectedConvId) return;
+    if (!confirmDeleteConv) { setConfirmDeleteConv(true); return; }
+    const id = selectedConvId;
+    setConfirmDeleteConv(false); setSelectedConvId(null);
+    setConversations((prev) => prev.filter((c) => c.id !== id));
+    if (onSelectConversation) onSelectConversation(null);
+    try { await supabaseService.deleteConversationForSelf(id); }
+    catch (e: any) { setChatError(e?.message || 'Chat could not be deleted.'); }
   };
 
   return (
@@ -381,6 +430,14 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                 )}
               </div>
 
+              <div className={`px-3 py-1.5 flex items-center justify-end gap-2 ${isDark ? 'bg-slate-900/60' : 'bg-white'}`}>
+                {chatError && <span role="alert" className="text-[11px] font-bold text-red-500 mr-auto">{chatError}</span>}
+                <button type="button" onClick={() => void handleDeleteConversation()}
+                  className="min-h-[44px] px-3 rounded-xl text-xs font-bold text-red-500 border border-red-500/40 hover:bg-red-500/10 flex items-center gap-1 cursor-pointer">
+                  <Trash2 className="w-3.5 h-3.5" />{confirmDeleteConv ? 'Tap again — delete chat for me' : 'Delete chat'}
+                </button>
+              </div>
+
               {/* Messages Body */}
               <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-3 min-h-0">
                 {selectedConv.contextTag && (
@@ -399,6 +456,9 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                       className={`flex flex-col w-full ${isMe ? 'items-end' : 'items-start'}`}
                     >
                       <div
+                        onTouchStart={() => { if (isMe && !msg.deletedAt) longPressRef.current = window.setTimeout(() => setMenuMsgId(msg.id), 500); }}
+                        onTouchEnd={() => { if (longPressRef.current) window.clearTimeout(longPressRef.current); }}
+                        onContextMenu={(e) => { if (isMe && !msg.deletedAt) { e.preventDefault(); setMenuMsgId(msg.id); } }}
                         className={`max-w-[85%] sm:max-w-[75%] rounded-2xl p-3 text-xs leading-relaxed break-words overflow-hidden ${
                           isMe
                             ? 'bg-amber-500 text-slate-950 font-medium rounded-tr-sm shadow-md'
@@ -417,11 +477,40 @@ export const MessagesTab: React.FC<MessagesTabProps> = ({
                             <span className="truncate">{msg.attachedItemTitle}</span>
                           </div>
                         )}
-                        <p className="break-words whitespace-pre-wrap">{msg.text}</p>
+                        {editingMsgId === msg.id ? (
+                          <div className="space-y-2 min-w-[200px]">
+                            <textarea value={editText} onChange={(e) => setEditText(e.target.value)} rows={3} autoFocus
+                              className="w-full rounded-lg border border-slate-400/50 bg-white text-slate-900 p-2 text-xs" />
+                            <div className="flex gap-2">
+                              <button type="button" onClick={() => void handleEditMessage(msg)} className="min-h-[44px] px-3 rounded-lg bg-slate-950 text-white text-xs font-bold cursor-pointer">Save</button>
+                              <button type="button" onClick={() => setEditingMsgId(null)} className="min-h-[44px] px-3 rounded-lg border border-slate-400/60 text-xs font-bold cursor-pointer">Cancel</button>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className={`break-words whitespace-pre-wrap ${msg.deletedAt ? 'italic opacity-70' : ''}`}>{msg.text}</p>
+                        )}
                       </div>
-                      <span className="text-[10px] text-slate-400 mt-1 px-1">
-                        {msg.createdAt}
-                      </span>
+                      <div className="flex items-center gap-1 mt-1 px-1 relative">
+                        <span className="text-[10px] text-slate-400">
+                          {msg.createdAt}{msg.editedAt && !msg.deletedAt ? ' · edited' : ''}
+                        </span>
+                        {isMe && !msg.deletedAt && editingMsgId !== msg.id && (
+                          <>
+                            <button type="button" aria-label="Message options" onClick={() => setMenuMsgId(menuMsgId === msg.id ? null : msg.id)}
+                              className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 hover:text-amber-500 cursor-pointer">
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+                            {menuMsgId === msg.id && (
+                              <div className={`absolute bottom-full ${isMe ? 'right-0' : 'left-0'} z-20 rounded-xl border shadow-xl overflow-hidden ${isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'}`}>
+                                <button type="button" onClick={() => { setEditingMsgId(msg.id); setEditText(msg.text); setMenuMsgId(null); }}
+                                  className="flex items-center gap-2 w-full min-h-[44px] px-4 text-xs font-bold hover:bg-amber-500/10 cursor-pointer"><Pencil className="w-3.5 h-3.5" />Edit</button>
+                                <button type="button" onClick={() => void handleDeleteMessage(msg)}
+                                  className="flex items-center gap-2 w-full min-h-[44px] px-4 text-xs font-bold text-red-500 hover:bg-red-500/10 cursor-pointer"><Trash2 className="w-3.5 h-3.5" />Delete</button>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </div>
                   );
                 })}

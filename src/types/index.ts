@@ -491,6 +491,18 @@ export interface StolenGearAlert {
   urgency: 'CRITICAL' | 'HIGH';
   status: 'ACTIVE_ALERT' | 'RECOVERED';
   sightingsCount: number;
+  notifiedCount?: number;
+}
+
+export interface AppNotification {
+  id: string; type: string; title: string; body: string;
+  linkType?: string; linkId?: string; isRead: boolean; createdAt: string;
+}
+
+export interface StolenSighting {
+  id: string; alertId: string; reporterId: string; reporterName?: string;
+  locationTown: string; locationText: string; details: string;
+  contactPhone: string; shareContact: boolean; createdAt: string;
 }
 
 export interface ChatMessage {
@@ -506,6 +518,8 @@ export interface ChatMessage {
   attachedItemTitle?: string;
   attachedJobId?: string;
   attachedJobTitle?: string;
+  editedAt?: string;
+  deletedAt?: string;
 }
 
 export interface Conversation {
