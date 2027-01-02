@@ -33,7 +33,7 @@ export const PriceBook: React.FC = () => {
     const data = { category: form.category, unit: form.unit, price: parseFloat(form.price) || 0,
       costPrice: form.costPrice ? parseFloat(form.costPrice) : null, vatRate: parseFloat(form.vatRate) || 0, notes: form.notes };
     try {
-      if (editId) await toolsService.update(editId, { title: form.name.trim(), data, amount: data.price });
+      if (editId) { const prev = records.find((r) => r.id === editId); await toolsService.update(editId, { title: form.name.trim(), data: { ...data, trade: prev?.data.trade || '' }, amount: data.price }); }
       else await toolsService.create('price_item', form.name.trim(), data, { amount: data.price });
       setForm({ name: '', category: 'Materials', unit: 'm2', price: '', costPrice: '', vatRate: '13.5', notes: '' });
       setEditId(null); setMsg('Saved to your Price Book.'); await load();
@@ -42,11 +42,11 @@ export const PriceBook: React.FC = () => {
   };
   const importPack = async () => {
     setBusy(true);
-    const existing = new Set(records.map((r) => r.title.toLowerCase()));
+    const existing = new Set(records.map((r) => `${r.title.toLowerCase()}|${r.data.unit || ''}|${r.data.category || ''}`));
     let added = 0;
     try {
       for (const p of PRICE_BOOK_PRESETS[trade]) {
-        if (existing.has(p.name.toLowerCase())) continue;
+        if (existing.has(`${p.name.toLowerCase()}|${p.unit}|${p.category}`)) continue;
         await toolsService.create('price_item', p.name,
           { category: p.category, unit: p.unit, price: p.price, vatRate: p.vatRate, trade: p.trade, costPrice: null },
           { amount: p.price });

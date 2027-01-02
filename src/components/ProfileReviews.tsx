@@ -61,7 +61,7 @@ export const ProfileReviews: React.FC<ProfileReviewsProps> = ({ userId, isOwner 
 
   useEffect(() => {
     if (!reviews?.length || !highlightId) return;
-    const el = document.querySelector(`[data-review-record="${highlightId}"]`)
+    const el = document.querySelector(`[data-review-record="${highlightId}"]`) || document.querySelector(`[data-review-id="${highlightId}"]`)
       || document.getElementById('profile-reviews');
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     try { sessionStorage.removeItem('crafted-deep-link-review'); } catch { /* ignore */ }
@@ -88,9 +88,10 @@ export const ProfileReviews: React.FC<ProfileReviewsProps> = ({ userId, isOwner 
   const imported = declared.filter((t: any) => !isReference(t));
   if (reviews.length === 0 && declared.length === 0 && !isOwner) return null;
 
+  const visibleReviews = reviews.filter((r) => !r.is_hidden);
   const average =
-    reviews.length > 0
-      ? reviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / reviews.length
+    visibleReviews.length > 0
+      ? visibleReviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / visibleReviews.length
       : 0;
 
   const card = `rounded-2xl border p-4 space-y-3 ${
@@ -109,12 +110,12 @@ export const ProfileReviews: React.FC<ProfileReviewsProps> = ({ userId, isOwner 
         >
           <Star className="w-4 h-4 text-amber-500 fill-amber-500" /> Reputation
         </h3>
-        {reviews.length > 0 && (
+        {visibleReviews.length > 0 && (
           <span className="inline-flex items-center gap-1.5 text-sm font-black">
             <Stars rating={Math.round(average)} />
             {average.toFixed(1)}
             <span className={`font-semibold ${muted}`}>
-              ({reviews.length} review{reviews.length === 1 ? '' : 's'})
+              ({visibleReviews.length} review{visibleReviews.length === 1 ? '' : 's'})
             </span>
           </span>
         )}
@@ -123,7 +124,7 @@ export const ProfileReviews: React.FC<ProfileReviewsProps> = ({ userId, isOwner 
       <div className="c-chip-row" role="tablist" aria-label="Reputation filter">
         {([
           ['all', `All (${reviews.length + declared.length})`],
-          ['verified', `Verified reviews (${reviews.length})`],
+          ['verified', `Verified reviews (${visibleReviews.length})`],
           ['references', `References (${references.length})`],
           ['testimonials', `Testimonials (${imported.length})`],
         ] as Array<[ReputationFilter, string]>).map(([id, label]) => (

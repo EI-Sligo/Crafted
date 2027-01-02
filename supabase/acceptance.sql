@@ -143,13 +143,24 @@ create or replace function public.bizdoc_lock_sent() returns trigger
 language plpgsql security definer set search_path=public as $$
 begin
  if old.status in('sent','accepted','paid','overdue')
-  and auth.uid() is not null and auth.uid()=old.owner_id
-  and (new.line_items is distinct from old.line_items or new.doc_type is distinct from old.doc_type
+  and auth.uid() is not null and auth.uid()=old.owner_id then
+  if new.status='draft' then
+    raise exception 'document_locked: a sent document cannot go back to draft — duplicate it to revise';
+  end if;
+  if new.line_items is distinct from old.line_items or new.doc_type is distinct from old.doc_type
    or new.reverse_charge is distinct from old.reverse_charge or new.rct_rate is distinct from old.rct_rate
    or new.discount_type is distinct from old.discount_type or new.discount_value is distinct from old.discount_value
    or new.terms is distinct from old.terms
-   or new.client_name is distinct from old.client_name or new.business_name is distinct from old.business_name) then
-  raise exception 'document_locked: a sent document cannot be edited — duplicate it to revise';
+   or new.client_name is distinct from old.client_name or new.business_name is distinct from old.business_name
+   or new.client_email is distinct from old.client_email
+   or new.doc_number is distinct from old.doc_number
+   or new.share_token is distinct from old.share_token
+   or new.owner_id is distinct from old.owner_id
+   or new.accepted_by is distinct from old.accepted_by
+   or new.accepted_at is distinct from old.accepted_at
+   or new.acceptance_hash is distinct from old.acceptance_hash then
+    raise exception 'document_locked: a sent document cannot be edited — duplicate it to revise';
+  end if;
  end if;
  new.updated_at:=now(); return new;
 end $$;

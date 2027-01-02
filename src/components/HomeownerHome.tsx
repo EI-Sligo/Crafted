@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { toolsService } from '../services/toolsService';
 import type { UserProfile } from '../types';
+import { computeTotals } from '../utils/businessDocuments';
 
 const input = 'c-input w-full px-3 py-2.5 text-sm min-h-[44px]';
 const btn = 'c-btn-primary px-4 py-2.5 min-h-[44px] text-sm';
@@ -124,7 +125,16 @@ export const HomeownerHome: React.FC<{
             <p className="c-muted">From {d.business_name || 'a business'} · {d.status}{d.due_date ? ` · due ${d.due_date}` : ''}</p>
             <div>{(d.line_items || []).map((l: any, i: number) =>
               <p key={i}>{l.description} — {l.qty} × {eur(l.unitPrice ?? l.unit_price ?? 0)}</p>)}</div>
-            <a className={`${btn2} inline-flex`} href={`/?doc=${d.share_token}`} target="_blank" rel="noreferrer">View / accept / print</a>
+            <p className="font-bold">Amount due {eur(computeTotals(d.line_items || [], { reverseCharge: d.reverse_charge, rctRate: Number(d.rct_rate) || 0, discountType: d.discount_type, discountValue: Number(d.discount_value) || 0 }).amountDue)}</p>
+            <div className="flex flex-wrap gap-2">
+              <a className={`${btn2} inline-flex`} href={`/?doc=${d.share_token}`} target="_blank" rel="noreferrer">View / accept / print</a>
+              {d.doc_type === 'invoice' && ['sent', 'overdue'].includes(d.status) &&
+                <button className={btn} onClick={async () => {
+                  try { const ok = await toolsService.recipientDocAction(d.id, 'paid_claim');
+                    setMsg(ok ? 'Sender notified you have paid.' : 'Could not notify sender.'); }
+                  catch (e: any) { setMsg(e.message || 'Could not notify sender.'); }
+                }}>I've paid</button>}
+            </div>
           </div>
         ))}
       </div>

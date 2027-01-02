@@ -61,8 +61,10 @@ export const isJobOverdue = (j: JobLike, now = new Date()): boolean => {
 export const jobClashes = (job: JobLike, all: JobLike[]): JobLike[] => {
   const s = jobStart(job); const e = jobEnd(job);
   if (!s || !e) return [];
+  const DONE = new Set(['finished', 'invoiced', 'paid', 'review_requested', 'ready_for_accountant', 'sent_to_accountant']);
+  if (DONE.has(job.status)) return [];
   return all.filter((o) => {
-    if (o.id === job.id) return false;
+    if (o.id === job.id || DONE.has(o.status)) return false;
     const os = jobStart(o); const oe = jobEnd(o);
     return Boolean(os && oe && s < oe && os < e);
   });

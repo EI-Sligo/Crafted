@@ -10,8 +10,8 @@ export function filterExpenses<T extends ExpenseLike>(list: T[], range: string, 
     const d = expenseDate(e); if (!d) return false;
     if (range === 'month') return month ? d.startsWith(month) : d.startsWith(ym(now));
     if (range === 'lastMonth') { const p = new Date(now.getFullYear(), now.getMonth() - 1, 1); return d.startsWith(ym(p)); }
-    if (range === 'quarter') { const q = new Date(now.getFullYear(), now.getMonth() - 2, 1); return d >= `${ym(q)}-01`; }
-    if (range === 'year') return d.startsWith(String(now.getFullYear()));
+    if (range === 'quarter') { const q = new Date(now.getFullYear(), now.getMonth() - 2, 1); const end = new Date(now.getFullYear(), now.getMonth() + 1, 0); const iso = (x: Date) => `${ym(x)}-${String(x.getDate()).padStart(2, '0')}`; return d >= `${ym(q)}-01` && d <= iso(end); }
+    if (range === 'year') return d.startsWith(String(now.getFullYear())) && d <= `${ym(now)}-${String(now.getDate()).padStart(2, '0')}`;
     return true;
   });
 }

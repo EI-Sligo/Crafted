@@ -79,7 +79,7 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
  const [docs,setDocs]=useState<Doc[]>([]);const [edit,setEdit]=useState<Doc|null>(null);const [view,setView]=useState<Doc|null>(null);
  const [q,setQ]=useState('');const [filter,setFilter]=useState('all');const [msg,setMsg]=useState('');const [busy,setBusy]=useState(false);
  const [priceItems,setPriceItems]=useState<(PriceItem&{id:string})[]>([]);const [pbQ,setPbQ]=useState('');const [pbId,setPbId]=useState('');const [pbQty,setPbQty]=useState('1');const [saveToBook,setSaveToBook]=useState(false);
- const load=async()=>{if(!isSupabaseConfigured())return;const {data,error}=await supabase.from('business_documents').select('*').order('created_at',{ascending:false});
+ const load=async()=>{if(!isSupabaseConfigured())return;const {data,error}=await supabase.from('business_documents').select('*').eq('owner_id',currentUser.id).order('created_at',{ascending:false});
   if(error)setMsg(error.message);else setDocs(data||[]);};
  useEffect(()=>{void load();toolsService.list('price_item').then(r=>setPriceItems(r.map(recordToPriceItem))).catch(()=>{});},[]);
  const filtered=useMemo(()=>docs.filter(d=>(filter==='all'||d.doc_type===filter||effectiveStatus(d)===filter)&&
@@ -92,26 +92,26 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
   terms:standardTerms(type)});
  const save=async()=>{setBusy(true);setMsg('');
   const disc=normalizeDiscount(edit.discount_type,edit.discount_value);
-  const payload={...edit,line_items:normalizeLines(edit.line_items),discount_type:disc.discountType,discount_value:disc.discountValue,owner_id:currentUser.id};delete payload.view_count;delete payload.last_viewed_at;delete payload.created_at;delete payload.updated_at;
+  const payload={...edit,line_items:normalizeLines(edit.line_items),discount_type:disc.discountType,discount_value:disc.discountValue,owner_id:currentUser.id};delete payload.view_count;delete payload.last_viewed_at;delete payload.created_at;delete payload.updated_at;delete payload.accepted_by;delete payload.accepted_at;delete payload.acceptance_hash;
   if(!payload.id)delete payload.id; if(!payload.doc_number)delete payload.doc_number; if(!payload.share_token)delete payload.share_token;
   const res=payload.id?await supabase.from('business_documents').update(payload).eq('id',payload.id).select().single()
                       :await supabase.from('business_documents').insert(payload).select().single();
   setBusy(false);if(res.error){setMsg(res.error.message);return;}
-  if(saveToBook){const known=new Set(priceItems.map(i=>i.name.toLowerCase()));
-   for(const l of normalizeLines(edit.line_items)){if(l.description.trim()&&!known.has(l.description.trim().toLowerCase())){
+  if(saveToBook){const known=new Set(priceItems.map(i=>`${i.name.toLowerCase()}|${i.unit}`));
+   for(const l of normalizeLines(edit.line_items)){if(l.description.trim()&&l.unitPrice>0&&!known.has(`${l.description.trim().toLowerCase()}|${l.unit}`)){known.add(`${l.description.trim().toLowerCase()}|${l.unit}`);
     try{await toolsService.create('price_item',l.description.trim(),{category:'Services',unit:l.unit,price:l.unitPrice,vatRate:l.vatRate,costPrice:null},{amount:l.unitPrice});}catch{}}}
    toolsService.list('price_item').then(r=>setPriceItems(r.map(recordToPriceItem))).catch(()=>{});}
   setEdit(null);setMsg(`Saved ${res.data.doc_number}`);await load();};
  const setStatus=async(d:Doc,status:string)=>{const {error}=await supabase.from('business_documents').update({status}).eq('id',d.id);
   if(error)setMsg(error.message);else{setMsg(`${d.doc_number} marked ${status}`);await load();}};
  const share=async(d:Doc)=>{let doc=d;
-  if(d.status==='draft'){await setStatus(d,'sent');doc={...d,status:'sent'};}
+  if(d.status==='draft'){const {error}=await supabase.from('business_documents').update({status:'sent'}).eq('id',d.id);if(error){setMsg(error.message);return;}doc={...d,status:'sent'};await load();}
   const url=`${window.location.origin}${window.location.pathname}?doc=${doc.share_token}`;
   try{if(navigator.share)await navigator.share({title:`${DOC_LABEL[doc.doc_type as DocType]} ${doc.doc_number}`,url});
    else{await navigator.clipboard.writeText(url);setMsg('Share link copied — anyone with the link can view/print, no login needed.');}}
   catch{/* user cancelled */}};
- const convert=async(d:Doc,asInvoice=false)=>{const {id,doc_number,share_token,view_count,last_viewed_at,created_at,updated_at,...rest}=d;
-  const {data,error}=await supabase.from('business_documents').insert({...rest,doc_type:asInvoice?'invoice':d.doc_type,status:'draft',
+ const convert=async(d:Doc,asInvoice=false)=>{const {id,doc_number,share_token,view_count,last_viewed_at,created_at,updated_at,accepted_by,accepted_at,acceptance_hash,...rest}=d;
+  const {data,error}=await supabase.from('business_documents').insert({...rest,owner_id:currentUser.id,doc_type:asInvoice?'invoice':d.doc_type,status:'draft',
    issue_date:new Date().toISOString().slice(0,10),due_date:new Date(Date.now()+14*864e5).toISOString().slice(0,10),
    reference:`From ${d.doc_number}`}).select().single();
   if(error)setMsg(error.message);else{setMsg(`Created draft ${data.doc_number} from ${d.doc_number}`);await load();}};
@@ -149,8 +149,8 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
      <button className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>void share(d)}>Share link</button>
      {d.client_email&&<a className={`${btn} bg-slate-700 text-white inline-flex items-center`} href={`mailto:${d.client_email}?subject=${encodeURIComponent(`${DOC_LABEL[d.doc_type as DocType]} ${d.doc_number}`)}&body=${encodeURIComponent(`Hi,\n\nPlease find your ${DOC_LABEL[d.doc_type as DocType].toLowerCase()} here: ${window.location.origin}${window.location.pathname}?doc=${d.share_token}\n\nThanks,\n${d.business_name||''}`)}`}>Email</a>}
      {d.doc_type!=='invoice'&&<button className={`${btn} bg-slate-700 text-white`} onClick={()=>void convert(d,true)}>Convert to invoice</button>}
-     {d.doc_type==='quotation'&&d.status!=='accepted'&&<button className={`${btn} bg-emerald-600 text-white`} onClick={()=>void setStatus(d,'accepted')}>Accepted</button>}
-     {d.doc_type==='invoice'&&d.status!=='paid'&&<button className={`${btn} bg-emerald-600 text-white`} onClick={()=>void setStatus(d,'paid')}>Mark paid</button>}
+     {d.doc_type==='quotation'&&['sent','draft'].includes(d.status)&&<button className={`${btn} bg-emerald-600 text-white`} onClick={()=>void setStatus(d,'accepted')}>Accepted</button>}
+     {d.doc_type==='invoice'&&['sent','draft','overdue'].includes(d.status)&&<button className={`${btn} bg-emerald-600 text-white`} onClick={()=>void setStatus(d,'paid')}>Mark paid</button>}
      <button className={`${btn} bg-red-900 text-white`} onClick={()=>void remove(d)}>Delete</button>
     </div></div>;})}
   {view&&<div className="fixed inset-0 z-[200] overflow-y-auto bg-slate-950/90 p-3">

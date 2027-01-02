@@ -99,7 +99,7 @@ export const toolsService = {
   /** Create a draft quotation/invoice/PO from a tool workflow. */
   async createDocument(docType: 'quotation'|'invoice'|'purchase_order',
     lines: { description: string; qty: number; unit: string; unitPrice: number; vatRate: number }[],
-    opts: { clientName?: string; reference?: string; user?: any } = {}): Promise<string> {
+    opts: { clientName?: string; clientEmail?: string; reference?: string; user?: any } = {}): Promise<string> {
     const owner_id = await uid();
     const { data, error } = await supabase.from('business_documents').insert({
       owner_id, doc_type: docType, status: 'draft',
@@ -107,7 +107,7 @@ export const toolsService = {
       due_date: new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10),
       business_name: opts.user?.companyName || opts.user?.name || '',
       business_email: opts.user?.email || '', business_phone: opts.user?.phone || '',
-      client_name: opts.clientName || '', reference: opts.reference || 'From Business Tools',
+      client_name: opts.clientName || '', client_email: opts.clientEmail || '', reference: opts.reference || 'From Business Tools',
       line_items: lines, reverse_charge: false, rct_rate: 0,
       terms: docType === 'quotation' ? 'Quotation valid for 30 days.' : 'Payment due within 14 days of invoice date.',
     }).select('doc_number').single();
@@ -132,7 +132,7 @@ export const toolsService = {
     const email = u.user?.email || '';
     if (!email) return [];
     const { data, error } = await supabase.from('business_documents').select('*')
-      .ilike('client_email', email).neq('status', 'draft')
+      .ilike('client_email', email.replace(/[%_\\]/g, '\\$&')).neq('status', 'draft')
       .order('created_at', { ascending: false }).limit(100);
     if (error) return [];
     return (data || []).filter((d: any) => d.owner_id !== u.user?.id);
