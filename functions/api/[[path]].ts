@@ -1225,7 +1225,8 @@ export async function onRequest(context: { request: Request; env: Env; params: a
         params['invoice_creation[invoice_data][description]'] = label;
         params['invoice_creation[invoice_data][metadata][userId]'] = user.id;
         params['invoice_creation[invoice_data][metadata][productId]'] = productId;
-        params['payment_intent_data[receipt_email]'] = receiptEmail;
+        // No receipt_email: Managed Payments always receipts the customer
+        // email (synced from billing details above) and rejects the param.
         params['payment_intent_data[description]'] = label;
       }
       if (priceOverride && billingInterval === 'month') params['line_items[0][price]'] = priceOverride;
