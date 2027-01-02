@@ -4,6 +4,8 @@ import {computeTotals,normalizeLines,normalizeDiscount,DOC_LABEL,effectiveStatus
 import {lineFromPriceItem,searchPriceItems,type PriceItem} from '../utils/priceBook';
 import {toolsService} from '../services/toolsService';
 import {recordToPriceItem} from './PriceBook';
+import {AcceptanceStep} from './AcceptanceStep';
+import {standardTerms,TERMS_DISCLAIMER} from '../utils/termsTemplates';
 
 type Doc=any;
 const eur=(n:number)=>'€'+(Number(n)||0).toFixed(2);
@@ -48,6 +50,7 @@ export function DocumentPrintView({doc,publicMode}:{doc:Doc;publicMode?:boolean}
   {doc.rct_note&&<p className="text-xs mt-2 whitespace-pre-line">{doc.rct_note}</p>}
   {doc.notes&&<div className="mt-4 text-sm"><b>Notes</b><p className="whitespace-pre-line">{doc.notes}</p></div>}
   {doc.terms&&<div className="mt-3 text-xs"><b>Terms</b><p className="whitespace-pre-line">{doc.terms}</p></div>}
+  {doc.accepted_by&&<p className="text-xs font-bold mt-3">Accepted by {doc.accepted_by}{doc.accepted_at?` on ${new Date(doc.accepted_at).toLocaleString('en-IE')}`:''}.</p>}
   <p className="text-[10px] opacity-50 mt-6">Created with Crafted{publicMode?' · This link was shared by the business above':''}</p>
  </div>;
 }
@@ -56,17 +59,19 @@ export const PublicDocumentPage:React.FC<{token:string}>=({token})=>{
  const [doc,setDoc]=useState<Doc|null>(null);const [err,setErr]=useState('');const [note,setNote]=useState('');
  useEffect(()=>{(async()=>{const {data,error}=await supabase.rpc('get_public_document',{p_token:token});
   if(error||!data)setErr('This document link is not available. Ask the business to re-send it.');else setDoc(data);})();},[token]);
- const accept=async()=>{const {data,error}=await supabase.rpc('accept_public_document',{p_token:token});
+ const accept=async(name:string)=>{const terms=doc.terms||standardTerms('quotation');
+  const {data,error}=await supabase.rpc('accept_public_document',{p_token:token,p_name:name,p_agreed:true,p_user_agent:navigator.userAgent,p_terms:terms});
   if(error||!data?.ok){setNote(data?.error||'Could not accept — ask the business to re-send.');return;}
-  setDoc({...doc,status:'accepted'});setNote('Quotation accepted — the business has been notified.');};
+  setDoc({...doc,status:'accepted',accepted_by:name,accepted_at:new Date().toISOString()});setNote(`Quotation accepted by ${name} — the business has been notified.`);};
  return <div className="min-h-screen bg-slate-100 p-3 sm:p-6"><div className="max-w-3xl mx-auto space-y-3">
   <div className="no-print flex flex-wrap gap-2 items-center"><button className={`${btn} bg-amber-500 text-slate-950`} onClick={()=>window.print()}>Print / Save PDF</button>
-  {doc?.doc_type==='quotation'&&doc?.status==='sent'&&<button className={`${btn} bg-emerald-600 text-white`} onClick={()=>void accept()}>✓ Accept quotation</button>}
+
   <span className="text-xs font-bold text-slate-500">Read-only — shared by {doc?.business_name||'the business'}; amounts cannot be changed from this link.</span></div>
   {note&&<p className="no-print bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-xl p-3 text-sm font-bold">{note}</p>}
   {err&&<p className="bg-white rounded-xl p-4 font-bold">{err}</p>}
   {!doc&&!err&&<p className="p-4">Loading document…</p>}
   {doc&&<DocumentPrintView doc={doc} publicMode/>}
+  {doc?.doc_type==='quotation'&&doc?.status==='sent'&&<AcceptanceStep terms={doc.terms||standardTerms('quotation')} confirmLabel="Confirm — accept quotation" onConfirm={n=>void accept(n)}/>}
  </div></div>;
 };
 
@@ -84,7 +89,7 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
   business_name:currentUser.companyName||currentUser.name||'',business_email:currentUser.supplierContactEmail||currentUser.email||'',
   business_phone:currentUser.supplierContactPhone||currentUser.phone||'',business_address:[currentUser.location?.town,currentUser.location?.county].filter(Boolean).join(', '),
   client_name:'',client_email:'',client_address:'',line_items:[emptyLine()],reverse_charge:false,rct_rate:0,discount_type:'none',discount_value:0,
-  terms:type==='quotation'?'Quotation valid for 30 days.':'Payment due within 14 days of invoice date.'});
+  terms:standardTerms(type)});
  const save=async()=>{setBusy(true);setMsg('');
   const disc=normalizeDiscount(edit.discount_type,edit.discount_value);
   const payload={...edit,line_items:normalizeLines(edit.line_items),discount_type:disc.discountType,discount_value:disc.discountValue,owner_id:currentUser.id};delete payload.view_count;delete payload.last_viewed_at;delete payload.created_at;delete payload.updated_at;
@@ -225,7 +230,9 @@ export const BusinessDocuments:React.FC<{currentUser:any;isDark:boolean}>=({curr
     <details className="text-sm"><summary className="cursor-pointer font-bold min-h-[44px] flex items-center">What is RCT?</summary>
      <p className="text-xs opacity-80 mt-1">RCT is Relevant Contracts Tax. It only applies when you are subcontracting to a principal contractor (for example on a construction site) — they must deduct 0%, 20% or 35% from what they pay you and send it to Revenue, and you claim it back as a credit against your tax. It is not a discount. For normal work for householders or your own customers, leave it at 0%.</p></details>
     <div><label className={lbl}>Notes</label><textarea className={inp} value={edit.notes||''} onChange={e=>setEdit({...edit,notes:e.target.value})}/></div>
-    <div><label className={lbl}>Terms</label><textarea className={inp} value={edit.terms||''} onChange={e=>setEdit({...edit,terms:e.target.value})}/></div>
+    <div><label className={lbl}>Terms (editable)</label><textarea rows={6} className={inp} value={edit.terms||''} onChange={e=>setEdit({...edit,terms:e.target.value})}/>
+     <button type="button" className={`${btn} bg-slate-700 text-white mt-1`} onClick={()=>setEdit({...edit,terms:standardTerms(edit.doc_type)})}>Use standard {DOC_LABEL[edit.doc_type as DocType]} terms</button>
+     <p className="text-[11px] opacity-60 mt-1">{TERMS_DISCLAIMER}</p></div>
     {totals&&<div className="text-sm">Subtotal {eur(totals.subtotal)}{totals.discount>0&&<> · {discountLabel(edit)} -{eur(totals.discount)} · After discount {eur(totals.discountedSubtotal)}</>} · VAT {eur(totals.vat)} · <b>Total {eur(totals.total)}</b>
      {totals.rctDeduction>0&&<> · RCT -{eur(totals.rctDeduction)} · <b>Due {eur(totals.amountDue)}</b></>}</div>}
     <button disabled={busy} className={`${btn} bg-amber-500 text-slate-950 w-full`} onClick={()=>void save()}>{busy?'Saving…':'Save document'}</button>

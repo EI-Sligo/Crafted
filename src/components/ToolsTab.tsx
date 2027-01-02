@@ -51,8 +51,8 @@ const sectionLabel = (id: string) => SECTIONS.find(([s]) => s === id)?.[1] || id
 
 const KIND_FIELDS: Record<string, [string, string, string?][]> = {
   tool: [['brand', 'Brand'], ['model', 'Model'], ['serial', 'Serial number'], ['marks', 'Distinguishing marks']],
-  snag: [['client', 'Client'], ['job', 'Job / address']],
-  variation: [['customer', 'Customer'], ['job', 'Job / address'], ['originalQuote', 'Original quote ref'], ['description', 'What changed / extra work', 'textarea'], ['priceImpact', 'Price impact € ex VAT (+ extra, − omission)', 'number'], ['vatRate', 'VAT %', 'number']],
+  snag: [['client', 'Client'], ['job', 'Job / address'], ['terms', 'Sign-off terms (editable — blank uses standard wording)', 'textarea']],
+  variation: [['customer', 'Customer'], ['job', 'Job / address'], ['originalQuote', 'Original quote ref'], ['description', 'What changed / extra work', 'textarea'], ['priceImpact', 'Price impact € ex VAT (+ extra, − omission)', 'number'], ['vatRate', 'VAT %', 'number'], ['terms', 'Variation terms (editable — blank uses standard wording)', 'textarea']],
   customer: [['phone', 'Phone'], ['email', 'Email'], ['address', 'Address'], ['notes', 'Notes', 'textarea']],
   timesheet: [['job', 'Job / client'], ['hours', 'Hours', 'number'], ['rate', 'Rate €/hr', 'number']],
   mileage: [['from', 'From'], ['to', 'To'], ['km', 'Kilometres', 'number'], ['ratePerKm', 'Rate €/km', 'number']],
