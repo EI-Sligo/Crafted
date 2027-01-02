@@ -788,6 +788,9 @@ export const MarketplaceTab: React.FC<MarketplaceTabProps> = ({
                   onChange={handleImageUpload} multiple
                   className="sr-only absolute w-px h-px opacity-0"
                 />
+                <input type="file" id="marketplace-camera" accept="image/*" capture="environment"
+                  onChange={handleImageUpload} className="sr-only absolute w-px h-px opacity-0" />
+                <label htmlFor="marketplace-camera" className="cursor-pointer text-xs font-semibold text-amber-500 block mb-1">📷 Take photo</label>
                 <label
                   htmlFor="marketplace-photo"
                   className="cursor-pointer text-xs text-slate-500 hover:text-slate-700 dark:hover:text-white flex flex-col items-center justify-center space-y-1"
