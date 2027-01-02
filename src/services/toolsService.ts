@@ -112,6 +112,21 @@ export const toolsService = {
     });
     if (error) throw new Error(error.message);
   },
+  async receivedDocuments(): Promise<any[]> {
+    const { data: u } = await supabase.auth.getUser();
+    const email = u.user?.email || '';
+    if (!email) return [];
+    const { data, error } = await supabase.from('business_documents').select('*')
+      .ilike('client_email', email).neq('status', 'draft')
+      .order('created_at', { ascending: false }).limit(100);
+    if (error) return [];
+    return (data || []).filter((d: any) => d.owner_id !== u.user?.id);
+  },
+  async recipientDocAction(id: string, action: 'accept'|'paid_claim'): Promise<boolean> {
+    const { data, error } = await supabase.rpc('recipient_doc_action', { p_id: id, p_action: action });
+    if (error) throw new Error(error.message);
+    return Boolean(data);
+  },
   shareUrl(rec: ToolRecord): string {
     return `${window.location.origin}/?tool=${rec.share_token}`;
   },
