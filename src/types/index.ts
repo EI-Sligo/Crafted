@@ -576,7 +576,7 @@ export const JOB_POSTING_TIERS: PricingTier[] = [
     name: 'Basic Job Listing',
     priceEuros: 4.99,
     durationText: '14 days',
-    features: ['Listed on the jobs board', 'Candidates message you in the app'],
+    features: ['Your job is listed on the jobs board.', 'Candidates can message you in the app.'],
   },
   {
     id: 'job_tier_2',
@@ -584,14 +584,14 @@ export const JOB_POSTING_TIERS: PricingTier[] = [
     priceEuros: 9.99,
     durationText: '30 days',
     isPopular: true,
-    features: ['Featured badge on your job listing', 'Listed ahead of basic jobs', 'Candidates message you in the app'],
+    features: ['A featured badge is shown on your job listing.', 'Listed ahead of basic job listings.', 'Candidates can message you in the app.'],
   },
   {
     id: 'job_tier_3',
     name: 'Contractor Pro Blast',
     priceEuros: 19.99,
     durationText: '60 days',
-    features: ['Top placement on the jobs board', 'Featured badge on your job listing', 'Candidates message you in the app'],
+    features: ['Top placement on the jobs board.', 'A featured badge is shown on your job listing.', 'Candidates can message you in the app.'],
   },
 ];
 
@@ -626,7 +626,7 @@ export const CLASSIFIEDS_TIERS: PricingTier[] = [
     name: 'Standard Classified',
     priceEuros: 0.99,
     durationText: '30 days',
-    features: ['Listed in Classifieds', 'Buyers message you in the app', 'Photo gallery'],
+    features: ['Your listing appears in Classifieds.', 'Buyers can message you in the app.', 'Includes a photo gallery.'],
   },
   {
     id: 'class_tier_2',
@@ -634,14 +634,14 @@ export const CLASSIFIEDS_TIERS: PricingTier[] = [
     priceEuros: 2.99,
     durationText: '7 days pinned',
     isPopular: true,
-    features: ['Pinned above standard listings', 'Featured badge', 'Buyers message you in the app'],
+    features: ['Pinned above standard listings.', 'A featured badge is shown on your listing.', 'Buyers can message you in the app.'],
   },
   {
     id: 'class_tier_3',
     name: 'Premium Showcase Classified',
     priceEuros: 4.99,
     durationText: '14 days pinned',
-    features: ['Top-of-category placement', 'Featured badge', 'Buyers message you in the app'],
+    features: ['Top-of-category placement for bigger items.', 'A featured badge is shown on your listing.', 'Buyers can message you in the app.'],
   },
 ];
 
@@ -651,7 +651,7 @@ export const AD_TIERS: PricingTier[] = [
     name: 'Standard Feed Ad',
     priceEuros: 19.99,
     durationText: '7 days',
-    features: ['Sponsored ad shown in the trade feed', 'Headline, text, image and link', 'Clearly labelled as sponsored'],
+    features: ['Your sponsored ad is shown in the trade feed.', 'Includes a headline, text, image and link.', 'Clearly labelled as sponsored.'],
     isPopular: true,
   },
   {
@@ -659,7 +659,7 @@ export const AD_TIERS: PricingTier[] = [
     name: 'Featured Feed Ad',
     priceEuros: 49.99,
     durationText: '30 days',
-    features: ['Sponsored ad shown in the trade feed', 'Priority placement over standard ads', 'Headline, text, image and link', 'Clearly labelled as sponsored'],
+    features: ['Your sponsored ad is shown in the trade feed.', 'Priority placement above standard ads.', 'Includes a headline, text, image and link.', 'Clearly labelled as sponsored.'],
   },
 ];
 

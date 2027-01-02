@@ -87,6 +87,31 @@ const OFFER_PRODUCT_OPTIONS = [
 ];
 const planLabel = (value: string | null | undefined): string =>
   ALL_GRANT_PLANS.find((p) => p.value === value)?.label || (value ? value.replace(/_/g, ' ') : 'none');
+
+// Professional names for tracked benefit types — internal codes
+// (job_basic, class_boost, badge…) are never shown in admin or the app.
+const BENEFIT_TYPE_LABELS: Record<string, string> = {
+  job_basic: 'Free Basic job postings',
+  job_priority: 'Free Priority job listings',
+  ad_standard: 'Free Standard feed ads',
+  ad_featured: 'Free Featured feed ads',
+  class_boost: 'Free classified boosts',
+  course_unlimited: 'Unlimited course listings',
+  course_monthly: 'Course listings per month',
+  stolen_regional: 'Free regional stolen-gear alerts',
+  search_priority: 'Featured placement in people search (days)',
+  extra_photos: 'Extra photos per classified listing',
+  profile_views: 'Profile view count',
+  verified_badge: 'Verified badge after admin verification',
+  badge: 'Profile badge',
+  none: 'No tracked benefit',
+};
+const benefitTypeLabel = (type: string | null | undefined): string =>
+  BENEFIT_TYPE_LABELS[type || ''] || 'Included benefit';
+const benefitRuleText = (type: string, quantity: number, period: string): string =>
+  ['course_unlimited', 'profile_views', 'verified_badge', 'badge', 'none'].includes(type)
+    ? benefitTypeLabel(type)
+    : `${quantity} × ${benefitTypeLabel(type).toLowerCase()} per ${period === 'year' ? 'year' : period === 'once' ? 'once' : 'month'}`;
 const humanize = (value: string | null | undefined): string =>
   value ? value.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : '';
 
@@ -1068,8 +1093,8 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                             <option value="ad_standard">Free Standard feed ads</option>
                             <option value="class_boost">Free classified boosts</option>
                             <option value="course_unlimited">Unlimited course listings</option><option value="course_monthly">Course listings per month</option>
-                            <option value="stolen_regional">Free regional stolen alerts</option><option value="job_priority">Free Priority jobs</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Search priority (days)</option><option value="extra_photos">Extra photos (limit)</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge</option><option value="badge">Badge only</option>
-                            <option value="none">None</option>
+                            <option value="stolen_regional">Free regional stolen-gear alerts</option><option value="job_priority">Free Priority job listings</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Featured placement in people search (days)</option><option value="extra_photos">Extra photos per classified listing</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge after admin verification</option><option value="badge">Profile badge</option>
+                            <option value="none">No tracked benefit</option>
                           </select>
                           {!['course_unlimited','profile_views','verified_badge','badge','none'].includes(tb.benefit_type) && <input type="number" min={0} max={1000} value={tb.quantity} aria-label="Quantity per period" className={`${input} w-24`}
                             onChange={(e)=>setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,tracked_benefits:(r.tracked_benefits||[]).map((x,j)=>j===i?{...x,quantity:Number(e.target.value)||0}:x)}:r))} />}
@@ -1213,7 +1238,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                             <button type="button" disabled={userBusy} onClick={async () => { setBusy(`user:${user.id}:founding`); try { await adminService.setFounding(user.id, !user.is_founding); setNotice(user.is_founding ? 'Founding removed.' : 'Marked founding — place reserved.'); await loadUsers(userQuery); } catch (e) { setUsersError(errMessage(e)); } finally { setBusy(null); } }} className={btn}>{user.is_founding ? 'Remove founding' : 'Mark founding (reserve place)'}</button>
                             <div className="w-full mt-2">
                               <p className={`text-[11px] font-bold uppercase mb-1 ${muted}`}>Included credits left vs plan rules</p>
-                              <p className={`text-[11px] mb-1 ${muted}`}>{(() => { const ids = [user.business_tier==='employer_pro'?'bus_tier_2':user.business_tier==='manufacturer_showcase'?'bus_tier_3':null, user.premium_tier, user.provider_plan].filter(Boolean); const rules = planBenefits.filter(b=>ids.includes(b.product_id||'')); return rules.length ? 'Plan grants: ' + rules.map(r=>`${r.benefit_type==='course_unlimited'?'unlimited courses':r.benefit_type==='badge'?'badge':`${r.quantity} × ${r.benefit_type.replace(/_/g,' ')}`}/${r.period}`).join(', ') : 'No tracked benefit rules for current plans.'; })()}</p>
+                              <p className={`text-[11px] mb-1 ${muted}`}>{(() => { const ids = [user.business_tier==='employer_pro'?'bus_tier_2':user.business_tier==='manufacturer_showcase'?'bus_tier_3':null, user.premium_tier, user.provider_plan].filter(Boolean); const rules = planBenefits.filter(b=>ids.includes(b.product_id||'')); return rules.length ? 'Plan grants: ' + rules.map(r=>benefitRuleText(r.benefit_type, r.quantity, r.period)).join(', ') : 'No tracked benefit rules for current plans.'; })()}</p>
                               {([['job_basic','Basic job postings'],['job_priority','Priority jobs'],['ad_standard','Standard feed ads'],['ad_featured','Featured ads'],['class_boost','Classified boosts'],['stolen_regional','Regional stolen alerts']] as const).map(([type,label]) => (
                                 <div key={type} className="flex items-center gap-2 py-1">
                                   <span className="text-xs font-bold flex-1">{label}: {(user.credits as any)?.[type] ?? 0}</span>
@@ -1705,7 +1730,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                   <div key={pkg.slug} className={`mt-4 rounded-xl border p-3 ${isDark ? 'border-slate-700' : 'border-slate-200'}`}>
                     <div className="flex items-center gap-2 flex-wrap"><strong className="text-sm">{pkg.name}</strong>
                       <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${pkg.active ? 'bg-emerald-500/15 text-emerald-500' : 'bg-slate-500/15 text-slate-400'}`}>{pkg.active ? 'ON' : 'OFF'}</span>
-                      <span className={`text-xs ${muted}`}>{['course_unlimited','profile_views','verified_badge','badge','none'].includes(pkg.credit_type) ? String(pkg.credit_type).replace(/_/g,' ') : `${pkg.quantity} × ${String(pkg.credit_type).replace(/_/g,' ')} / ${pkg.period}`}{pkg.duration_months ? ` for ${pkg.duration_months} months` : ''}</span></div>
+                      <span className={`text-xs ${muted}`}>{benefitRuleText(String(pkg.credit_type), Number(pkg.quantity) || 0, String(pkg.period))}{pkg.duration_months ? ` for ${pkg.duration_months} months` : ''}</span></div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                       <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Package name</span><AutoGrowTextarea defaultValue={pkg.name} id={`pkg-${pkg.slug}-name`} className={input} /></label>
                       <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Internal description (not shown on plan cards)</span><AutoGrowTextarea defaultValue={pkg.description || ''} id={`pkg-${pkg.slug}-desc`} className={input} /></label>
@@ -1713,7 +1738,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                         <select defaultValue={pkg.credit_type} id={`pkg-${pkg.slug}-type`} className={`${inputBase} w-full min-h-[48px]`} onChange={(e)=>{const q=document.getElementById(`pkg-${pkg.slug}-qty-wrap`); if(q) q.style.display=['course_unlimited','profile_views','verified_badge','badge','none'].includes(e.target.value)?'none':'block';}}>
                           <option value="job_basic">Free Basic job postings</option><option value="ad_standard">Free Standard feed ads</option>
                           <option value="class_boost">Free classified boosts</option><option value="course_unlimited">Unlimited course listings</option><option value="course_monthly">Course listings per month</option>
-                          <option value="stolen_regional">Free regional stolen alerts</option><option value="job_priority">Free Priority jobs</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Search priority (days)</option><option value="extra_photos">Extra photos (limit)</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge</option><option value="badge">Badge only</option><option value="none">None</option></select></label>
+                          <option value="stolen_regional">Free regional stolen-gear alerts</option><option value="job_priority">Free Priority job listings</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Featured placement in people search (days)</option><option value="extra_photos">Extra photos per classified listing</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge after admin verification</option><option value="badge">Profile badge</option><option value="none">No tracked benefit</option></select></label>
                       <label className="block" id={`pkg-${pkg.slug}-qty-wrap`} style={{display:['course_unlimited','profile_views','verified_badge','badge','none'].includes(pkg.credit_type)?'none':'block'}}><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Quantity</span><input type="number" defaultValue={pkg.quantity} id={`pkg-${pkg.slug}-qty`} className={input} /></label>
                       <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>How often</span>
                         <select defaultValue={pkg.period} id={`pkg-${pkg.slug}-period`} className={`${inputBase} w-full min-h-[48px]`}><option value="month">Per month</option><option value="once">Once</option></select></label>
@@ -1742,7 +1767,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       <select value={newPkg.credit_type} onChange={e=>setNewPkg({...newPkg,credit_type:e.target.value})} className={`${inputBase} w-full min-h-[48px]`}>
                         <option value="job_basic">Free Basic job postings</option><option value="ad_standard">Free Standard feed ads</option>
                         <option value="class_boost">Free classified boosts</option><option value="course_unlimited">Unlimited course listings</option><option value="course_monthly">Course listings per month</option>
-                        <option value="stolen_regional">Free regional stolen alerts</option><option value="job_priority">Free Priority jobs</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Search priority (days)</option><option value="extra_photos">Extra photos (limit)</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge</option><option value="badge">Badge only</option><option value="none">None</option></select></label>
+                        <option value="stolen_regional">Free regional stolen-gear alerts</option><option value="job_priority">Free Priority job listings</option><option value="ad_featured">Free Featured ads</option><option value="search_priority">Featured placement in people search (days)</option><option value="extra_photos">Extra photos per classified listing</option><option value="profile_views">Profile view count</option><option value="verified_badge">Verified badge after admin verification</option><option value="badge">Profile badge</option><option value="none">No tracked benefit</option></select></label>
                     {!['course_unlimited','profile_views','verified_badge','badge','none'].includes(newPkg.credit_type) && <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Quantity</span><input type="number" value={newPkg.quantity} onChange={e=>setNewPkg({...newPkg,quantity:e.target.value})} className={input} /></label>}
                     <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>How often</span>
                       <select value={newPkg.period} onChange={e=>setNewPkg({...newPkg,period:e.target.value})} className={`${inputBase} w-full min-h-[48px]`}><option value="month">Per month</option><option value="once">Once</option></select></label>

@@ -1087,7 +1087,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             <div className={`text-xl font-black mt-1 break-words ${isDark ? 'text-white' : 'text-slate-900'}`}>{currentPlanSummary}</div>
             <p className={`text-[11px] mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Prices include VAT where applicable. Monthly or annual (2 months free) — renews until cancelled.</p>
             <div className="flex gap-2 flex-wrap mt-3">
-              <button type="button" onClick={openBillingPortal} className="bg-slate-700 hover:bg-slate-600 text-white font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer">Manage subscription / billing portal</button>
+              <button type="button" onClick={() => openPage('billing')} className="bg-slate-700 hover:bg-slate-600 text-white font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer">Manage subscription</button>
               <button type="button" onClick={() => openPage('billing')} className={`font-bold px-4 py-2 rounded-xl text-xs min-h-[44px] cursor-pointer border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>Invoices &amp; receipts</button>
             </div>
             {profileViews && <p className="text-xs font-bold mt-3">Your profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
@@ -1134,18 +1134,13 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           <div className={`rounded-2xl p-4 sm:p-5 border shadow-sm ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200'}`}>
             <div className="text-xs font-bold text-amber-500 flex items-center gap-1.5"><CreditCard className="w-4 h-4" /> Subscription billing</div>
             <div className={`text-lg font-black mt-1 break-words ${isDark ? 'text-white' : 'text-slate-900'}`}>{currentPlanSummary}</div>
-            <p className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Update your card, download invoices or cancel in the secure billing portal. Prices include VAT where applicable.</p>
+            <p className={`text-xs mt-1 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Your invoices and receipts are below. To update your card or cancel, use the secure Stripe billing portal — cancelling stops future renewals and your plan stays active until the end of the period you have paid for. Prices include VAT where applicable.</p>
             <div className="flex gap-2 flex-wrap mt-3">
-              <button type="button" onClick={openBillingPortal} className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer shadow-sm">Manage subscription / billing portal</button>
+              <button type="button" onClick={openBillingPortal} className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer shadow-sm"><ExternalLink className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />Open Stripe billing portal (external)</button>
               <button type="button" onClick={() => openPage('subscriptions')} className={`font-bold px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer border ${isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-800'}`}>View plans</button>
             </div>
           </div>
           <BillingHistory isDark={isDark} />
-          <div className={`rounded-2xl p-4 border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
-            <div className={`text-sm font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>Quotations, invoices &amp; POs you send customers</div>
-            <p className={`text-xs mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Those live in Business Tools, with your Price Book, receipts and accountant packs.</p>
-            <button type="button" onClick={() => openPage('tools')} className="mt-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2.5 rounded-xl text-xs min-h-[44px] cursor-pointer shadow-sm">Open Business Tools</button>
-          </div>
         </div>
       )}
 
