@@ -275,6 +275,16 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
   const [audit, setAudit] = useState<AdminAuditEntry[] | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const [userFilter, setUserFilter] = useState('all');
+  const [userSort, setUserSort] = useState('newest');
+  const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
+  const [contentQuery, setContentQuery] = useState('');
+  const [contentStatus, setContentStatus] = useState('all');
+  const [selectedContent, setSelectedContent] = useState<string[]>([]);
+  const [auditQuery, setAuditQuery] = useState('');
+  const [health, setHealth] = useState<any>(null);
+  const [verifyFilter, setVerifyFilter] = useState('pending');
+  const [showPricePreview, setShowPricePreview] = useState(false);
 
   const card = `rounded-2xl border p-4 sm:p-5 ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`;
   const inputBase = `min-h-[44px] px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:border-amber-500 ${
@@ -396,6 +406,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
       setSettings(s);
       setBannerDraft(s.maintenance_banner || '');
       try { setOffers(await adminService.getOffers()); } catch { /* offers optional */ }
+      try { setHealth(await adminService.getHealth()); } catch { setHealth(null); }
     } catch (err) {
       setSettingsError(errMessage(err));
     } finally {
@@ -684,6 +695,31 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
     </div>
   );
 
+  const downloadCsv = (name: string, rows: Record<string, unknown>[]) => {
+    if (!rows.length) { setNotice('Nothing to export.'); return; }
+    const cols = Object.keys(rows[0]);
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const blob = new Blob([[cols.join(','), ...rows.map(r => cols.map(c => esc(r[c])).join(','))].join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); URL.revokeObjectURL(a.href);
+  };
+  const visibleUsers = (users || []).filter(u => {
+    const f = userFilter;
+    if (f === 'all') return true;
+    if (f === 'paying') return [u.premium_tier, u.business_tier, u.provider_plan].some(x => x && !['none','standard'].includes(x));
+    if (f === 'free') return ![u.premium_tier, u.business_tier, u.provider_plan].some(x => x && !['none','standard'].includes(x));
+    if (f === 'supplier') return !!u.supplier_type;
+    if (f === 'provider') return !!u.provider_plan && u.provider_plan !== 'none';
+    if (f === 'suspended') return u.is_suspended;
+    if (f === 'founding') return !!u.is_founding;
+    return [u.premium_tier, u.business_tier, u.provider_plan, u.trade, u.county].includes(f);
+  }).sort((a,b) => userSort==='name' ? String(a.name).localeCompare(String(b.name)) : userSort==='oldest' ? String(a.created_at).localeCompare(String(b.created_at)) : String(b.created_at).localeCompare(String(a.created_at)));
+  const visibleContent = (contentItems || []).filter(i => {
+    const q = contentQuery.trim().toLowerCase();
+    const matchQ = !q || JSON.stringify(i).toLowerCase().includes(q);
+    const st = String(i.status || '');
+    const matchS = contentStatus==='all' || (contentStatus==='draft' ? st==='draft' : contentStatus==='boosted' ? (i.is_boosted===true||i.is_featured===true) : st===contentStatus || (contentStatus==='active' && ['active','ACTIVE_ALERT'].includes(st)));
+    return matchQ && matchS;
+  });
   const counts = overview?.counts;
   const statCards: { label: string; value: number | undefined }[] = [
     { label: 'Users', value: counts?.users },
@@ -696,6 +732,9 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
     { label: 'Messages', value: counts?.messages },
     { label: 'Stolen alerts', value: counts?.stolenAlerts },
     { label: 'Conversations', value: counts?.conversations },
+    { label: 'Paying users', value: counts?.payingUsers },
+    { label: 'Pending verifications', value: counts?.pendingVerifications },
+    { label: 'Suspended', value: counts?.suspended },
   ];
 
   const contentTitle = (item: AdminContentItem): string => {
@@ -726,7 +765,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
       {header}
 
       {notice && (
-        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400 flex items-center justify-between gap-3">
+        <div role="status" className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-4 z-[90] shadow-2xl rounded-2xl border border-emerald-500/40 bg-emerald-500/10 backdrop-blur px-4 py-3 text-sm font-semibold text-emerald-600 dark:text-emerald-400 flex items-center justify-between gap-3">
           <span>{notice}</span>
           <button type="button" onClick={() => setNotice(null)} className="min-h-[44px] px-2 font-black cursor-pointer" aria-label="Dismiss">
             ×
@@ -734,7 +773,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
         </div>
       )}
 
-      <nav aria-label="Admin sections" className={`grid grid-cols-4 sm:grid-cols-7 gap-1.5 p-1.5 rounded-2xl border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
+      <nav aria-label="Admin sections" className={`sticky top-2 z-40 grid grid-cols-4 sm:grid-cols-7 gap-1.5 p-1.5 rounded-2xl border ${isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-sm'}`}>
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -777,11 +816,39 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                 ))}
               </div>
 
+              {overview.kpis && (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  {[
+                    { label: 'MRR estimate', value: formatMoneyCents(overview.kpis.mrrCents), sub: 'Active plans × current price' },
+                    { label: 'ARR estimate', value: formatMoneyCents(overview.kpis.arrCents), sub: 'MRR × 12' },
+                    { label: 'Revenue (30d, approx.)', value: formatMoneyCents(overview.kpis.revenue30Cents), sub: `Stripe ${overview.kpis.stripeMode} mode` },
+                    { label: 'Founding claimed', value: `${overview.kpis.founding.claimed} / ${overview.kpis.founding.places}`, sub: `${overview.kpis.founding.left} places left` },
+                  ].map(k => (
+                    <div key={k.label} className={card}><div className={`text-[11px] font-bold uppercase tracking-wider ${muted}`}>{k.label}</div>
+                    <div className="text-2xl font-black mt-1 text-amber-500">{k.value}</div><div className={`text-[11px] ${muted}`}>{k.sub}</div></div>
+                  ))}
+                </div>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <Breakdown title="Active plans by type" items={(overview.kpis?.activePlans || []).map(x => ({ label: planLabel(x.label), count: x.count }))} />
+                <div className={card}>
+                  <h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-3">Recent activity</h3>
+                  {(overview.recentActivity || []).length === 0 ? <p className={`text-xs ${muted}`}>No activity yet.</p> : (
+                    <ul className="space-y-2">{(overview.recentActivity || []).map((a, i) => (
+                      <li key={i} className="text-xs flex justify-between gap-3"><span className="min-w-0"><strong>{a.kind === 'payment' ? '💶' : '👋'} {a.label}</strong>{a.detail ? <span className={muted}> · {a.detail}</span> : null}</span>
+                      <span className={`shrink-0 ${muted}`}>{a.at ? new Date(a.at).toLocaleDateString('en-IE') : ''}</span></li>))}</ul>)}
+                </div>
+              </div>
               <div className={card}>
-                <h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-3">Signups by day</h3>
+                <h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-3">Signups by day (30 days)</h3>
                 <SignupsChart data={overview.signupsByDay || []} />
               </div>
 
+              <div className={card}>
+                <h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-3">Revenue by day (approx., entitlements × current price)</h3>
+                <SignupsChart data={(overview.revenueByDay || []).map(d => ({ date: d.date, count: Math.round(d.amountCents / 100) }))} />
+                <p className={`text-[11px] ${muted}`}>Bars show € per day. Includes test-mode payments while Stripe is in test mode.</p>
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <Breakdown title="Users by trade" items={overview.byTrade || []} />
                 <Breakdown title="Users by status" items={overview.byStatus || []} />
@@ -830,7 +897,23 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             </button>
           </div>
           {pricesError && errorBox(pricesError, () => void loadPrices())}
-          <input value={priceQuery} onChange={(e) => setPriceQuery(e.target.value)} placeholder="Search prices…" aria-label="Search prices" className={input} />
+          <div className="flex gap-2 flex-wrap">
+            <input value={priceQuery} onChange={(e) => setPriceQuery(e.target.value)} placeholder="Search prices…" aria-label="Search prices" className={`${input} flex-1 min-w-[180px]`} />
+            <button type="button" className={btn} aria-expanded={showPricePreview} onClick={() => setShowPricePreview(!showPricePreview)}>{showPricePreview ? 'Hide user preview' : '👁 Preview as user sees it'}</button>
+          </div>
+          <p className={`text-[11px] ${muted}`}>How it works: edit name/price/tagline, Save, and users see it immediately on Tiers and checkout. Inactive = cannot be bought. Annual = monthly × (12 − months free). Tracked benefits are granted automatically on payment/renewal — see System → Benefit packages for package-style benefits. Offers/discounts live in System and never stack with promo codes.</p>
+          {showPricePreview && (
+            <div className={card}><h3 className="text-xs font-black uppercase tracking-wider text-amber-500 mb-3">User preview — subscriptions</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {(priceRows || []).filter(r => priceCategory(r.product_id) === 'Subscriptions').map(r => (
+                  <div key={r.product_id} className={`rounded-2xl border p-4 ${isDark ? 'border-slate-800 bg-slate-800/40' : 'border-slate-200 bg-slate-50'}`}>
+                    <div className="font-black">{r.label}{!r.active && <span className="text-red-500 text-[10px]"> INACTIVE</span>}</div>
+                    <div className="text-xl font-black text-amber-500 mt-1">€{(Number(r.amountEuros)||0).toFixed(2)}<span className={`text-xs ${muted}`}>/month{r.annual_enabled !== false ? ` · €${((Number(r.amountEuros)||0)*(12-(r.annual_months_free??2))).toFixed(2)}/year` : ''}</span></div>
+                    {r.tagline && <p className={`text-xs mt-1 ${muted}`}>{r.tagline}</p>}
+                    <ul className="text-xs mt-2 space-y-1">{(r.tracked_benefits||[]).filter(b=>b.benefit_type!=='none').map((b,i)=><li key={i}>🎁 {['course_unlimited','profile_views','verified_badge','badge'].includes(b.benefit_type) ? b.benefit_type.replace(/_/g,' ') : `${b.quantity} × ${b.benefit_type.replace(/_/g,' ')} / ${b.period}`}</li>)}</ul>
+                  </div>))}
+              </div></div>
+          )}
           {pricesLoading && priceRows === null ? (
             loadingBox('Loading prices…')
           ) : priceRows && priceRows.length === 0 ? (
@@ -982,6 +1065,30 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
               <Search className="w-4 h-4" /> Search
             </button>
           </form>
+          <div className="flex gap-2 flex-wrap items-center">
+            <select value={userFilter} onChange={e=>setUserFilter(e.target.value)} aria-label="Filter users" className={`${inputBase} min-h-[48px] flex-1 min-w-[150px]`}>
+              <option value="all">All users</option><option value="paying">Paying</option><option value="free">Free</option>
+              <option value="supplier">Suppliers</option><option value="provider">Providers</option><option value="founding">Founding</option><option value="suspended">Suspended</option>
+              {[...new Set((users||[]).map(u=>u.trade).filter(Boolean))].map(t=><option key={t} value={t!}>Trade: {t}</option>)}
+              {[...new Set((users||[]).map(u=>u.county).filter(Boolean))].map(t=><option key={t} value={t!}>County: {t}</option>)}
+            </select>
+            <select value={userSort} onChange={e=>setUserSort(e.target.value)} aria-label="Sort users" className={`${inputBase} min-h-[48px]`}>
+              <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="name">Name A–Z</option>
+            </select>
+            <button type="button" className={btn} onClick={() => downloadCsv('crafted-users.csv', visibleUsers.map(u => ({ name:u.name, email:u.email, trade:u.trade, town:u.town, county:u.county, status:u.trade_status, premium:u.premium_tier, business:u.business_tier, provider:u.provider_plan, supplier:u.supplier_type, founding:u.is_founding?'yes':'', suspended:u.is_suspended?'yes':'', joined:u.created_at })))}>⬇ Export CSV ({visibleUsers.length})</button>
+          </div>
+          {selectedUsers.length > 0 && (
+            <div className={`${card} flex flex-wrap gap-2 items-center`}>
+              <strong className="text-sm">{selectedUsers.length} selected</strong>
+              {([['suspend','Suspend'],['unsuspend','Unsuspend'],['grant_premium','Grant Master'],['grant_business','Grant Employer Pro'],['revoke_premium','Revoke premium'],['revoke_business','Revoke business']] as const).map(([action,label]) => (
+                <button key={action} type="button" className={action==='suspend'?dangerBtn:btn} disabled={busy!==null}
+                  onClick={() => openConfirm({ title: `${label} ${selectedUsers.length} users?`, body: 'Admins and your own account are skipped automatically.', confirmLabel: label,
+                    action: async () => { const r = await adminService.bulkUsers(selectedUsers, action, action==='grant_premium'?'master_contractor':action==='grant_business'?'employer_pro':undefined);
+                      setNotice(`${label}: ${r.done} done${r.skipped?`, ${r.skipped} skipped`:''}.`); setSelectedUsers([]); await loadUsers(userQuery); } })}>{label}</button>
+              ))}
+              <button type="button" className={btn} onClick={()=>setSelectedUsers([])}>Clear</button>
+            </div>
+          )}
           {usersError && errorBox(usersError, () => void loadUsers(userQuery))}
           {usersLoading && users === null ? (
             loadingBox('Loading users…')
@@ -989,7 +1096,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             <div className={card}><p className={`text-sm ${muted}`}>No users match that search.</p></div>
           ) : (
             <div className="space-y-3">
-              {(users || []).map((user) => {
+              {visibleUsers.map((user) => {
                 const selectedPlan = planByUser[user.id] || 'master_contractor';
                 const userBusy = busy !== null && busy.startsWith(`user:${user.id}:`);
                 return (
@@ -1012,9 +1119,15 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                         <div className="text-sm font-bold mt-1 text-amber-500">{userSummary(user)}</div>
                         <div className={`text-[11px] mt-0.5 ${muted}`}>{humanize(user.trade_status) || 'Tradesperson'} · Joined {formatDate(user.created_at)}</div>
                       </div>
-                      <button type="button" aria-expanded={openUser === user.id} onClick={() => setOpenUser(openUser === user.id ? null : user.id)} className={btn}>
-                        {openUser === user.id ? 'Close' : 'Manage'}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <label className="flex items-center gap-1 text-[11px] font-bold min-h-[44px] cursor-pointer">
+                          <input type="checkbox" className="w-5 h-5" checked={selectedUsers.includes(user.id)} aria-label={`Select ${user.name || user.id}`}
+                            onChange={e=>setSelectedUsers(prev=>e.target.checked?[...prev,user.id]:prev.filter(x=>x!==user.id))} /> Select
+                        </label>
+                        <button type="button" aria-expanded={openUser === user.id} onClick={() => setOpenUser(openUser === user.id ? null : user.id)} className={btn}>
+                          {openUser === user.id ? 'Close' : 'Manage'}
+                        </button>
+                      </div>
                     </div>
                     {openUser === user.id && (
                     <>
@@ -1134,7 +1247,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setContentType(t.id)}
+                onClick={() => { setContentType(t.id); setSelectedContent([]); }}
                 aria-pressed={contentType === t.id}
                 className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
                   contentType === t.id
@@ -1151,6 +1264,22 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
               <RefreshCw className={`w-4 h-4 ${contentLoading ? 'animate-spin' : ''}`} /> Refresh
             </button>
           </div>
+          <div className="flex gap-2 flex-wrap">
+            <input value={contentQuery} onChange={e=>setContentQuery(e.target.value)} placeholder="Search title, owner, town…" aria-label="Search content" className={`${input} flex-1 min-w-[180px]`} />
+            <select value={contentStatus} onChange={e=>setContentStatus(e.target.value)} aria-label="Filter content status" className={`${inputBase} min-h-[48px]`}>
+              <option value="all">All statuses</option><option value="active">Active / published</option><option value="draft">Draft</option><option value="boosted">Boosted / featured</option>
+            </select>
+          </div>
+          <p className={`text-[11px] ${muted}`}>{visibleContent.length} shown. Boost = pinned/featured 7 days free (manual repair if a payment failed). Draft = hidden from users.</p>
+          {selectedContent.length > 0 && (
+            <div className={`${card} flex flex-wrap gap-2 items-center`}><strong className="text-sm">{selectedContent.length} selected</strong>
+              {([['boost','Boost 7d'],['unboost','Unboost'],['activate','Publish'],['draft','Mark draft'],['remove','Delete']] as const).map(([action,label])=>(
+                <button key={action} type="button" className={action==='remove'?dangerBtn:btn} disabled={busy!==null}
+                  onClick={()=>openConfirm({title:`${label} ${selectedContent.length} items?`,body:action==='remove'?'This permanently deletes the selected items.':'Applies to all selected items.',confirmLabel:label,
+                    action:async()=>{const r=await adminService.bulkContent(contentType,selectedContent,action);setNotice(`${label}: ${r.done}/${r.total} done.`);setSelectedContent([]);await loadContent(contentType);}})}>{label}</button>))}
+              <button type="button" className={btn} onClick={()=>setSelectedContent([])}>Clear</button>
+            </div>
+          )}
           {contentError && errorBox(contentError, () => void loadContent(contentType))}
           {contentLoading && contentItems === null ? (
             loadingBox('Loading content…')
@@ -1158,7 +1287,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             <div className={card}><p className={`text-sm ${muted}`}>Nothing here.</p></div>
           ) : (
             <div className="space-y-3">
-              {(contentItems || []).map((item) => {
+              {visibleContent.map((item) => {
                 const id = String(item.id);
                 const open = openContent === id;
                 const boosted = item.is_boosted === true || item.is_featured === true;
@@ -1173,7 +1302,13 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       <div className="font-bold text-sm break-words">{contentTitle(item)}{boosted ? ' 🚀' : ''}{isDraft ? ' (draft)' : ''}</div>
                       <div className={`text-[11px] mt-1 ${muted}`}>{contentMeta(item).join(' · ')}{(item.expires_at || item.boost_expires_at) ? ` · Expires ${formatDate(String(item.expires_at || item.boost_expires_at))}` : ''}</div>
                     </div>
-                    <button type="button" aria-expanded={open} onClick={() => setOpenContent(open ? null : id)} className={btn}>{open ? 'Close' : 'Manage'}</button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <label className="flex items-center gap-1 text-[11px] font-bold min-h-[44px] cursor-pointer">
+                        <input type="checkbox" className="w-5 h-5" checked={selectedContent.includes(id)} aria-label="Select item"
+                          onChange={e=>setSelectedContent(prev=>e.target.checked?[...prev,id]:prev.filter(x=>x!==id))} /> Select
+                      </label>
+                      <button type="button" aria-expanded={open} onClick={() => setOpenContent(open ? null : id)} className={btn}>{open ? 'Close' : 'Manage'}</button>
+                    </div>
                   </div>
                   {open && (
                     <div className="mt-3 space-y-3">
@@ -1223,6 +1358,13 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
               <RefreshCw className={`w-4 h-4 ${providersLoading ? 'animate-spin' : ''}`} /> Refresh
             </button>
           </div>
+          <div className="flex gap-2 flex-wrap" role="group" aria-label="Verification filter">
+            {([['pending','⏳ Pending'],['verified','✅ Verified'],['all','All']] as const).map(([v,l]) => (
+              <button key={v} type="button" aria-pressed={verifyFilter===v} onClick={()=>setVerifyFilter(v)}
+                className={verifyFilter===v ? primaryBtn : btn}>{l} ({(providers||[]).filter(x=>v==='all'||(v==='pending'?(x.provider_status==='pending_verification'||x.supplier_status==='pending_verification'):(x.provider_status==='verified'||x.supplier_status==='verified'))).length})</button>
+            ))}
+          </div>
+          <p className={`text-[11px] ${muted}`}>Approve = verified badge + reduced provider rate unlocked. Invoice/PO paid = 12 months active without card (public bodies). Reject removes provider plan.</p>
           {providersError && errorBox(providersError, () => void loadProviders())}
           {providersLoading && providers === null ? (
             loadingBox('Loading pending providers…')
@@ -1230,7 +1372,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             <div className={card}><p className={`text-sm ${muted}`}>No providers or suppliers waiting for verification.</p></div>
           ) : (
             <div className="space-y-3">
-              {(providers || []).map((provider) => (
+              {(providers || []).filter(x=>verifyFilter==='all'||(verifyFilter==='pending'?(x.provider_status==='pending_verification'||x.supplier_status==='pending_verification'):(x.provider_status==='verified'||x.supplier_status==='verified'))).map((provider) => (
                 <div key={provider.id} className={card}>
                   <div className="font-black flex items-center gap-2 flex-wrap">{provider.name || 'Unnamed provider'}
                     {(provider.provider_status === 'verified' || provider.supplier_status === 'verified') && <span className="bg-emerald-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full">VERIFIED</span>}
@@ -1240,7 +1382,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     {[provider.trade, provider.town, provider.county].filter(Boolean).join(' · ') || 'No profile details'}
                   </div>
                   <div className={`text-[11px] mt-1 ${muted}`}>
-                    {provider.supplier_type ? <>Supplier: {provider.company_name || provider.name} · {humanize(provider.supplier_type)} · Status: {humanize(provider.supplier_status) || 'Pending'}{provider.website ? <> · {provider.website}</> : null} · </> : <>Plan: {planLabel(provider.provider_plan === 'none' ? null : provider.provider_plan)} · Status: {humanize(provider.provider_status) || 'Pending'} · </>}{provider.provider_org_name ? <>Org: {provider.provider_org_name} · {humanize(provider.training_provider_category)} · Domain: {provider.provider_email_domain || '—'}{provider.provider_verification_details ? <> · {provider.provider_verification_details}</> : null} · Billing: {humanize(provider.provider_billing_method) || 'None'} · </> : null}Applied{' '}
+                    {provider.supplier_type ? <>Supplier: {provider.company_name || provider.name} · {humanize(provider.supplier_type)} · Status: {humanize(provider.supplier_status) || 'Pending'}{provider.website ? <> · {provider.website}</> : null} · </> : <>Plan: {planLabel(provider.provider_plan === 'none' ? null : provider.provider_plan)} · Status: {humanize(provider.provider_status) || 'Pending'} · </>}{provider.provider_org_name ? <>Org: {provider.provider_org_name} · {humanize(provider.training_provider_category as string)} · Domain: {provider.provider_email_domain || '—'}{provider.provider_verification_details ? <> · {provider.provider_verification_details}</> : null} · Billing: {humanize(provider.provider_billing_method as string) || 'None'} · </> : null}Applied{' '}
                     {formatDate(provider.created_at)}
                   </div>
                   <div className="flex flex-wrap gap-2 mt-3">
@@ -1286,6 +1428,19 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             loadingBox('Loading settings…')
           ) : settings ? (
             <>
+              <div className={card}>
+                <h3 className="text-sm font-black mb-2">🩺 Health checks</h3>
+                {health ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                    {[['API', health.api],['Database', health.database],['Stripe mode', health.stripeMode],['Stripe webhook', health.stripeWebhook],['Media storage', health.media],['Registration', health.registrationOpen ? 'open' : 'closed'],['Users in DB', health.users],['Check time', `${health.ms} ms`],['Checked', health.checkedAt ? new Date(health.checkedAt).toLocaleTimeString('en-IE') : '—']].map(([k,v]) => (
+                      <div key={String(k)} className={`rounded-xl border px-3 py-2 ${isDark ? 'border-slate-800 bg-slate-800/40' : 'border-slate-200 bg-slate-50'}`}>
+                        <div className={`text-[10px] font-bold uppercase ${muted}`}>{k}</div>
+                        <div className="font-black">{String(v)} {['ok','live','configured','open'].includes(String(v)) ? '✅' : String(v)==='test' ? '🧪' : ''}</div>
+                      </div>))}
+                  </div>
+                ) : <p className={`text-xs ${muted}`}>Health check unavailable — tap Refresh.</p>}
+                <p className={`text-[11px] mt-2 ${muted}`}>Stripe test mode = test card 4242…, no real money. Media fallback = images in Supabase Storage until R2 public URL is set.</p>
+              </div>
               <div className={card}>
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div>
@@ -1587,6 +1742,11 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
               <RefreshCw className={`w-4 h-4 ${auditLoading ? 'animate-spin' : ''}`} /> Refresh
             </button>
           </div>
+          <form className="flex gap-2 flex-wrap" onSubmit={async e=>{e.preventDefault(); setAuditLoading(true); try{setAudit(await adminService.getAuditSearch(auditQuery));}catch(err){setAuditError(errMessage(err));}finally{setAuditLoading(false);}}}>
+            <input value={auditQuery} onChange={e=>setAuditQuery(e.target.value)} placeholder="Search action, e.g. pricing, user.suspend, wipe…" aria-label="Search audit log" className={`${input} flex-1 min-w-[200px]`} />
+            <button type="submit" className={primaryBtn}><Search className="w-4 h-4" /> Search</button>
+            <button type="button" className={btn} onClick={()=>downloadCsv('crafted-audit-log.csv',(audit||[]).map(e=>({action:e.action,detail:JSON.stringify(e.detail),admin:e.admin_id,at:e.created_at})))}>⬇ Export CSV</button>
+          </form>
           {auditError && errorBox(auditError, () => void loadAudit())}
           {auditLoading && audit === null ? (
             loadingBox('Loading audit log…')

@@ -425,7 +425,7 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
       sbCount(env, 'profiles'), sbCount(env, 'profiles', since(7)), sbCount(env, 'profiles', since(30)),
       sbCount(env, 'posts'), sbCount(env, 'jobs'), sbCount(env, 'marketplace_items'), sbCount(env, 'courses'),
       sbCount(env, 'messages'), sbCount(env, 'stolen_gear_alerts'), sbCount(env, 'conversations'),
-      sbRows(env, 'profiles?select=trade,trade_status,county,created_at&order=created_at.desc&limit=5000'),
+      sbRows(env, 'profiles?select=id,name,trade,trade_status,county,created_at,premium_tier,business_tier,provider_plan,provider_status,supplier_type,supplier_status,is_suspended,is_founding&order=created_at.desc&limit=5000') || sbRows(env, 'profiles?select=id,name,trade,trade_status,county,created_at&order=created_at.desc&limit=5000'),
       sbRows(env, 'stripe_entitlements?select=id,user_id,product_id,item_id,status,created_at,updated_at&order=created_at.desc&limit=5000'),
       fetchPricing(env),
     ]);
@@ -458,11 +458,42 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
       entry.count++; entry.amountCents += Number(price?.amount_cents ?? catalogue?.amountCents ?? 0) || 0;
       revenue.set(productId, entry);
     }
+    // Active plans / MRR estimate from profile plan fields x current prices.
+    const planPrice: Record<string,string> = { apprentice_sponsor:'apprentice_sponsor', master_contractor:'master_contractor', employer_pro:'bus_tier_2', manufacturer_showcase:'bus_tier_3', provider_public:'provider_public', provider_private:'provider_private' };
+    const activePlans = new Map<string, number>(); let mrrCents = 0; let payingUsers = 0;
+    for (const r of profileRows) {
+      const plans = [r.premium_tier, r.business_tier, r.provider_plan].filter((x: any) => x && !['none','standard'].includes(x));
+      if (plans.length) payingUsers++;
+      for (const pl of plans) { activePlans.set(pl, (activePlans.get(pl)||0)+1); const pid = planPrice[pl]; const pr = pid ? priceById.get(pid) : null; if (pr) mrrCents += Number(pr.amount_cents)||0; }
+    }
+    const cutoff30 = Date.now() - 30*86400000;
+    let revenue30Cents = 0; const revenueByDay = new Map<string, number>();
+    for (const e of entitlements || []) {
+      if (!['active','paid','trialing','cancelled','canceled','past_due'].includes(e.status)) continue;
+      const pid = ALIASES[e.product_id] || e.product_id; const amt = Number(priceById.get(pid)?.amount_cents ?? PRICE_CATALOGUE[pid]?.amountCents ?? 0)||0;
+      const t = Date.parse(e.created_at||''); if (t >= cutoff30) revenue30Cents += amt;
+      const d = String(e.created_at||'').slice(0,10); if (d) revenueByDay.set(d, (revenueByDay.get(d)||0)+amt);
+    }
+    const revenueSeries = signupsByDay.map(x => ({ date: x.date, amountCents: revenueByDay.get(x.date)||0 }));
+    const pendingVerifications = profileRows.filter((r:any)=>r.provider_status==='pending_verification'||r.supplier_status==='pending_verification').length;
+    const foundingClaimed = profileRows.filter((r:any)=>r.is_founding).length;
+    const suspended = profileRows.filter((r:any)=>r.is_suspended).length;
+    const nameById = new Map(profileRows.map((r:any)=>[r.id, r.name]));
+    const recentActivity = [
+      ...profileRows.slice(0,8).map((r:any)=>({ kind:'signup', label:`${r.name||'New user'} joined`, detail:[r.trade,r.county].filter(Boolean).join(' · '), at:r.created_at })),
+      ...(entitlements||[]).slice(0,8).map((e:any)=>({ kind:'payment', label:`${nameById.get(e.user_id)||'User'} — ${priceById.get(ALIASES[e.product_id]||e.product_id)?.label || e.product_id}`, detail:e.status, at:e.created_at })),
+    ].sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,12);
+    const { plans: offerPlanRows } = await offerPlans(env).catch(()=>({plans:[] as any[]}));
+    const founding = offerPlanRows.find((x:any)=>x.isFounding) || null;
     return json({
-      counts: { users, users7d, users30d, posts, jobs, classifieds, courses, messages, stolenAlerts, conversations },
+      counts: { users, users7d, users30d, posts, jobs, classifieds, courses, messages, stolenAlerts, conversations, pendingVerifications, suspended, payingUsers },
+      kpis: { mrrCents, arrCents: mrrCents*12, revenue30Cents, revenueTotalCents: [...revenue.values()].reduce((a,r)=>a+r.amountCents,0),
+        activePlans: [...activePlans.entries()].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count),
+        founding: founding ? { claimed: founding.claimed, places: founding.places, left: founding.left, percent: founding.percent, months: founding.months, enabled: founding.enabled } : { claimed: foundingClaimed, places: 100, left: Math.max(0,100-foundingClaimed) },
+        stripeMode: String(env.STRIPE_SECRET_KEY||'').startsWith('sk_live') ? 'live' : env.STRIPE_SECRET_KEY ? 'test' : 'not configured' },
       byTrade: bucket(profileRows, 'trade'), byStatus: bucket(profileRows, 'trade_status'), byCounty: bucket(profileRows, 'county'),
-      signupsByDay, revenueByProduct: [...revenue.values()].sort((a, b) => b.amountCents - a.amountCents),
-      recentEntitlements: (entitlements || []).slice(0, 20),
+      signupsByDay, revenueByDay: revenueSeries, revenueByProduct: [...revenue.values()].sort((a, b) => b.amountCents - a.amountCents),
+      recentActivity, recentEntitlements: (entitlements || []).slice(0, 20),
     });
   }
 
@@ -860,7 +891,59 @@ async function handleAdmin(env: Env, req: Request, url: URL, path: string, user:
   }
 
   if (sub === 'audit' && method === 'GET') {
-    return json({ entries: (await sbRows(env, 'admin_audit_log?select=id,admin_id,action,detail,created_at&order=created_at.desc&limit=100')) || [] });
+    const q=(url.searchParams.get('q')||'').replace(/[,()*%\\]/g,' ').trim().slice(0,100);
+    const filter=q?`&action=ilike.*${encodeURIComponent(q)}*`:'';
+    const entries=(await sbRows(env, `admin_audit_log?select=id,admin_id,action,detail,created_at${filter}&order=created_at.desc&limit=200`))||[];
+    const filtered=q?entries.filter((e:any)=>JSON.stringify(e).toLowerCase().includes(q.toLowerCase())):entries;
+    return json({ entries: filtered });
+  }
+
+  if (sub === 'health' && method === 'GET') {
+    const t0 = Date.now();
+    const [dbUsers, settingsRows] = await Promise.all([sbCount(env,'profiles'), sbRows(env,'app_settings?select=key&limit=1')]);
+    return json({ api:'ok', database: settingsRows===null?'error':'ok', users: dbUsers,
+      stripeMode: String(env.STRIPE_SECRET_KEY||'').startsWith('sk_live')?'live':env.STRIPE_SECRET_KEY?'test':'not configured',
+      stripeWebhook: env.STRIPE_WEBHOOK_SECRET?'configured':'missing', media: env.MEDIA_PUBLIC_BASE_URL?'r2-public':'supabase-storage-fallback',
+      registrationOpen: (await fetchSettings(env)).registration_open !== false, checkedAt: new Date().toISOString(), ms: Date.now()-t0 });
+  }
+  if (sub === 'users/bulk' && method === 'POST') {
+    const body = await readJson(req);
+    const ids: string[] = Array.isArray(body.ids) ? body.ids.filter((x:any)=>UUID_RE.test(x)).slice(0,100) : [];
+    const action = String(body.action||'');
+    if (!ids.length) return json({ error:'Select at least one user' },400);
+    if (!['suspend','unsuspend','grant_premium','grant_business','revoke_premium','revoke_business'].includes(action)) return json({ error:'Unsupported bulk action' },400);
+    let done=0; const skipped: string[]=[];
+    for (const id of ids) {
+      if (id===user.id) { skipped.push(id); continue; }
+      const targets = await adminUserRows(env, `&id=eq.${id}&limit=1`); const t=targets[0];
+      if (!t || (action==='suspend' && t.is_admin)) { skipped.push(id); continue; }
+      const patch:any = action==='suspend'?{is_suspended:true}:action==='unsuspend'?{is_suspended:false}
+        :action==='grant_premium'?{premium_tier: body.plan==='apprentice_sponsor'?'apprentice_sponsor':'master_contractor'}
+        :action==='grant_business'?{business_tier: body.plan==='manufacturer_showcase'?'manufacturer_showcase':'employer_pro'}
+        :action==='revoke_premium'?{premium_tier:'none'}:{business_tier:'standard'};
+      const r = await patchProfile(env,id,patch); if (r.ok) done++; else skipped.push(id);
+    }
+    await audit(env,user.id,`users.bulk.${action}`,{ids,done,skipped:skipped.length,plan:body.plan??null});
+    return json({ success:true, done, skipped: skipped.length });
+  }
+  if (sub === 'content/bulk' && method === 'POST') {
+    const body = await readJson(req);
+    const type=String(body.type||''); const table=CONTENT_TABLES[type];
+    const ids: string[] = Array.isArray(body.ids)?body.ids.filter((x:any)=>UUID_RE.test(x)).slice(0,100):[];
+    const action=String(body.action||'');
+    if (!table||!ids.length) return json({error:'Valid type and items required'},400);
+    if (!['remove','boost','unboost','activate','draft'].includes(action)) return json({error:'Unsupported bulk action'},400);
+    let done=0;
+    for (const id of ids) {
+      if (action==='remove') { const {count,ok}=await sbDeleteCount(env,`${table}?id=eq.${id}`); if(ok&&count)done++; continue; }
+      const until=new Date(Date.now()+7*86400000).toISOString();
+      const fields:any = action==='boost' ? (type==='classifieds'?{is_boosted:true,tier:'featured',boost_expires_at:until,status:'active'}:type==='jobs'?{is_featured:true,expires_at:until,status:'active'}:{is_boosted:true,expires_at:until,status:type==='stolen'?'ACTIVE_ALERT':'active'})
+        : action==='unboost' ? (type==='classifieds'?{is_boosted:false,tier:'standard',boost_expires_at:null}:type==='jobs'?{is_featured:false}:{is_boosted:false})
+        : { status: type==='stolen'?(action==='activate'?'ACTIVE_ALERT':'draft'):(action==='activate'?'active':'draft') };
+      const rows=await sbRows(env,`${table}?id=eq.${id}`,{method:'PATCH',body:JSON.stringify(fields)}); if(rows?.length)done++;
+    }
+    await audit(env,user.id,`content.bulk.${action}`,{type,ids,done});
+    return json({success:true,done,total:ids.length});
   }
 
   if (sub === 'wipe' && method === 'POST') {
