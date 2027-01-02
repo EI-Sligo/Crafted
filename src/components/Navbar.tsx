@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   MapPin,
   AlertTriangle,
@@ -22,6 +22,7 @@ import { initialsFor } from '../utils/initials';
 import { IRISH_LOCATIONS, GLOBAL_LOCATIONS } from '../data/locations';
 import { useTheme } from '../context/ThemeContext';
 import { storageService } from '../services/storage';
+import { supabaseService } from '../services/supabaseService';
 import { APP_CONFIG } from '../config/appConfig';
 import { useCountryPack } from '../context/CountryContext';
 import { formatDistance } from '../config/countries';
@@ -139,11 +140,31 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
+  // Live notifications from the database (stolen alerts, sightings…).
+  useEffect(() => {
+    if (storageService.getAppMode() !== 'live') return;
+    let cancelled = false;
+    const load = () => supabaseService.getNotifications().then((rows) => {
+      if (cancelled) return;
+      setNotifications(rows.map((n) => ({
+        id: n.id, title: n.title, desc: n.body,
+        time: new Date(n.createdAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
+        isRead: n.isRead,
+        type: n.type.startsWith('stolen') ? 'stolen' as const : 'message' as const,
+        badgeColor: n.type.startsWith('stolen') ? 'text-red-400' : 'text-sky-400',
+      })));
+    }).catch(() => {});
+    load();
+    const t = window.setInterval(load, 60000);
+    return () => { cancelled = true; window.clearInterval(t); };
+  }, [currentUser.id, showNotifMenu]);
+
   const handleNotificationClick = (item: NotificationItem) => {
     // Mark clicked item as read
     setNotifications((prev) =>
       prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n))
     );
+    void supabaseService.markNotificationsRead([item.id]);
     setShowNotifMenu(false);
 
     // Route to destination
@@ -168,6 +189,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const handleMarkAllRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    void supabaseService.markNotificationsRead();
   };
 
   const allAvailableLocations: GeoLocation[] = React.useMemo(() => {
@@ -639,6 +661,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
 
                   <div className="space-y-2 text-xs max-h-72 overflow-y-auto pr-0.5">
+                    {notifications.length === 0 && (
+                      <p className="text-[11px] text-slate-400 p-2">No notifications yet. Stolen-gear alerts near you and sightings on your alerts will appear here.</p>
+                    )}
                     {notifications.map((item) => (
                       <div
                         key={item.id}

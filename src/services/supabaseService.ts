@@ -8,6 +8,8 @@ import {
   StolenGearAlert,
   Conversation,
   ChatMessage,
+  AppNotification,
+  StolenSighting,
   PricingTier,
   CourseListing,
   GeoLocation,
@@ -51,9 +53,9 @@ const COURSE_COLUMNS =
 // §16 courses-funding columns; attempted first, retried without pre-migration.
 const COURSE_COLUMNS_V2 = `${COURSE_COLUMNS},funding_type,is_online,enrol_url`;
 const STOLEN_COLUMNS =
-  'id,reporter_id,reporter_phone,reporter_trade,item_title,item_description,serial_numbers,distinguishing_marks,theft_location_town,theft_location_county,county,latitude,longitude,date_stolen,images,tier,urgency,status,sightings_count,created_at';
+  'id,reporter_id,reporter_phone,reporter_trade,item_title,item_description,serial_numbers,distinguishing_marks,theft_location_town,theft_location_county,county,latitude,longitude,date_stolen,images,tier,urgency,status,sightings_count,notified_count,created_at';
 const MESSAGE_COLUMNS =
-  'id,conversation_id,sender_id,recipient_id,text,attached_tool_name,attached_job_title,created_at';
+  'id,conversation_id,sender_id,recipient_id,text,attached_tool_name,attached_job_title,created_at,edited_at,deleted_at';
 
 function isLiveMode(): boolean {
   return storageService.getAppMode() === 'live';
@@ -1321,20 +1323,22 @@ export const supabaseService = {
 
       const { data, error } = await supabase
         .from('conversations')
-        .select('id,participant_ids,last_message_text,last_message_time,unread_count,created_at,updated_at')
+        .select('id,participant_ids,last_message_text,last_message_time,unread_count,created_at,updated_at,hidden_for,context_tag,context_type')
         .contains('participant_ids', [targetUserId])
         .order('updated_at', { ascending: false })
         .limit(50);
 
       if (error) throw error;
-      if (data && data.length > 0) {
-        return data.map((r: any) => ({
+      if (data) {
+        const visible = data.filter((r: any) => !(r.hidden_for || []).includes(targetUserId));
+        const profiles = await fetchPublicProfiles(visible.flatMap((r: any) => r.participant_ids || []));
+        return visible.map((r: any) => ({
           id: r.id,
           participantIds: r.participant_ids || [],
-          participantNames: {},
-          participantAvatars: {},
-          participantTrades: {},
-          lastMessage: r.last_message_text || r.last_message || 'Active conversation',
+          participantNames: Object.fromEntries((r.participant_ids || []).map((id: string) => [id, profiles.get(id)?.name || 'Tradesperson'])),
+          participantAvatars: Object.fromEntries((r.participant_ids || []).map((id: string) => [id, profiles.get(id)?.avatar_url || ''])),
+          participantTrades: Object.fromEntries((r.participant_ids || []).map((id: string) => [id, profiles.get(id)?.trade || 'Trade Pro'])),
+          lastMessage: r.last_message_text || 'Active conversation',
           lastMessageTime:
             r.last_message_time || r.updated_at
               ? new Date(r.last_message_time || r.updated_at).toLocaleTimeString([], {
@@ -1343,6 +1347,8 @@ export const supabaseService = {
                 })
               : 'Recently',
           unreadCount: r.unread_count || 0,
+          contextTag: r.context_tag || undefined,
+          contextType: r.context_type || 'general',
         }));
       }
     } catch (err) {
@@ -1377,7 +1383,9 @@ export const supabaseService = {
             senderAvatar:
               senders.get(m.sender_id)?.avatar_url ||
               '',
-            text: m.text,
+            text: m.deleted_at ? 'This message was deleted' : m.text,
+            editedAt: m.edited_at || undefined,
+            deletedAt: m.deleted_at || undefined,
             createdAt: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             isRead: true,
             attachedItemTitle: m.attached_tool_name || undefined,
@@ -1405,50 +1413,133 @@ export const supabaseService = {
     recipientId?: string
   ): Promise<ChatMessage> {
     const currentSenderId = await resolveAuthUserId(senderId);
-
     const localMsg = storageService.sendMessage(conversationId, currentSenderId, text, attachedItem, attachedJob);
     if (!isSupabaseConfigured()) return localMsg;
-
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(conversationId);
     try {
-      // Resolve recipient_id (required NOT NULL in public.messages)
-      let targetRecipientId = recipientId;
-      if (!targetRecipientId) {
-        const { data: convData } = await supabase
-          .from('conversations')
-          .select('participant_ids')
-          .eq('id', conversationId)
-          .maybeSingle();
-
-        if (convData?.participant_ids && Array.isArray(convData.participant_ids)) {
-          targetRecipientId =
-            convData.participant_ids.find((id: string) => id !== currentSenderId) || currentSenderId;
-        } else {
-          targetRecipientId = currentSenderId;
+      let serverConvId = conversationId;
+      let participants: string[] = [];
+      if (isUuid) {
+        const { data: convData } = await supabase.from('conversations').select('participant_ids,hidden_for').eq('id', conversationId).maybeSingle();
+        participants = convData?.participant_ids || [];
+      } else {
+        // Local-only conversation: create/find the server row so the other
+        // person actually receives the message, then rekey the local copy.
+        const localConv = storageService.getConversations().find((c) => c.id === conversationId);
+        participants = (localConv?.participantIds || []).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+        if (!participants.includes(currentSenderId)) participants.unshift(currentSenderId);
+        if (participants.length >= 2) {
+          const { data: existing } = await supabase.from('conversations').select('id,participant_ids')
+            .contains('participant_ids', participants.slice(0, 2)).limit(10);
+          const match = (existing || []).find((c: any) => (c.participant_ids || []).length === participants.length);
+          if (match) serverConvId = match.id;
+          else {
+            const { data: created, error } = await supabase.from('conversations')
+              .insert({ participant_ids: participants, context_tag: localConv?.contextTag || null, context_type: localConv?.contextType || 'general' })
+              .select('id').single();
+            if (error) throw error;
+            serverConvId = created.id;
+          }
+          storageService.rekeyConversation(conversationId, serverConvId);
+          localMsg.conversationId = serverConvId;
         }
       }
-
-      await supabase.from('messages').insert({
-        conversation_id: conversationId,
-        sender_id: currentSenderId,
-        recipient_id: targetRecipientId,
-        text,
-        attached_tool_name: attachedItem?.title || null,
-        attached_job_title: attachedJob?.title || null,
-      });
-
-      await supabase
-        .from('conversations')
-        .update({
-          last_message_text: text,
-          last_message_time: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', conversationId);
+      const targetRecipientId = recipientId || participants.find((id) => id !== currentSenderId) || currentSenderId;
+      if (/^[0-9a-f-]{36}$/i.test(serverConvId)) {
+        const { data: inserted, error } = await supabase.from('messages').insert({
+          conversation_id: serverConvId, sender_id: currentSenderId, recipient_id: targetRecipientId, text,
+          attached_tool_name: attachedItem?.title || null, attached_job_title: attachedJob?.title || null,
+        }).select('id').single();
+        if (error) throw error;
+        if (inserted?.id) localMsg.id = inserted.id;
+        await supabase.from('conversations').update({
+          last_message_text: text, last_message_time: new Date().toISOString(), updated_at: new Date().toISOString(), hidden_for: [],
+        }).eq('id', serverConvId);
+      }
     } catch (err) {
       console.error('[Supabase] Error sending message:', err);
     }
-
     return localMsg;
+  },
+
+  async editMessage(conversationId: string, messageId: string, text: string): Promise<void> {
+    storageService.editMessage(conversationId, messageId, text);
+    if (!isSupabaseConfigured() || !/^[0-9a-f-]{36}$/i.test(messageId)) return;
+    const { data, error } = await supabase.from('messages')
+      .update({ text, edited_at: new Date().toISOString() }).eq('id', messageId).is('deleted_at', null).select('id');
+    if (error) throw error;
+    if (!data?.length) throw new Error('Message could not be edited — you can only edit your own messages.');
+  },
+
+  async deleteMessage(conversationId: string, messageId: string): Promise<void> {
+    storageService.deleteMessage(conversationId, messageId);
+    if (!isSupabaseConfigured() || !/^[0-9a-f-]{36}$/i.test(messageId)) return;
+    const { data, error } = await supabase.from('messages')
+      .update({ text: 'This message was deleted', deleted_at: new Date().toISOString() }).eq('id', messageId).select('id');
+    if (error) throw error;
+    if (!data?.length) throw new Error('Message could not be deleted — you can only delete your own messages.');
+  },
+
+  /** Delete a conversation for yourself only; the other person keeps theirs. */
+  async deleteConversationForSelf(conversationId: string): Promise<void> {
+    storageService.deleteConversation(conversationId);
+    if (!isSupabaseConfigured() || !/^[0-9a-f-]{36}$/i.test(conversationId)) return;
+    const uid = await resolveAuthUserId();
+    const { data: conv } = await supabase.from('conversations').select('hidden_for').eq('id', conversationId).maybeSingle();
+    const hidden = Array.from(new Set([...(conv?.hidden_for || []), uid]));
+    const { error } = await supabase.from('conversations').update({ hidden_for: hidden }).eq('id', conversationId);
+    if (error) throw error;
+  },
+
+  async getNotifications(): Promise<AppNotification[]> {
+    if (!isSupabaseConfigured()) return [];
+    const { data, error } = await supabase.from('notifications')
+      .select('id,type,title,body,link_type,link_id,is_read,created_at')
+      .order('created_at', { ascending: false }).limit(50);
+    if (error) { console.warn('[Supabase] notifications:', error.message); return []; }
+    return (data || []).map((n: any) => ({
+      id: n.id, type: n.type, title: n.title, body: n.body,
+      linkType: n.link_type || undefined, linkId: n.link_id || undefined,
+      isRead: Boolean(n.is_read), createdAt: n.created_at,
+    }));
+  },
+
+  async markNotificationsRead(ids?: string[]): Promise<void> {
+    if (!isSupabaseConfigured()) return;
+    let q = supabase.from('notifications').update({ is_read: true }).eq('is_read', false);
+    if (ids?.length) q = q.in('id', ids);
+    await q;
+  },
+
+  async reportStolenSighting(alertId: string, input: {
+    locationTown: string; locationText: string; details: string;
+    contactPhone: string; shareContact: boolean;
+  }): Promise<{ conversationId: string; ownerNotified: boolean }> {
+    if (!isSupabaseConfigured() || !/^[0-9a-f-]{36}$/i.test(alertId)) {
+      storageService.reportSighting(alertId);
+      return { conversationId: '', ownerNotified: false };
+    }
+    const { data, error } = await supabase.rpc('report_stolen_sighting', {
+      p_alert_id: alertId, p_location_town: input.locationTown, p_location_text: input.locationText,
+      p_details: input.details, p_contact_phone: input.contactPhone, p_share_contact: input.shareContact,
+    });
+    if (error) throw new Error(error.message || 'Sighting could not be reported.');
+    return { conversationId: data?.conversation_id || '', ownerNotified: Boolean(data?.owner_notified) };
+  },
+
+  async getStolenSightings(alertId: string): Promise<StolenSighting[]> {
+    if (!isSupabaseConfigured()) return [];
+    const { data, error } = await supabase.from('stolen_sightings')
+      .select('id,alert_id,reporter_id,location_town,location_text,details,contact_phone,share_contact,created_at')
+      .eq('alert_id', alertId).order('created_at', { ascending: false }).limit(50);
+    if (error) { console.warn('[Supabase] sightings:', error.message); return []; }
+    const reporters = await fetchPublicProfiles((data || []).map((r: any) => r.reporter_id));
+    return (data || []).map((r: any) => ({
+      id: r.id, alertId: r.alert_id, reporterId: r.reporter_id,
+      reporterName: reporters.get(r.reporter_id)?.name || 'Tradesperson',
+      locationTown: r.location_town, locationText: r.location_text, details: r.details,
+      contactPhone: r.contact_phone, shareContact: Boolean(r.share_contact), createdAt: r.created_at,
+    }));
   },
 
 // ==========================================
@@ -1493,6 +1584,7 @@ export const supabaseService = {
           urgency: r.urgency || 'CRITICAL',
           status: r.status || 'ACTIVE_ALERT',
           sightingsCount: r.sightings_count || 0,
+          notifiedCount: r.notified_count ?? undefined,
         }));
         try {
           const dupes = tempDuplicatesOf(storageService.getStolenAlerts(), alerts as any);
@@ -1559,15 +1651,21 @@ export const supabaseService = {
         .single();
 
       if (error) {
-        console.warn('[Supabase RLS Note] Stolen alert created locally; sync skipped:', error.message);
+        storageService.deleteStolenAlert(localAlert.id);
+        throw new Error(error.message || 'Alert could not be broadcast. Please try again.');
       } else if (data && localAlert) {
         // Rekey the localStorage copy too — leaving the stolen_ temp id
         // in cache made Remove delete a non-existent server row.
         (storageService as any).rekeyLocalStolenAlert?.(localAlert.id, data.id);
         localAlert.id = data.id;
+        // Notify every member in radius; count shown to the reporter.
+        const { data: bcast, error: bErr } = await supabase.rpc('broadcast_stolen_alert', { p_alert_id: data.id });
+        if (bErr) console.warn('[Supabase] broadcast notifications:', bErr.message);
+        else localAlert.notifiedCount = bcast?.alerted ?? 0;
       }
     } catch (err) {
       console.warn('[Supabase] Stolen alert sync error:', err);
+      throw err;
     }
     return localAlert;
   },

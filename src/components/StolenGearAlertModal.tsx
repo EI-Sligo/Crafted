@@ -13,7 +13,7 @@ import {
   CheckCircle2,
   Camera,
 } from 'lucide-react';
-import { StolenGearAlert, GeoLocation, UserProfile, STOLEN_GEAR_TIERS } from '../types';
+import { StolenGearAlert, StolenSighting, GeoLocation, UserProfile, STOLEN_GEAR_TIERS } from '../types';
 import { storageService } from '../services/storage';
 import { supabaseService } from '../services/supabaseService';
 import { uploadImageFile } from '../services/mediaUpload';
@@ -62,6 +62,15 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
   const [showBroadcastForm, setShowBroadcastForm] = useState(isReportingMode);
   const [selectedAlert, setSelectedAlert] = useState<StolenGearAlert | null>(null);
   const [sightingConfirmedId, setSightingConfirmedId] = useState<string | null>(null);
+  const [broadcastConfirm, setBroadcastConfirm] = useState<string | null>(null);
+  const [sightingFormId, setSightingFormId] = useState<string | null>(null);
+  const [sightingTown, setSightingTown] = useState(currentLocation.town);
+  const [sightingLocation, setSightingLocation] = useState('');
+  const [sightingDetails, setSightingDetails] = useState('');
+  const [sightingPhone, setSightingPhone] = useState(currentUser.phone || '');
+  const [sightingShareContact, setSightingShareContact] = useState(false);
+  const [sightingError, setSightingError] = useState<string | null>(null);
+  const [sightingsByAlert, setSightingsByAlert] = useState<Record<string, StolenSighting[]>>({});
   const [radiusFilterKm, setRadiusFilterKm] = useState<number | 'all'>(50);
   const [pushBanner, setPushBanner] = useState<string | null>(null);
 
@@ -86,6 +95,11 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
         if (isMounted) {
           setAlerts(page.items);
           setHasMoreAlerts(page.hasMore);
+          page.items.filter((a) => a.reporterId === currentUser.id).forEach((a) => {
+            supabaseService.getStolenSightings(a.id).then((list) => {
+              if (isMounted && list.length) setSightingsByAlert((prev) => ({ ...prev, [a.id]: list }));
+            }).catch(() => {});
+          });
         }
       })
       .catch((err) => console.warn('Failed to fetch stolen alerts:', err));
@@ -145,7 +159,7 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
     const tierData = STOLEN_GEAR_TIERS[selectedTier === 'national' ? 2 : selectedTier === 'regional' ? 1 : 0];
 
     try {
-      await supabaseService.createStolenAlert({
+      const created = await supabaseService.createStolenAlert({
         reporterId: currentUser.id,
         reporterName: currentUser.name,
         reporterPhone: currentUser.phone,
@@ -181,6 +195,10 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
       });
     }
 
+    const radiusKm = selectedTier === 'national' ? 'nationwide' : selectedTier === 'regional' ? 'within 150 km' : 'within 50 km';
+    setBroadcastConfirm(created.notifiedCount !== undefined
+      ? `Alert broadcast — ${created.notifiedCount} member${created.notifiedCount === 1 ? '' : 's'} ${radiusKm} notified in-app.`
+      : 'Alert broadcast.');
     setFormTitle('');
     setFormSerial('');
     setFormMarks('');
@@ -215,13 +233,24 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
     }
   };
 
-  const handleReportSighting = (alertId: string) => {
-    storageService.reportSighting(alertId);
-    setSightingConfirmedId(alertId);
-    refreshAlerts();
-    setTimeout(() => {
-      setSightingConfirmedId(null);
-    }, 3000);
+  const handleReportSighting = async (alert: StolenGearAlert) => {
+    setSightingError(null);
+    try {
+      const result = await supabaseService.reportStolenSighting(alert.id, {
+        locationTown: sightingTown.trim() || currentLocation.town,
+        locationText: sightingLocation.trim(),
+        details: sightingDetails.trim(),
+        contactPhone: sightingPhone.trim(),
+        shareContact: sightingShareContact,
+      });
+      if (!result.ownerNotified) throw new Error('Sighting could not reach the owner. Please try again.');
+      setSightingFormId(null);
+      setSightingLocation(''); setSightingDetails('');
+      setSightingConfirmedId(alert.id);
+      refreshAlerts();
+    } catch (err: any) {
+      setSightingError(err?.message || 'Sighting could not be reported. Please try again.');
+    }
   };
 
   const safeAlerts = (Array.isArray(alerts) ? alerts : []).filter(
@@ -283,6 +312,13 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                 <Plus className="w-4 h-4" />
                 <span>Broadcast Stolen Gear Alert</span>
               </button>
+            </div>
+          )}
+
+          {broadcastConfirm && (
+            <div role="status" className="bg-emerald-500/15 text-emerald-400 border border-emerald-500/40 p-3 rounded-2xl text-xs font-bold flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" /><span>{broadcastConfirm}</span>
+              <button type="button" onClick={() => setBroadcastConfirm(null)} className="ml-auto min-w-[44px] min-h-[44px] cursor-pointer" aria-label="Dismiss">✕</button>
             </div>
           )}
 
@@ -664,21 +700,63 @@ export const StolenGearAlertModal: React.FC<StolenGearAlertModalProps> = ({
                         )}
                         </>
                       )}
+                      {alert.reporterId !== currentUser.id && (
                       <button
-                        onClick={() => handleReportSighting(alert.id)}
+                        onClick={() => { setSightingFormId(sightingFormId === alert.id ? null : alert.id); setSightingError(null); }}
                         className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-1.5 rounded-xl text-xs transition cursor-pointer flex items-center space-x-1"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>Report Sighting ({alert.sightingsCount})</span>
                       </button>
+                      )}
                     </div>
                   </div>
 
                   {sightingConfirmedId === alert.id && (
-                    <div className="mt-2 text-[11px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 p-2 rounded-xl flex items-center space-x-1.5 animate-bounce">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                      <span>Thank you! Sighting reported to {alert.reporterName} and logged to the incident log.</span>
+                    <div role="status" className="mt-2 text-[11px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 p-2 rounded-xl flex items-center space-x-1.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span>Thank you — {alert.reporterName} has been notified in-app and sent a direct message with your sighting details.</span>
                     </div>
+                  )}
+                  {sightingFormId === alert.id && (
+                    <form className={`mt-3 border rounded-2xl p-3 space-y-2 ${isDark ? 'border-amber-500/40 bg-slate-950/60' : 'border-amber-300 bg-amber-50'}`}
+                      onSubmit={(e) => { e.preventDefault(); void handleReportSighting(alert); }}>
+                      <p className="text-xs font-black text-amber-500">Report a sighting — the owner is notified straight away</p>
+                      <input value={sightingTown} onChange={(e) => setSightingTown(e.target.value)} placeholder="Town where seen" required
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white" />
+                      <input value={sightingLocation} onChange={(e) => setSightingLocation(e.target.value)} placeholder="Exact location (street, yard, market, van reg…)"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white" />
+                      <textarea value={sightingDetails} onChange={(e) => setSightingDetails(e.target.value)} rows={2} placeholder="What did you see? Condition, who had it, direction…"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs text-white" />
+                      <label className="flex items-center gap-2 text-xs text-slate-300 min-h-[44px] cursor-pointer">
+                        <input type="checkbox" checked={sightingShareContact} onChange={(e) => setSightingShareContact(e.target.checked)} className="w-4 h-4" />
+                        Share my phone number with the owner
+                      </label>
+                      {sightingShareContact && (
+                        <input value={sightingPhone} onChange={(e) => setSightingPhone(e.target.value)} placeholder="Your phone number" inputMode="tel"
+                          className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white" />
+                      )}
+                      {sightingError && <p role="alert" className="text-[11px] font-bold text-red-400">{sightingError}</p>}
+                      <div className="flex gap-2">
+                        <button type="submit" className="min-h-[44px] px-4 rounded-xl bg-amber-500 text-slate-950 text-xs font-black cursor-pointer">Send sighting to owner</button>
+                        <button type="button" onClick={() => setSightingFormId(null)} className="min-h-[44px] px-4 rounded-xl border border-slate-600 text-xs font-bold cursor-pointer">Cancel</button>
+                      </div>
+                    </form>
+                  )}
+                  {alert.reporterId === currentUser.id && (sightingsByAlert[alert.id]?.length ?? 0) > 0 && (
+                    <div className={`mt-3 border rounded-2xl p-3 space-y-2 ${isDark ? 'border-emerald-500/40 bg-emerald-950/20' : 'border-emerald-300 bg-emerald-50'}`}>
+                      <p className="text-xs font-black text-emerald-500">Sightings on your alert ({sightingsByAlert[alert.id].length})</p>
+                      {sightingsByAlert[alert.id].map((sg) => (
+                        <div key={sg.id} className="text-xs space-y-0.5">
+                          <p><strong>{sg.reporterName}</strong> · {sg.locationTown}{sg.locationText ? ` — ${sg.locationText}` : ''} · {new Date(sg.createdAt).toLocaleString()}</p>
+                          {sg.details && <p className="opacity-80">{sg.details}</p>}
+                          {sg.shareContact && sg.contactPhone && <p>Contact: <strong>{sg.contactPhone}</strong></p>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {alert.reporterId === currentUser.id && alert.notifiedCount !== undefined && (
+                    <p className="mt-2 text-[11px] text-slate-400">{alert.notifiedCount} member{alert.notifiedCount === 1 ? '' : 's'} notified when this alert was broadcast.</p>
                   )}
                 </div>
               );
