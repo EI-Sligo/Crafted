@@ -28,7 +28,6 @@ export const TabBar: React.FC<TabBarProps> = ({
     { id: 'jobs' as TabType, label: 'Jobs', icon: Briefcase },
     { id: 'courses' as TabType, label: 'Courses', icon: BookOpen },
     { id: 'messages' as TabType, label: 'Messages', icon: MessageSquare, badge: unreadCount },
-    { id: 'tools' as TabType, label: 'Business', icon: Wrench },
     { id: 'profile' as TabType, label: 'Profile', icon: User, dot: hasSafePass },
   ];
 
@@ -39,7 +38,7 @@ export const TabBar: React.FC<TabBarProps> = ({
         isDark ? 'bg-slate-900 border-slate-800' : 'bg-white border-slate-200 shadow-lg'
       }`}
     >
-      <div className="max-w-md mx-auto grid grid-cols-7 min-h-16">
+      <div className="max-w-md mx-auto grid grid-cols-6 min-h-16">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -63,7 +62,7 @@ export const TabBar: React.FC<TabBarProps> = ({
               <div className="relative">
                 <Icon aria-hidden className={`w-5 h-5 transition-transform ${isActive ? 'scale-110' : ''}`} />
                 {tab.badge && tab.badge > 0 ? (
-                  <span className="absolute -top-1.5 -right-2 bg-red-600 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-slate-900 animate-pulse">
+                  <span className="absolute -top-1.5 -right-2 bg-red-600 text-white text-[11px] font-bold w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-slate-900 animate-pulse">
                     {tab.badge}
                   </span>
                 ) : null}
@@ -76,7 +75,7 @@ export const TabBar: React.FC<TabBarProps> = ({
                   />
                 ) : null}
               </div>
-              <span className="text-[10px] tracking-tight">{tab.label}</span>
+              <span className="text-[11px] tracking-tight">{tab.label}</span>
               {isActive && (
                 <div
                   className={`absolute bottom-0 w-8 h-0.5 rounded-full ${

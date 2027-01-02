@@ -49,6 +49,7 @@ import { ManageCertificationsModal } from './ManageCertificationsModal';
 import { AdCreatorModal } from './AdCreatorModal';
 import { CvPortfolioSection } from './CvPortfolioSection';
 import { AccountDeletionCard } from './AccountDeletionCard';
+import { ToolsTab } from './ToolsTab';
 import { useCountryPack } from '../context/CountryContext';
 import { credentialById, formatMoney, formatDistance, formatLocation, tradeStatusLabel } from '../config/countries';
 import { applyTradeStatus, tradeStatusOf } from '../utils/tradeStatus';
@@ -123,7 +124,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
     });
     return () => unsubscribe();
   }, []);
-  const [activeSubTab, setActiveSubTab] = useState<'portfolio' | 'cv' | 'credentials' | 'groups' | 'settings'>('cv');
+  const [activeSubTab, setActiveSubTab] = useState<'cv' | 'credentials' | 'groups' | 'tools' | 'settings'>('cv');
   const [showAddProjectModal, setShowAddProjectModal] = useState(false);
   const [showNewGroupModal, setShowNewGroupModal] = useState(false);
   const [confirmDeleteGroupId, setConfirmDeleteGroupId] = useState<string | null>(null);
@@ -517,20 +518,6 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           }`}
         >
           <button
-            onClick={() => setActiveSubTab('portfolio')}
-            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
-              activeSubTab === 'portfolio'
-                ? 'bg-amber-500 text-slate-950 shadow-sm'
-                : isDark
-                ? 'text-slate-400 hover:text-white bg-slate-800/60 hover:bg-slate-800'
-                : 'text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200'
-            }`}
-          >
-            <FolderKanban className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Portfolio ({user.portfolio.length})</span>
-          </button>
-
-          <button
             onClick={() => setActiveSubTab('cv')}
             className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
               activeSubTab === 'cv'
@@ -573,6 +560,19 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           </button>
 
           <button
+            onClick={() => setActiveSubTab('tools')}
+            className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
+              activeSubTab === 'tools'
+                ? 'bg-amber-500 text-slate-950 shadow-sm'
+                : isDark
+                ? 'text-slate-400 hover:text-white bg-slate-800/60 hover:bg-slate-800'
+                : 'text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200'
+            }`}
+          >
+            <span className="truncate">🛠 Business Tools</span>
+          </button>
+
+          <button
             onClick={() => setActiveSubTab('settings')}
             className={`flex min-h-[44px] items-center justify-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 sm:shrink ${
               activeSubTab === 'settings'
@@ -589,7 +589,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
       </div>
 
       {/* SUBTAB 1: WORK PORTFOLIO */}
-      {activeSubTab === 'portfolio' && (
+      {activeSubTab === 'cv' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h3 className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
@@ -644,7 +644,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
           profile={user}
           isOwner
           onEditCv={() => setShowEditCvModal(true)}
-          onAddProject={() => { setActiveSubTab('portfolio'); setShowAddProjectModal(true); }}
+          onAddProject={() => { setActiveSubTab('cv'); setShowAddProjectModal(true); }}
         />
       )}
 
@@ -997,6 +997,10 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             )}
           </div>
         </div>
+      )}
+
+      {activeSubTab === 'tools' && (
+        <ToolsTab currentUser={user} currentLocation={currentLocation} />
       )}
 
       {/* SUBTAB 5: SETTINGS */}
@@ -1384,7 +1388,7 @@ export const ProfileTab: React.FC<ProfileTabProps> = ({
             {profileViews && <p className="text-xs font-bold mb-2">👁 Your profile views: {profileViews.total} total · {profileViews.last30d} in last 30 days</p>}
             <div className={`rounded-xl p-4 border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
               <div className="text-sm font-black">🧾 Quotations, invoices, POs & billing</div>
-              <p className="text-xs mt-1">Moved to the <strong>Business</strong> tab — documents, billing history, calculators, tool register, timesheets and more, all in one hub.</p>
+              <p className="text-xs mt-1">Moved to the <strong>Business Tools</strong> tab above — documents, billing history, calculators, tool register, timesheets and more, all in one hub.</p>
             </div>
             {/* Supplier section */}
             <div className={`rounded-xl p-4 border mb-3 ${isDark ? 'bg-amber-500/10 border-amber-500/40' : 'bg-amber-50 border-amber-300'}`}>
