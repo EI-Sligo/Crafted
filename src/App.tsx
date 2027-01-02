@@ -36,6 +36,7 @@ const OnboardingFlow = lazy(() => import('./components/OnboardingFlow').then((m)
 const PublicDocumentPage = lazy(() => import('./components/BusinessDocuments').then((m) => ({ default: m.PublicDocumentPage })));
 const AdminDashboard = lazy(() => import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
 const ToolsTab = lazy(() => import('./components/ToolsTab').then((m) => ({ default: m.ToolsTab })));
+const PublicToolPage = lazy(() => import('./components/PublicToolPage').then((m) => ({ default: m.PublicToolPage })));
 
 const TabLoadingFallback: React.FC = () => (
   <div className="flex-1 w-full flex flex-col items-center justify-center min-h-[50vh] p-8 space-y-3">
@@ -433,6 +434,8 @@ export default function App() {
   if (isAdminRoute) {
     const docToken = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('doc') : null;
   if (docToken) return (<Suspense fallback={<TabLoadingFallback />}><PublicDocumentPage token={docToken} /></Suspense>);
+  const toolToken = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tool') : null;
+  if (toolToken) return (<Suspense fallback={<TabLoadingFallback />}><PublicToolPage token={toolToken} /></Suspense>);
   if (authChecking) return <TabLoadingFallback />;
     return (
       <>
