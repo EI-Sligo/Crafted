@@ -1222,9 +1222,6 @@ export async function onRequest(context: { request: Request; env: Env; params: a
       else {
         // One-off purchases get a Stripe invoice (PDF) + emailed receipt.
         params['invoice_creation[enabled]'] = 'true';
-        params['invoice_creation[invoice_data][description]'] = label;
-        params['invoice_creation[invoice_data][metadata][userId]'] = user.id;
-        params['invoice_creation[invoice_data][metadata][productId]'] = productId;
         // No receipt_email: Managed Payments always receipts the customer
         // email (synced from billing details above) and rejects the param.
         params['payment_intent_data[description]'] = label;
