@@ -66,3 +66,46 @@ insert into public.benefit_packages (slug,name,description,credit_type,quantity,
 on conflict (slug) do update set active=true, applies_to=excluded.applies_to, quantity=excluded.quantity;
 notify pgrst,'reload schema';
 commit;
+-- course_monthly: capped active courses; course_unlimited: no cap/no qty.
+begin;
+do $$ begin
+ alter table public.benefit_packages drop constraint if exists benefit_packages_credit_type_check;
+ alter table public.benefit_packages add constraint benefit_packages_credit_type_check check (credit_type in ('job_basic','ad_standard','class_boost','course_unlimited','course_monthly','badge','none','stolen_regional','job_priority','ad_featured','search_priority','extra_photos','profile_views','verified_badge'));
+ alter table public.plan_benefits drop constraint if exists plan_benefits_benefit_type_check;
+ alter table public.plan_benefits add constraint plan_benefits_benefit_type_check check (benefit_type in ('job_basic','ad_standard','class_boost','course_unlimited','course_monthly','badge','none','stolen_regional','job_priority','ad_featured','search_priority','extra_photos','profile_views','verified_badge'));
+exception when others then raise notice '%',sqlerrm; end $$;
+create or replace function public.course_listing_limit(uid uuid)
+returns int language sql stable security definer set search_path='' as $$
+ select case when exists(
+   select 1 from public.profiles p join public.benefit_packages b
+     on b.active and b.credit_type='course_unlimited' and p.provider_plan=any(b.applies_to)
+   where p.id=uid)
+  or exists(select 1 from public.profiles p join public.plan_benefits pb
+     on pb.benefit_type='course_unlimited' and pb.product_id=p.provider_plan where p.id=uid)
+ then -1 else coalesce((
+   select sum(q) from (
+     select b.quantity q from public.profiles p join public.benefit_packages b
+       on b.active and b.credit_type='course_monthly' and p.provider_plan=any(b.applies_to) where p.id=uid
+     union all
+     select pb.quantity from public.profiles p join public.plan_benefits pb
+       on pb.benefit_type='course_monthly' and pb.product_id=p.provider_plan where p.id=uid
+   ) t),0)::int end;
+$$;
+create or replace function public.enforce_course_publish_gate()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare lim int; active_count int;
+begin
+ if coalesce(auth.role(),'') in ('service_role','') then return new; end if;
+ if new.status='active' then
+   if not public.can_publish_courses(new.provider_id) then new.status:='draft'; return new; end if;
+   lim:=public.course_listing_limit(new.provider_id);
+   if lim>=0 then
+     select count(*) into active_count from public.courses
+      where provider_id=new.provider_id and status='active' and id<>new.id;
+     if active_count>=lim then new.status:='draft'; end if;
+   end if;
+ end if;
+ return new;
+end $$;
+notify pgrst,'reload schema';
+commit;

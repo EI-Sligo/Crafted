@@ -49,7 +49,7 @@ async function rpc(env: Env, fn: string, args: any): Promise<any> {
   if (!r.ok) return null;
   return r.json().catch(() => null);
 }
-export const BENEFIT_TYPES = ['job_basic','ad_standard','class_boost','course_unlimited','badge','none','stolen_regional','job_priority','ad_featured','search_priority','extra_photos','profile_views','verified_badge'];
+export const BENEFIT_TYPES = ['job_basic','ad_standard','class_boost','course_unlimited','course_monthly','badge','none','stolen_regional','job_priority','ad_featured','search_priority','extra_photos','profile_views','verified_badge'];
 export function validateTrackedBenefits(input: any): { ok: true; rows: any[] } | { ok: false; error: string } {
   if (input === undefined) return { ok: true, rows: [] };
   if (!Array.isArray(input) || input.length > 6) return { ok: false, error: 'tracked_benefits must be an array of up to 6 rules' };
