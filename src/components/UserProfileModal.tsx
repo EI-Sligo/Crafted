@@ -298,9 +298,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 {profileUser.supplierContactPhone && <a href={`tel:${profileUser.supplierContactPhone}`} className="bg-slate-700 text-white font-black px-3 py-2 rounded-xl min-h-[44px] flex items-center">Call {profileUser.supplierContactPhone}</a>}
                 {profileUser.supplierContactEmail && <a href={`mailto:${profileUser.supplierContactEmail}`} className="bg-slate-700 text-white font-black px-3 py-2 rounded-xl min-h-[44px] flex items-center">Email</a>}
               </div>
-              {supplierContent.ads.length>0 && <div><strong>Ads</strong>{supplierContent.ads.map((x:any)=><p key={x.id}>📣 {String(x.content).slice(0,120)}</p>)}</div>}
-              {supplierContent.listings.length>0 && <div><strong>Classifieds</strong>{supplierContent.listings.map((x:any)=><p key={x.id}>🛠 {x.title} — €{x.price_euros}</p>)}</div>}
-              {supplierContent.courses.length>0 && <div><strong>Courses</strong>{supplierContent.courses.map((x:any)=><p key={x.id}>🎓 {x.title}</p>)}</div>}
+              {supplierContent.ads.length>0 && <div><strong>Ads</strong>{supplierContent.ads.map((x:any)=><p key={x.id}>{String(x.content).slice(0,120)}</p>)}</div>}
+              {supplierContent.listings.length>0 && <div><strong>Classifieds</strong>{supplierContent.listings.map((x:any)=><p key={x.id}>{x.title} — €{x.price_euros}</p>)}</div>}
+              {supplierContent.courses.length>0 && <div><strong>Courses</strong>{supplierContent.courses.map((x:any)=><p key={x.id}>{x.title}</p>)}</div>}
             </div>
           )}
           {/* CV & Portfolio (public view respects contact preferences) */}
