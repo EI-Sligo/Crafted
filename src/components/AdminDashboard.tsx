@@ -1060,7 +1060,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                     <label className="block"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Tagline</span>
                       <AutoGrowTextarea value={row.tagline || ''} placeholder="One line explaining who it's for"
                         onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, tagline: e.target.value } : r)))} className={input} /></label>
-                    <label className="block sm:col-span-2"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Internal description (not shown on plan cards)</span>
+                    <label className="block sm:col-span-2"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Description shown to users</span>
                       <AutoGrowTextarea value={row.description || ''} placeholder="A sentence or two explaining the plan, exactly as users read it"
                         onChange={(e) => setPriceRows((rows) => (rows || []).map((r) => (r.product_id === row.product_id ? { ...r, description: e.target.value } : r)))} className={input} /></label>
                     <label className="block sm:col-span-2"><span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Benefit lines shown to users (one per line)</span>
@@ -1762,7 +1762,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                   <h4 className="text-xs font-black">Create a benefit package</h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                     <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Package name</span><AutoGrowTextarea value={newPkg.name} onChange={e=>setNewPkg({...newPkg,name:e.target.value})} placeholder="e.g. Launch job credits" className={input} /></label>
-                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Internal description (not shown on plan cards)</span><AutoGrowTextarea value={newPkg.description} onChange={e=>setNewPkg({...newPkg,description:e.target.value})} placeholder="e.g. 2 extra free job postings every month" className={input} /></label>
+                    <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Internal description (not shown on plan cards)</span><AutoGrowTextarea value={newPkg.description} onChange={e=>setNewPkg({...newPkg,description:e.target.value})} placeholder="e.g. Two extra free job postings are included every month." className={input} /></label>
                     <label className="block"><span className={`block text-[11px] font-bold uppercase mb-1 ${muted}`}>Benefit type</span>
                       <select value={newPkg.credit_type} onChange={e=>setNewPkg({...newPkg,credit_type:e.target.value})} className={`${inputBase} w-full min-h-[48px]`}>
                         <option value="job_basic">Free Basic job postings</option><option value="ad_standard">Free Standard feed ads</option>
