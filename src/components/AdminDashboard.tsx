@@ -908,7 +908,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
           </div>
           {pricesError && errorBox(pricesError, () => void loadPrices())}
           <div className="flex gap-2 flex-wrap">
-            <input value={priceQuery} onChange={(e) => setPriceQuery(e.target.value)} placeholder="Search prices…" aria-label="Search prices" className={`${input} flex-1 min-w-[180px]`} />
+            <input value={priceQuery} onChange={(e) => setPriceQuery(e.target.value)} placeholder="Search prices…" aria-label="Search prices" className={`${input} flex-1 min-w-[min(180px,100%)]`} />
             <button type="button" className={btn} aria-expanded={showPricePreview} onClick={() => setShowPricePreview(!showPricePreview)}>{showPricePreview ? 'Hide user preview' : '👁 Preview as user sees it'}</button>
           </div>
           <p className={`text-[11px] ${muted}`}>How it works: edit name/price/tagline, Save, and users see it immediately on Tiers and checkout. Inactive = cannot be bought. Annual = monthly × (12 − months free). Tracked benefits are granted automatically on payment/renewal — see System → Benefit packages for package-style benefits. Offers/discounts live in System and never stack with promo codes.</p>
@@ -1023,7 +1023,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       <p className={`text-[11px] ${muted}`}>These rules drive credits on payment/renewal. Changing quantity applies from the next grant.</p>
                       {(row.tracked_benefits || []).map((tb, i) => (
                         <div key={i} className="flex flex-wrap gap-2 items-center">
-                          <select value={tb.benefit_type} aria-label="Tracked benefit type" className={`${inputBase} min-h-[44px] flex-1 min-w-[160px]`}
+                          <select value={tb.benefit_type} aria-label="Tracked benefit type" className={`${inputBase} min-h-[44px] flex-1 min-w-[min(160px,100%)]`}
                             onChange={(e)=>setPriceRows((rows)=>(rows||[]).map(r=>r.product_id===row.product_id?{...r,tracked_benefits:(r.tracked_benefits||[]).map((x,j)=>j===i?{...x,benefit_type:e.target.value}:x)}:r))}>
                             <option value="job_basic">Free Basic job postings</option>
                             <option value="ad_standard">Free Standard feed ads</option>
@@ -1076,7 +1076,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             </button>
           </form>
           <div className="flex gap-2 flex-wrap items-center">
-            <select value={userFilter} onChange={e=>setUserFilter(e.target.value)} aria-label="Filter users" className={`${inputBase} min-h-[48px] flex-1 min-w-[150px]`}>
+            <select value={userFilter} onChange={e=>setUserFilter(e.target.value)} aria-label="Filter users" className={`${inputBase} min-h-[48px] flex-1 min-w-[min(150px,100%)]`}>
               <option value="all">All users</option><option value="paying">Paying</option><option value="free">Free</option>
               <option value="supplier">Suppliers</option><option value="provider">Providers</option><option value="founding">Founding</option><option value="suspended">Suspended</option>
               {[...new Set((users||[]).map(u=>u.trade).filter(Boolean))].map(t=><option key={t} value={t!}>Trade: {t}</option>)}
@@ -1145,7 +1145,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                       const draft = planDraft[user.id] || { premium_tier: user.premium_tier || 'none', business_tier: user.business_tier || 'standard', provider_plan: user.provider_plan || 'none', provider_verified: user.provider_status === 'verified', supplier_type: user.supplier_type || 'none', supplier_verified: user.supplier_status === 'verified' };
                       const setDraft = (patch: Partial<typeof draft>) => setPlanDraft((prev) => ({ ...prev, [user.id]: { ...draft, ...patch } }));
                       const sel = (label: string, value: string, onChange: (v: string) => void, options: [string, string][]) => (
-                        <label className="block flex-1 min-w-[150px]">
+                        <label className="block flex-1 min-w-[min(150px,100%)]">
                           <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>{label}</span>
                           <select value={value} onChange={(e) => onChange(e.target.value)} className={`${inputBase} w-full min-h-[48px]`} aria-label={`${label} for ${user.name || user.id}`}>
                             {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -1197,7 +1197,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                           {(userInvoices[user.id] as any[]).length === 0 && <p className={`text-xs ${muted}`}>No Stripe invoices for this user yet. (Provider invoice/PO payments are marked paid in Verifications.)</p>}
                           {(userInvoices[user.id] as any[]).map((inv) => (
                             <div key={inv.id} className="flex flex-wrap items-center gap-2 text-xs">
-                              <span className="flex-1 min-w-[160px]"><strong>{inv.description}</strong> · {inv.number || ''} {inv.date ? new Date(inv.date).toLocaleDateString('en-IE') : ''} · {inv.status}</span>
+                              <span className="flex-1 min-w-[min(160px,100%)]"><strong>{inv.description}</strong> · {inv.number || ''} {inv.date ? new Date(inv.date).toLocaleDateString('en-IE') : ''} · {inv.status}</span>
                               <span className="font-mono font-black">€{(inv.amountCents / 100).toFixed(2)}</span>
                               {inv.pdfUrl && <a href={inv.pdfUrl} target="_blank" rel="noreferrer" className={btn}>⬇ PDF</a>}
                               {(inv.hostedUrl || inv.receiptUrl) && <a href={inv.hostedUrl || inv.receiptUrl} target="_blank" rel="noreferrer" className={btn}>View</a>}
@@ -1275,7 +1275,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             </button>
           </div>
           <div className="flex gap-2 flex-wrap">
-            <input value={contentQuery} onChange={e=>setContentQuery(e.target.value)} placeholder="Search title, owner, town…" aria-label="Search content" className={`${input} flex-1 min-w-[180px]`} />
+            <input value={contentQuery} onChange={e=>setContentQuery(e.target.value)} placeholder="Search title, owner, town…" aria-label="Search content" className={`${input} flex-1 min-w-[min(180px,100%)]`} />
             <select value={contentStatus} onChange={e=>setContentStatus(e.target.value)} aria-label="Filter content status" className={`${inputBase} min-h-[48px]`}>
               <option value="all">All statuses</option><option value="active">Active / published</option><option value="draft">Draft</option><option value="boosted">Boosted / featured</option>
             </select>
@@ -1333,7 +1333,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
                         <button type="button" onClick={() => act('extend', { days: 30 })} className={btn}>Extend expiry +30d</button>
                       </div>
                       <div className="flex flex-wrap gap-2 items-end">
-                        <label className="block flex-1 min-w-[180px]">
+                        <label className="block flex-1 min-w-[min(180px,100%)]">
                           <span className={`block text-[11px] font-bold uppercase tracking-wider mb-1 ${muted}`}>Title</span>
                           <input value={edit.title} onChange={(e) => setContentEdit((prev) => ({ ...prev, [id]: { ...edit, title: e.target.value } }))} className={input} />
                         </label>
@@ -1755,7 +1755,7 @@ export const AdminDashboard: React.FC<{ isAuthenticated: boolean }> = ({ isAuthe
             </button>
           </div>
           <form className="flex gap-2 flex-wrap" onSubmit={async e=>{e.preventDefault(); setAuditLoading(true); try{setAudit(await adminService.getAuditSearch(auditQuery));}catch(err){setAuditError(errMessage(err));}finally{setAuditLoading(false);}}}>
-            <input value={auditQuery} onChange={e=>setAuditQuery(e.target.value)} placeholder="Search action, e.g. pricing, user.suspend, wipe…" aria-label="Search audit log" className={`${input} flex-1 min-w-[200px]`} />
+            <input value={auditQuery} onChange={e=>setAuditQuery(e.target.value)} placeholder="Search action, e.g. pricing, user.suspend, wipe…" aria-label="Search audit log" className={`${input} flex-1 min-w-[min(200px,100%)]`} />
             <button type="submit" className={primaryBtn}><Search className="w-4 h-4" /> Search</button>
             <button type="button" className={btn} onClick={()=>downloadCsv('crafted-audit-log.csv',(audit||[]).map(e=>({action:e.action,detail:JSON.stringify(e.detail),admin:e.admin_id,at:e.created_at})))}>⬇ Export CSV</button>
           </form>
