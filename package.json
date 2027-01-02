@@ -12,7 +12,7 @@
     "build:android:demo": "VITE_APP_EDITION=demo vite build && npx cap sync android",
     "build:prod": "npm install --legacy-peer-deps && vite build",
     "start": "tsx server.ts",
-    "test": "tsx --test src/utils/calculations.test.ts src/config/countries/countries.test.ts src/utils/cv.test.ts src/utils/infra.test.ts src/utils/pagination.test.ts src/utils/tradeStatus.test.ts src/utils/initials.test.ts src/utils/providerPricing.test.ts src/utils/locationSync.test.ts src/utils/dedupe.test.ts src/utils/editPayloads.test.ts src/utils/jobRadar.test.ts src/utils/offers.test.ts src/utils/businessDocuments.test.ts",
+    "test": "tsx --test src/utils/calculations.test.ts src/config/countries/countries.test.ts src/utils/cv.test.ts src/utils/infra.test.ts src/utils/pagination.test.ts src/utils/tradeStatus.test.ts src/utils/initials.test.ts src/utils/providerPricing.test.ts src/utils/locationSync.test.ts src/utils/dedupe.test.ts src/utils/editPayloads.test.ts src/utils/jobRadar.test.ts src/utils/offers.test.ts src/utils/businessDocuments.test.ts src/utils/tradesTools.test.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "purge:demo": "node scripts/purgeDemoData.cjs",
